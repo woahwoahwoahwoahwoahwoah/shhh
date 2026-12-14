@@ -34,7 +34,7 @@
 
 ---
 ## Main Features
->  **shhh is still in beta development:** Expect performance issues while we still plan on adding more features. Everything works, but you may run into bugs, settings may change between versions, and some behavior can differ from game to game. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
+>  **shhh is still in early development:** Expect performance issues while we still plan on adding more features. Everything works, but you may run into bugs, settings may change between versions, and some behavior can differ from game to game. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
 ### Autoplayer
 - **Automatic (the default)** — press the Start button then shhh plays the whole sheet in your target-window or system, with an optional countdown to switch windows, you can pause and resume (with \), and jumping to any note.
 - **Manual** — every press of the trigger key plays the next note or chord.
