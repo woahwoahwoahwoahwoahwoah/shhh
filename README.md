@@ -3,7 +3,7 @@
 
 # SHHH
 
-**A virtual piano autoplayer for Windows that plays sheets in your piano game, automatically, or yourself with shhh following along. Includes everything you need.**
+**An open-source C++ virtual piano autoplayer for Windows that plays sheets in your piano game, automatically, or yourself with shhh following along. Includes everything you need.**
 
 
 ![Version](https://img.shields.io/badge/version-0.5.0-informational)
