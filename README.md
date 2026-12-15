@@ -45,7 +45,7 @@
 - **Original timing** plays a sheet's own timing exactly.
 - **Playback profiles** (Normal, Slow, Fast or your own) how long keys are held and how often each note is struck.
 
-This can be confusing for some, see more at [Note Configuration](github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md#Humanizer)
+This can be confusing for some, see more at [Note Configuration](/DOCUMENTATION.md#Humanizer)
 
 ### Natural playing help
 - **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both.
