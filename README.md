@@ -12,7 +12,7 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 > **No injection.** shhh doesn't inject code into, modify, or read the memory of any app or game. It plays by sending ordinary keyboard input, the same way you'd type it.
 
-[Main Features](#main-features) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
+[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
 
 </div>
 
@@ -44,7 +44,8 @@
 - Allows you to modify profiles including: adding humanization, delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
 - **Original timing** plays a sheet's own timing exactly.
 - **Playback profiles** (Normal, Slow, Fast or your own) how long keys are held and how often each note is struck.
-See more at [Note Configuration]
+
+This can be confusing for some, see more at [Note Configuration](github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md#Humanizer)
 
 ### Natural playing help
 - **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both.
