@@ -1,4 +1,4 @@
-# Introduction
+# Introduction -- AI summary
 1. Pick a sheet on the **Dashboard**, in **Sheets**, or in the **Autoplayer** (or press **Edit sheet** there and paste one).
 2. Press **Start**, switch to the game, and press **=** or **-**. Each press plays the next note (a key, a chord or a run). Holding the key plays only one.
 3. **Pause** (or **\\**) stops without losing your place; **Stop** ends the session. **'** jumps back to the first note, **]** goes back to the note before and plays it, and **[** strikes the note you just played again.
