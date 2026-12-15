@@ -36,16 +36,16 @@
 ## Main Features
 >  **shhh is still in early development:** Expect performance issues. Everything works, but you may run into bugs abd settings may change between versions. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
 ### Autoplayer
-- **Automatic (the default)** — press the Start button then shhh plays the whole sheet in your target-window or system, with an optional countdown to switch windows, you can pause and resume (with \), and jumping to any note.
-- **Manual** — every press of the trigger key plays the next note or chord.
-- **Natural** — you play the sheet yourself on your keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
+- **Automatic (the default)** press the Start button then shhh plays the whole sheet in your target-window or system, with an optional countdown to switch windows, you can pause and resume (with \), and jumping to any note.
+- **Manual**  every press of the trigger key plays the next note or chord.
+- **Natural** you play the sheet yourself on your keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
 
 ### Note Configuration (humanizing)
 - Allows you to modify profiles including: adding humanization, delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
 - **Original timing** plays a sheet's own timing exactly.
 - **Playback profiles** (Normal, Slow, Fast or your own) how long keys are held and how often each note is struck.
 
-This can be confusing for some, see more at [Note Configuration](/DOCUMENTATION.md#Humanizer)
+<em>This can be confusing for some, see more at [Note Configuration](/DOCUMENTATION.md#Humanizer)</em>
 
 ### Natural playing help
 - **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both.
