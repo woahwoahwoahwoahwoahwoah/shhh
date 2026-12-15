@@ -53,7 +53,7 @@
 - **Playback History** and **Statistics** for every session.
 
 ### Sheets and library
-- Your own **Sheets**, plus a ready-made **Sheet Library** of sheeet's sourced from trellos.
+- Your own **Sheets**, plus a ready-made **Sheet Library** of sheet's sourced from trellos.
 - Import a `.mid` file and turn them into sheets.
 - **Editing in three views**: visual (drag notes on a time line), plain text, and interactive text.
 
