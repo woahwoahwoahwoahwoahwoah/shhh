@@ -130,7 +130,7 @@ your programs, too.
 
 ### Third-party components
 
-The MIT License covers shhh's own code. The release bundles other projects that keep their own licenses. Their license files ship next to them in the release folder:
+The GNU License covers our own code. The release bundles other projects that keep their own licenses. Their license files ship next to them in the release folder:
 
 | Component | Used for | License |
 | --- | --- | --- |
