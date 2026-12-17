@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.21)
+if(NOT CMAKE_HOST_WIN32)
+  message(FATAL_ERROR "This installer is for Windows x64. Set CMAKE_PREFIX_PATH to your LibTorch SDK on other platforms.")
+endif()
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(dir "${root}/build")
+file(MAKE_DIRECTORY "${dir}")
+if(EXISTS "${dir}/libtorch/share/cmake/Torch/TorchConfig.cmake")
+  message(STATUS "The SDK already exists at ${dir}/libtorch")
+  return()
+endif()
+set(hash "f2c2e46073848a8e0150984ef26af7c112149a61401063dd4b1f12b7905dac41")
+file(DOWNLOAD
+  "https://download.pytorch.org/libtorch/cpu/libtorch-win-shared-with-deps-2.6.0%2Bcpu.zip"
+  "${dir}/libtorch.zip" EXPECTED_HASH "SHA256=${hash}" TLS_VERIFY ON SHOW_PROGRESS)
+file(ARCHIVE_EXTRACT INPUT "${dir}/libtorch.zip" DESTINATION "${dir}")

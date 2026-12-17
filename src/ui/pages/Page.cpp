@@ -1,0 +1,64 @@
+#include "Page.h"
+#include "ui/components/Containers.h"
+#include "ui/components/Controls.h"
+
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QScrollBar>
+#include <QVBoxLayout>
+
+Page::Page(const QString& key, const QString& title, const QString& subtitle, int maxWidth, QWidget* parent)
+    : SteadyScroll(parent), m_key(key), m_title(title) {
+    setWidgetResizable(true);
+    setFrameShape(QFrame::NoFrame);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    viewport()->setAutoFillBackground(false);
+
+    auto* canvas = new QWidget;
+    canvas->setAutoFillBackground(false);
+    m_outer = new QHBoxLayout(canvas);
+    m_outer->setContentsMargins(m_side, Top, m_side, 48);
+    auto* column = new QWidget;
+    column->setMaximumWidth(maxWidth);
+    m_outer->addStretch(1);
+    m_outer->addWidget(column, 1000);
+    m_outer->addStretch(1);
+    setWidget(canvas);
+
+    m_body = new QVBoxLayout(column);
+    m_body->setContentsMargins(0, 0, 0, 0);
+    m_body->setSpacing(28);
+    m_header = new PageHeader("shhh / " + title, title, subtitle);
+    m_body->addWidget(m_header);
+
+    m_enter = new Tween(this, [this](double v) { setEnter(v); }, 240);
+    connect(m_enter, &Tween::finished, this, [this] {
+        setGraphicsEffect(nullptr);
+        m_fx = nullptr;
+        m_outer->setContentsMargins(m_side, Top, m_side, 48);
+    });
+}
+
+void Page::finish() { m_body->addStretch(1); }
+
+void Page::animateIn() {
+    m_fx = new QGraphicsOpacityEffect(this);
+    m_fx->setOpacity(0.0);
+    setGraphicsEffect(m_fx);
+    m_enter->to(0.0, 1.0);
+}
+
+void Page::setEnter(double v) {
+    if (m_fx) m_fx->setOpacity(v);
+    m_outer->setContentsMargins(m_side, int(Top + 10 * (1 - v)), m_side, 48);
+}
+
+void Page::resizeEvent(QResizeEvent* e) {
+    QScrollArea::resizeEvent(e);
+    const int side = width() > 760 ? 40 : 24;
+    if (side != m_side) {
+        m_side = side;
+        const QMargins m = m_outer->contentsMargins();
+        m_outer->setContentsMargins(side, m.top(), side, m.bottom());
+    }
+}

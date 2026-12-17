@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080b">
+  <meta name="description" content="SHHH is a virtual piano autoplayer for Windows. Play piano sheets automatically, set the pace note by note, or play by hand with live feedback.">
+  <title>Shhh — Virtual Piano Autoplayer for Windows</title>
+  <link rel="icon" href="assets/shhh-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 1h10.2v10.2H1zm11.8 0H23v10.2H12.8zM1 12.8h10.2V23H1zm11.8 0H23V23H12.8z"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7A11.6 11.6 0 0 0 8.33 23.3c.58.11.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.69-1.29-1.69-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.11-.75.41-1.26.74-1.55-2.58-.3-5.29-1.29-5.29-5.74 0-1.27.45-2.31 1.19-3.12-.12-.29-.51-1.48.12-3.08 0 0 .97-.31 3.19 1.19a11.1 11.1 0 0 1 5.81 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.6.24 2.79.12 3.08.74.81 1.19 1.85 1.19 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16v3.18c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header">
+    <div class="wrap bar">
+      <a class="brand" href="#home" aria-label="SHHH home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">Shhh</a>
+      <nav id="navigation" aria-label="Main">
+        <a href="#home" aria-current="location">Home</a>
+        <a href="#about">About</a>
+        <a href="#preview">Preview</a>
+        <a href="#download">Download</a>
+      </nav>
+      <button type="button" id="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false"><span></span><span></span></button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" id="home" aria-labelledby="headline">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div class="intro">
+        <div class="badge"></span><svg class="icon"><use href="#i-windows"/></svg>Windows 10 &amp; 11</div>
+        <h1 id="headline">Virtual piano, <em>made easy.</em></h1>
+        <p>Shhh is an open-source virtual piano autoplayer for Windows written in C++. It plays sheets automatically, step through each note, or play along yourself. It contains every feature you'd ever need.</p>
+        <div class="actions">
+          <a class="button primary" href="#download"><svg class="icon"><use href="#i-download"/></svg>Download</a>
+          <a class="button glass" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/"><svg class="icon"><use href="#i-github"/></svg>GitHub</a>
+        </div>
+      </div>
+      <a class="more" href="#about" aria-label="Scroll to About"><svg class="icon"><use href="#i-next"/></svg></a>
+    </section>
+
+    <section class="wrap block" id="about" aria-labelledby="about-title">
+      <div class="reveal">
+        <p class="label">About SHHH</p>
+        <h2 id="about-title">Three ways to play</h2>
+        <p class="lead">Choose a sheet from the built-in library or paste your own. Switch between modes as you learn the piece.</p>
+      </div>
+      <div class="modes reveal">
+        <article>
+          <svg class="mode-icon icon" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13"/><path d="M13 10.8 21 16l-8 5.2z"/></svg>
+          <h3>Automatic</h3>
+          <p>Start the countdown, or use the starting hotkey and switch to your piano game. Shhh plays the full sheet and can pause when your game loses focus.</p>
+        </article>
+        <article>
+          <svg class="mode-icon icon" viewBox="0 0 32 32"><rect x="2" y="6" width="28" height="20" rx="4"/><path d="M8 12h1m4 0h1m4 0h1m4 0h1M8 16h1m4 0h1m4 0h1m4 0h1m-13 4h10"/></svg>
+          <h3>Manual</h3>
+          <p>Tap a single key to play the next note or chord. Hold a pause, rush a phrase, or take a tricky passage.</p>
+        </article>
+        <article>
+          <svg class="mode-icon icon" viewBox="0 0 32 32"><path d="M3 14v4m5-9v14m5-19v24m6-17v10m5-14v18m5-12v6"/></svg>
+          <h3>Natural</h3>
+          <p>Play the notes yourself on your keyboard. Shhh follows the sheet, gives live feedback, and can correct wrong notes with note-assist.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="preview" class="block" aria-labelledby="preview-title">
+      <div class="wrap reveal">
+        <p class="label">App preview</p>
+        <h2 id="preview-title">Screenshots</h2>
+        <div class="gallery">
+          <div class="choices">
+            <details name="views" open data-image="autoplayer">
+              <summary>Autoplayer</summary>
+              <p>Switch modes, pick a playback profile, and loop a section without losing your place.</p>
+            </details>
+            <details name="views" data-image="piano-visualizer">
+              <summary>Piano Visualizer</summary>
+              <p>Follow falling or rising notes on a 61-key piano. Keep a floating keyboard above your game as you play.</p>
+            </details>
+            <details name="views" data-image="audio-reader">
+              <summary>Audio Reader</summary>
+              <p>Turn a recording into a sheet and check the notes against the original audio. Recognition runs on your PC.</p>
+            </details>
+            <details name="views" data-image="note-configuration">
+              <summary>Note Configuration</summary>
+              <p>Keep the sheet’s original timing or adjust delays, chord spread, and pauses for a more human feel.</p>
+            </details>
+          </div>
+          <button type="button" class="shot" aria-haspopup="dialog" aria-label="Enlarge app screenshot">
+            <img id="preview-image" src="assets/autoplayer.png" alt="SHHH Autoplayer" loading="lazy">
+            <span class="circle"><svg class="icon"><use href="#i-expand"/></svg></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="wrap block" aria-labelledby="download-title">
+      <div class="release reveal">
+        <img src="assets/shhh-icon.png" alt="" width="88" height="88">
+        <h2 id="download-title">Download Shhh</h2>
+        <p>Open Source <span>·</span> Windows 10 &amp; 11 <span>·</span> x64</p>
+        <button type="button" class="button primary" disabled><svg class="icon"><use href="#i-windows"/></svg>Download for Windows</button>
+        <small>Download coming soon</small>
+      </div>
+      <section id="github" aria-labelledby="github-title">
+        <svg class="icon"><use href="#i-github"/></svg>
+        <div>
+          <h3 id="github-title">Shhh is on GitHub</h3>
+          <p>Star the Github, leave a fork & become a contributor</p>
+        </div>
+        <a class="button glass" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/">View on GitHub</a>
+      </section>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="#home" aria-label="SHHH home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">Shhh</a>
+      <small>Developed by <a href="https://github.com/woahwoahwoahwoahwoahwoah">woah</a> on Github.</small>
+      <a class="top" href="#home">Back to top <svg class="icon"><use href="#i-next"/></svg></a>
+    </div>
+  </footer>
+  <dialog aria-labelledby="view-title">
+    <img id="full-image" alt="">
+    <div class="viewer-controls">
+      <button type="button" class="circle prev" aria-label="Previous screenshot"><svg class="icon"><use href="#i-next"/></svg></button>
+      <span id="view-title" aria-live="polite"></span>
+      <button type="button" class="circle next" aria-label="Next screenshot"><svg class="icon"><use href="#i-next"/></svg></button>
+      <button type="button" class="circle close" aria-label="Close preview" autofocus><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+  </dialog>
+</body>
+</html>

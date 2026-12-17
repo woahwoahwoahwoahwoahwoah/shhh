@@ -1,0 +1,9 @@
+/build*/
+/out/
+/bin/
+.vs/
+*.optim.safetensors
+*.safetensors.csv
+*.safetensors.log/
+*.tmp
+CMakeUserPresets.json

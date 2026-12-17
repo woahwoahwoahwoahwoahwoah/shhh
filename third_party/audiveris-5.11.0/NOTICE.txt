@@ -1,0 +1,31 @@
+Audiveris 5.11.0 — the music recognizer used by shhh's Piano Sheet (Transcribe)
+===============================================================================
+
+shhh reads printed music (PDF pages) with Audiveris, an open-source optical music recognition
+program. It is shipped beside shhh, unchanged, in this "audiveris" folder and run as a separate
+program: shhh starts Audiveris.exe, gives it the pages to read, and reads the MusicXML and the
+book (.omr) it writes. shhh's own code is not part of Audiveris and is not linked with it.
+
+  Program     Audiveris 5.11.0 (Windows build: Audiveris.exe, its app\ folder and the Java
+              runtime in runtime\ that its installer ships)
+  Authors     Hervé Bitteur and the Audiveris contributors
+  License     GNU Affero General Public License, version 3 (AGPL-3.0) — the full text is in
+              LICENSE.txt beside this file
+  Source      https://github.com/Audiveris/audiveris/tree/5.11.0
+              (the release: https://github.com/Audiveris/audiveris/releases/tag/5.11.0)
+
+Text recognition data
+  tessdata\eng.traineddata — English data for Tesseract OCR, from
+  https://github.com/tesseract-ocr/tessdata (Apache License 2.0). Audiveris uses it to read
+  titles and words printed with the music.
+
+How shhh runs it
+  - Locally only: Audiveris's check for new versions is switched off, and nothing is sent
+    anywhere. Its settings and logs are kept in shhh's data folder
+    (%LOCALAPPDATA%\shhh\transcribe\engine), not in your own AppData.
+  - Every run ends with the transcription (or when you cancel it, or close shhh).
+
+Your rights under the AGPL
+  You may use, study, share and change Audiveris under the terms of the AGPL-3.0. The complete
+  corresponding source code of this version is at the address above. If you need a copy of the
+  source and can't reach that address, ask whoever gave you this copy of shhh for it.

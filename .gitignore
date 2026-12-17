@@ -1,0 +1,5 @@
+build/
+
+ShhhAudioEngine/*.dll
+ShhhAudioEngine/*.exe
+samples/

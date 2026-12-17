@@ -1,0 +1,1180 @@
+#include "Controls.h"
+#include "Feedback.h"
+#include "ui/Glass.h"
+#include "ui/Icons.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QFontMetrics>
+#include <QKeyEvent>
+#include <QLinearGradient>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QSizePolicy>
+#include <QHBoxLayout>
+#include <QSpinBox>
+#include <QToolTip>
+#include <cmath>
+#include <QWheelEvent>
+
+// ------------------------------------------------------------------ helpers
+namespace {
+// A label whose text wraps. Layouts give it the height its text needs at the width it gets
+// (height for width); its minimum is one line. A plain QLabel reports the height it would
+// need at its narrowest as its minimum, and those add up to pages far taller than their
+// content, with empty space at the bottom.
+class WrapLabel : public QLabel {
+public:
+    explicit WrapLabel(const QString& text) : QLabel(text) {}
+    QSize minimumSizeHint() const override {
+        const QSize m = QLabel::minimumSizeHint();
+        return {m.width(), std::min(m.height(), fontMetrics().height() + contentsMargins().top() + contentsMargins().bottom())};
+    }
+};
+} // namespace
+
+QLabel* makeLabel(const QString& text, int px, QFont::Weight w, const char* tone, bool wrap, bool display, double spacing) {
+    auto* l = wrap ? new WrapLabel(text) : new QLabel(text);
+    l->setFont(uiFont(px, w, display, spacing));
+    l->setProperty("tone", QString::fromLatin1(tone));
+    l->setWordWrap(wrap);
+    // Wrapped text is as tall as it needs at the width it's given (height for width): the
+    // flag must survive setting the policy, or layouts size it as if it were at its narrowest.
+    QSizePolicy policy(QSizePolicy::Preferred, wrap ? QSizePolicy::Preferred : QSizePolicy::Fixed);
+    policy.setHeightForWidth(wrap);
+    l->setSizePolicy(policy);
+    return l;
+}
+
+// Every rounded shape goes through here, so the theme's corner roundness reaches them all.
+void roundRect(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& border) {
+    p.setBrush(fill.isValid() ? QBrush(fill) : QBrush(Qt::NoBrush));
+    p.setPen(border.isValid() ? QPen(border, 1.0) : QPen(Qt::NoPen));
+    const double scaled = radius * Theme::p().radius;
+    p.drawRoundedRect(r, scaled, scaled);
+}
+
+QColor controlFill(const QColor& c, const QWidget* w) { return Glass::instance().surface(c, Glass::Layer::Control, w); }
+
+void buttonBody(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& line, double hover, const QColor& ink) {
+    const Glass& glass = Glass::instance();
+    if (!glass.active()) { roundRect(p, r, radius, fill, line); return; }
+    glass.paintPane(p, r, radius, glass.pane(fill, hover, ink), line, hover);
+}
+
+// -------------------------------------------------------------------- Tween
+Tween::Tween(QObject* parent, std::function<void(double)> setter, int duration)
+    : QObject(parent), m_setter(std::move(setter)), m_duration(duration) {
+    m_anim.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_setter(v.toDouble()); });
+    connect(&m_anim, &QVariantAnimation::finished, this, &Tween::finished);
+}
+
+void Tween::to(double from, double target, int duration) {
+    m_anim.stop();
+    const int d = Theme::ms(duration < 0 ? m_duration : duration);
+    if (d <= 0 || qAbs(from - target) < 1e-4) {
+        m_setter(target);
+        emit finished();
+        return;
+    }
+    m_anim.setDuration(d);
+    m_anim.setStartValue(from);
+    m_anim.setEndValue(target);
+    m_anim.start();
+}
+
+// -------------------------------------------------------------- Interactive
+Interactive::Interactive(QWidget* parent) : QAbstractButton(parent) {
+    m_hoverTween = new Tween(this, [this](double v) { m_hover = v; update(); }, 140);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);
+    setAttribute(Qt::WA_Hover);
+}
+
+void Interactive::enterEvent(QEnterEvent* e) {
+    if (isEnabled()) m_hoverTween->to(m_hover, 1.0);
+    QAbstractButton::enterEvent(e);
+}
+
+void Interactive::leaveEvent(QEvent* e) {
+    m_hoverTween->to(m_hover, 0.0);
+    QAbstractButton::leaveEvent(e);
+}
+
+void Interactive::hideEvent(QHideEvent* e) {
+    m_hoverTween->to(m_hover, 0.0, 0);
+    QAbstractButton::hideEvent(e);
+}
+
+void Interactive::begin(QPainter& p) const {
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    if (!isEnabled()) p.setOpacity(0.4);
+}
+
+void Interactive::drawFocus(QPainter& p, const QRectF& r, double radius) const {
+    if (!hasFocus()) return;
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(withAlpha(Theme::p().accent, 0.6), 1.5));
+    p.drawRoundedRect(r.adjusted(0.75, 0.75, -0.75, -0.75), radius * Theme::p().radius, radius * Theme::p().radius);
+}
+
+// ------------------------------------------------------------------- Button
+Button::Button(const QString& text, const QString& icon, Variant v, bool small, QWidget* parent)
+    : Interactive(parent), m_icon(icon), m_variant(v), m_height(small ? 28 : 32),
+      m_font(uiFont(small ? 12 : 13, QFont::Medium)) {
+    setText(text);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+QSize Button::sizeHint() const {
+    const QFontMetrics fm(m_font);
+    const int pad = m_height == 28 ? 10 : 12;
+    int w = pad * 2 + (text().isEmpty() ? 0 : fm.horizontalAdvance(text()));
+    if (!m_icon.isEmpty() || m_checkStyle) w = text().isEmpty() ? m_height : w + 16 + 6;
+    return {w, m_height};
+}
+
+void Button::setCheckStyle(bool on) {
+    m_checkStyle = on;
+    if (on) setCheckable(true);
+    updateGeometry();
+    update();
+}
+
+void Button::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const double h = m_hover;
+    QColor fg;
+    // On (a checkable button that's checked): lit in the accent color, so its state always shows.
+    const bool on = isCheckable() && isChecked();
+    if (on && m_variant != Primary) {
+        roundRect(p, r, 7, withAlpha(t.accent, (t.dark ? 0.16 : 0.12) + 0.06 * h + (isDown() ? 0.06 : 0.0)), withAlpha(t.accent, 0.55 + 0.2 * h));   // (see-through already)
+        fg = t.dark ? mix(t.accent, t.text, 0.25) : mix(t.accent, t.text, 0.35);
+    } else
+    switch (m_variant) {
+    case Primary: {
+        QColor bg = mix(t.accent, t.dark ? QColor(Qt::black) : QColor(Qt::white), 0.10 * h);
+        if (isDown()) bg = mix(bg, t.dark ? QColor(Qt::black) : QColor(Qt::white), 0.12);
+        buttonBody(p, r, 7, bg, QColor(), h, t.onAccent);
+        fg = t.onAccent;
+        break;
+    }
+    case Secondary:
+        buttonBody(p, r, 7, mix(t.raised, t.hover, isDown() ? 0.4 : h), mix(t.borderStrong, t.borderHover, h), isDown() ? 0.3 : h);
+        fg = t.text;
+        break;
+    case Ghost:
+        if (h > 0.01) {
+            p.save();
+            p.setOpacity(p.opacity() * h);   // nothing at rest; a pane comes up under the pointer
+            buttonBody(p, r, 7, withAlpha(t.hover, isDown() ? 0.7 : 1.0), QColor(Qt::transparent), isDown() ? 0.3 : h);
+            p.restore();
+        }
+        fg = mix(t.text2, t.text, h);
+        break;
+    case Danger:
+        roundRect(p, r, 7, withAlpha(t.danger, 0.10 * h));
+        fg = t.danger;
+        break;
+    }
+    drawFocus(p, r, 7);
+
+    p.setFont(m_font);
+    const QFontMetrics fm(m_font);
+    const int tw = text().isEmpty() ? 0 : fm.horizontalAdvance(text());
+    const int iw = m_icon.isEmpty() && !m_checkStyle ? 0 : 16;
+    const int gap = (iw && tw) ? 6 : 0;
+    const double x = (width() - (tw + iw + gap)) / 2.0;
+    if (m_checkStyle) {
+        // The box: filled and ticked when on, an outline when off.
+        const QRectF box(x + 1, (height() - 14) / 2.0, 14, 14);
+        if (on) {
+            roundRect(p, box, 4, t.accent);
+            Icons::draw(p, "check", t.onAccent, box.left() + 1.5, box.top() + 1.5, 11, 2.4);
+        } else {
+            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 4, withAlpha(t.panel, 0.6), mix(t.borderStrong, t.text3, 0.35 + 0.4 * h));
+        }
+    } else if (iw) Icons::draw(p, m_icon, fg, x, (height() - 16) / 2.0, 16, 1.8);
+    if (tw) {
+        p.setPen(fg);
+        p.drawText(QRectF(x + iw + gap, 0, tw + 2, height()), Qt::AlignVCenter, text());
+    }
+}
+
+// --------------------------------------------------------------- IconButton
+IconButton::IconButton(const QString& icon, const QString& tooltip, int size, int iconSize, QWidget* parent)
+    : Interactive(parent), m_icon(icon), m_iconSize(iconSize) {
+    setFixedSize(size, size);
+    setToolTip(tooltip);
+    setAccessibleName(tooltip);
+}
+
+void IconButton::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const bool active = isChecked() || isDown();
+    if (const double shown = std::max(m_hover, active ? 1.0 : 0.0); shown > 0.01) {
+        p.save();
+        p.setOpacity(p.opacity() * shown);
+        buttonBody(p, r, 7, t.hover, QColor(Qt::transparent), m_hover);
+        p.restore();
+    }
+    drawFocus(p, r, 7);
+    const QColor c = isChecked() ? t.accent : mix(t.text2, t.text, m_hover);
+    Icons::draw(p, m_icon, c, (width() - m_iconSize) / 2.0, (height() - m_iconSize) / 2.0, m_iconSize);
+    if (m_badge) {
+        const double cx = width() / 2.0 + m_iconSize / 2.0 - 1, cy = height() / 2.0 - m_iconSize / 2.0 + 1;
+        p.setPen(QPen(t.bg, 2));
+        p.setBrush(t.accent);
+        p.drawEllipse(QRectF(cx - 3.5, cy - 3.5, 7, 7));
+    }
+}
+
+// ------------------------------------------------------------------- Avatar
+Avatar::Avatar(QWidget* parent) : Interactive(parent) {
+    setFixedSize(36, 36);
+    setToolTip("Control Panel");
+}
+
+void Avatar::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const double s = 30, o = 3;
+    p.setPen(QPen(withAlpha(t.accent, 0.5 * std::max(m_hover, hasFocus() ? 1.0 : 0.0)), 1.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(QRectF(o - 2.5, o - 2.5, s + 5, s + 5));
+    QLinearGradient g(0, o, 0, o + s);
+    g.setColorAt(0, t.dark ? QColor("#2C2F35") : QColor("#FFFFFF"));
+    g.setColorAt(1, t.raised);
+    p.setBrush(g);
+    p.setPen(QPen(t.borderStrong, 1));
+    p.drawEllipse(QRectF(o, o, s, s));
+    Icons::draw(p, "control-panel", mix(t.text2, t.accent, m_hover), o + 7, o + 7, 16);
+}
+
+// ----------------------------------------------------------------- Dropdown
+Dropdown::Dropdown(const QStringList& options, const QString& current, const QString& icon, QWidget* parent)
+    : Interactive(parent), m_options(options), m_current(options.contains(current) ? current : options.value(0)),
+      m_icon(icon), m_font(uiFont(13, QFont::Medium)) {
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    connect(this, &QAbstractButton::clicked, this, &Dropdown::openMenu);
+}
+
+void Dropdown::setCurrent(const QString& value, bool notify) {
+    if (!m_options.contains(value) || value == m_current) return;
+    m_current = value;
+    if (!m_descriptions.isEmpty()) setToolTip(m_descriptions.value(currentIndex()));
+    update();
+    if (notify) emit changed(value);
+}
+
+QSize Dropdown::sizeHint() const {
+    const QFontMetrics fm(m_font);
+    int w = 0;
+    for (const auto& o : m_options) w = std::max(w, fm.horizontalAdvance(o));
+    w = std::max(w, fm.horizontalAdvance(m_placeholder));
+    return {std::min(w, 320) + 12 + 36 + (m_icon.isEmpty() ? 0 : 22), 32};
+}
+
+void Dropdown::setOptions(const QStringList& options, const QString& current) {
+    m_options = options;
+    m_current = options.contains(current) ? current : QString();
+    updateGeometry();
+    update();
+}
+
+void Dropdown::setDescriptions(const QStringList& descriptions) {
+    m_descriptions = descriptions;
+    const QString d = m_descriptions.value(currentIndex());
+    setToolTip(d);
+}
+
+void Dropdown::openMenu() {
+    emit aboutToOpen();
+    Menu menu(this);
+    if (m_options.isEmpty()) {
+        QAction* a = menu.addAction(m_placeholder.isEmpty() ? QStringLiteral("Nothing to choose") : m_placeholder);
+        a->setEnabled(false);
+    }
+    menu.setMinimumWidth(std::max(width(), m_descriptions.isEmpty() ? 0 : 300));
+    for (int i = 0; i < m_options.size(); ++i) {
+        const QString o = m_options[i];
+        const QString d = m_descriptions.value(i);
+        if (d.isEmpty()) menu.add(o, o == m_current ? "check" : QString(), {}, [this, o] { setCurrent(o); }, false, true);
+        else menu.addChoice(o, d, o == m_current, [this, o] { setCurrent(o); });
+    }
+    menu.popupBelow(this);
+    m_hoverTween->to(m_hover, underMouse() ? 1.0 : 0.0);
+}
+
+void Dropdown::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    if (m_flat) roundRect(p, r, 7, mix(withAlpha(t.text, t.dark ? 0.06 : 0.05), t.hover, m_hover));
+    else buttonBody(p, r, 7, mix(t.raised, t.hover, m_hover), mix(t.borderStrong, t.borderHover, m_hover), m_hover);
+    drawFocus(p, r, 7);
+    double x = m_flat ? 10 : 12;
+    if (!m_icon.isEmpty()) {
+        Icons::draw(p, m_icon, t.text3, x, (height() - 16) / 2.0, 16);
+        x += 22;
+    }
+    p.setFont(m_font);
+    p.setPen(m_current.isEmpty() ? t.text3 : t.text);
+    const QString shown = m_current.isEmpty() ? m_placeholder : m_current;
+    p.drawText(QRectF(x, 0, width() - x - 28, height()), Qt::AlignVCenter,
+               QFontMetrics(m_font).elidedText(shown, Qt::ElideRight, int(width() - x - 28)));
+    Icons::draw(p, "chevron-down", mix(t.text3, t.text2, m_hover), width() - 26, (height() - 14) / 2.0, 14, 1.8);
+}
+
+// ------------------------------------------------------------------- Toggle
+Toggle::Toggle(bool checked, QWidget* parent) : Interactive(parent), m_pos(checked ? 1.0 : 0.0) {
+    m_tween = new Tween(this, [this](double v) { m_pos = v; update(); }, 180);
+    setCheckable(true);
+    setChecked(checked);
+    setFixedSize(36, 22);
+}
+
+void Toggle::setCheckedSilently(bool on) {
+    const bool blocked = blockSignals(true);
+    setChecked(on);
+    blockSignals(blocked);
+}
+
+void Toggle::checkStateSet() {
+    QAbstractButton::checkStateSet();
+    m_tween->to(m_pos, isChecked() ? 1.0 : 0.0);
+}
+
+void Toggle::nextCheckState() {
+    QAbstractButton::nextCheckState();
+    m_tween->to(m_pos, isChecked() ? 1.0 : 0.0);
+}
+
+void Toggle::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r(1, 2, 34, 18);
+    roundRect(p, r, 9, mix(mix(t.borderStrong, t.borderHover, m_hover), t.accent, m_pos));
+    drawFocus(p, QRectF(rect()), 11);
+    const double d = 14, x = r.left() + 2 + m_pos * (r.width() - d - 4);
+    const QColor off = t.dark ? QColor("#C9CBD1") : QColor("#FFFFFF");
+    p.setBrush(mix(off, t.onAccent, m_pos));
+    p.setPen(Qt::NoPen);
+    p.drawEllipse(QRectF(x, r.top() + 2, d, d));
+}
+
+// --------------------------------------------------------- SegmentedControl
+SegmentedControl::SegmentedControl(const QStringList& options, int index, QWidget* parent)
+    : QWidget(parent), m_options(options), m_index(index), m_pill(index), m_font(uiFont(12, QFont::Medium)) {
+    m_tween = new Tween(this, [this](double v) { m_pill = v; update(); }, 220);
+    resizeToFit();
+    setMouseTracking(true);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);
+}
+
+void SegmentedControl::resizeToFit() {
+    const QFontMetrics fm(m_font);
+    int w = 0;
+    for (const auto& o : m_options) w = std::max(w, fm.horizontalAdvance(o));
+    const int icon = m_icons.isEmpty() ? 0 : 20;
+    m_segW = w + icon + (m_compact ? 20 : 26);
+    if (m_stacked) {
+        setMinimumWidth(stackedWidth());
+        setMaximumWidth(QWIDGETSIZE_MAX);
+        setFixedHeight(30 * int(m_options.size()) + 6);
+    } else {
+        setFixedSize(besideWidth(), m_compact ? 30 : 32);
+    }
+    setSizePolicy(m_stacked ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
+    update();
+}
+
+void SegmentedControl::setStacked(bool on) {
+    if (on == m_stacked) return;
+    m_stacked = on;
+    resizeToFit();
+}
+
+QRectF SegmentedControl::segment(double i) const {
+    return m_stacked ? QRectF(3, 3 + i * 30, width() - 6, 30) : QRectF(3 + i * m_segW, 3, m_segW, height() - 6);
+}
+
+void SegmentedControl::setIcons(const QStringList& icons, bool compact) {
+    m_icons = icons;
+    m_compact = compact;
+    if (compact) m_font = uiFont(12, QFont::Medium);
+    resizeToFit();
+}
+
+bool SegmentedControl::event(QEvent* e) {
+    if (e->type() == QEvent::ToolTip && !m_tips.isEmpty()) {
+        auto* he = static_cast<QHelpEvent*>(e);
+        const QString tip = m_tips.value(at(he->pos()));
+        if (tip.isEmpty()) QToolTip::hideText(); else QToolTip::showText(he->globalPos(), tip, this);
+        return true;
+    }
+    return QWidget::event(e);
+}
+
+void SegmentedControl::setIndex(int i, bool notify) {
+    i = std::clamp(i, 0, int(m_options.size()) - 1);
+    if (i == m_index) return;
+    m_index = i;
+    m_tween->to(m_pill, i);
+    if (notify) emit changed(i);
+}
+
+int SegmentedControl::at(QPointF pos) const {
+    return std::clamp(int(m_stacked ? (pos.y() - 3) / 30 : (pos.x() - 3) / m_segW), 0, int(m_options.size()) - 1);
+}
+
+void SegmentedControl::mouseMoveEvent(QMouseEvent* e) {
+    const int i = at(e->position());
+    if (i != m_hoverIdx) { m_hoverIdx = i; update(); }
+}
+
+void SegmentedControl::leaveEvent(QEvent*) { m_hoverIdx = -1; update(); }
+
+void SegmentedControl::mousePressEvent(QMouseEvent* e) {
+    if (e->button() == Qt::LeftButton) setIndex(at(e->position()));
+}
+
+void SegmentedControl::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Left || (m_stacked && e->key() == Qt::Key_Up)) setIndex(m_index - 1);
+    else if (e->key() == Qt::Key_Right || (m_stacked && e->key() == Qt::Key_Down)) setIndex(m_index + 1);
+    else QWidget::keyPressEvent(e);
+}
+
+void SegmentedControl::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    roundRect(p, r, 8, controlFill(t.panel, this), t.border);
+    if (hasFocus()) roundRect(p, r, 8, QColor(), withAlpha(t.accent, 0.6));
+    buttonBody(p, segment(m_pill), 6, t.dark ? t.hover : t.sheet, t.borderStrong, 0.5);
+    p.setFont(m_font);
+    const QFontMetrics fm(m_font);
+    for (int i = 0; i < m_options.size(); ++i) {
+        const double near = std::max(0.0, 1.0 - std::abs(m_pill - i));
+        const QColor ink = mix(i == m_hoverIdx ? t.text2 : t.text3, t.text, near);
+        p.setPen(ink);
+        const QRectF seg = segment(i);
+        if (i < m_icons.size() && !m_icons[i].isEmpty()) {
+            // The icon and the text, centered together.
+            const double w = 16 + 5 + fm.horizontalAdvance(m_options[i]);
+            const double x = seg.center().x() - w / 2;
+            Icons::draw(p, m_icons[i], ink, x, seg.center().y() - 8, 16, 1.6);
+            p.drawText(QRectF(x + 21, seg.top(), w - 21 + 2, seg.height()), Qt::AlignLeft | Qt::AlignVCenter, m_options[i]);
+        } else {
+            p.drawText(seg, Qt::AlignCenter, m_options[i]);
+        }
+    }
+}
+
+// ------------------------------------------------------------------- TabBar
+TabBar::TabBar(const QStringList& tabs, int index, QWidget* parent)
+    : QWidget(parent), m_tabs(tabs), m_index(std::clamp(index, 0, int(tabs.size()) - 1)), m_line(m_index),
+      m_font(uiFont(13, QFont::Medium)) {
+    m_tween = new Tween(this, [this](double v) { m_line = v; update(); }, 200);
+    place();
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setMouseTracking(true);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);
+    setAccessibleName(QStringLiteral("Tabs"));
+}
+
+void TabBar::place() {
+    const QFontMetrics fm(uiFont(13, QFont::DemiBold));
+    m_x.clear();
+    m_w.clear();
+    const int n = int(m_tabs.size());
+    const bool fill = m_fill && n > 0 && width() >= sizeHint().width();
+    for (int i = 0, x = 0; i < n; ++i) {
+        const int w = fill ? width() * (i + 1) / n - width() * i / n : fm.horizontalAdvance(m_tabs[i]) + 24;
+        m_x << x;
+        m_w << w;
+        x += w + (fill ? 0 : 2);
+    }
+    update();
+}
+
+void TabBar::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    if (m_fill) place();
+}
+
+QSize TabBar::sizeHint() const {
+    const QFontMetrics fm(uiFont(13, QFont::DemiBold));
+    int w = 0;
+    for (const QString& t : m_tabs) w += fm.horizontalAdvance(t) + 24;
+    return {w + 2 * std::max(0, int(m_tabs.size()) - 1), 38};
+}
+
+QRect TabBar::tabRect(int i) const {
+    if (i < 0 || i >= m_x.size()) return {};
+    return QRect(m_x[i], 0, m_w[i], height());
+}
+
+void TabBar::setIndex(int i, bool notify) {
+    i = std::clamp(i, 0, int(m_tabs.size()) - 1);
+    if (i == m_index) return;
+    m_index = i;
+    m_tween->to(m_line, i);
+    update();
+    if (notify) emit changed(i);
+}
+
+int TabBar::at(double x) const {
+    for (int i = 0; i < m_x.size(); ++i) if (x >= m_x[i] && x < m_x[i] + m_w[i] + 2) return i;
+    return -1;
+}
+
+void TabBar::mouseMoveEvent(QMouseEvent* e) {
+    const int i = at(e->position().x());
+    if (i != m_hover) { m_hover = i; update(); }
+}
+
+void TabBar::leaveEvent(QEvent*) { m_hover = -1; update(); }
+
+void TabBar::mousePressEvent(QMouseEvent* e) {
+    const int i = at(e->position().x());
+    if (e->button() == Qt::LeftButton && i >= 0) setIndex(i);
+}
+
+void TabBar::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Left) setIndex(m_index - 1);
+    else if (e->key() == Qt::Key_Right) setIndex(m_index + 1);
+    else QWidget::keyPressEvent(e);
+}
+
+void TabBar::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Palette& t = Theme::p();
+    const double base = height() - 1.0;
+    // The hairline the tabs sit on, across the whole box.
+    p.fillRect(QRectF(0, base, width(), 1), t.border);
+    for (int i = 0; i < m_tabs.size(); ++i) {
+        const double near = std::max(0.0, 1.0 - std::abs(m_line - i));
+        const QRectF r(m_x[i], 0, m_w[i], base);
+        if (i == m_hover && i != m_index) roundRect(p, r.adjusted(2, 4, -2, -6), 6, t.hover);
+        p.setFont(near > 0.5 ? uiFont(13, QFont::DemiBold) : m_font);
+        p.setPen(mix(i == m_hover ? t.text2 : t.text3, t.text, near));
+        p.drawText(r.adjusted(0, 0, 0, -2), Qt::AlignCenter, m_tabs[i]);
+    }
+    // The open tab: a line under it in the accent color, easing from the last one.
+    const int lo = std::clamp(int(std::floor(m_line)), 0, int(m_x.size()) - 1);
+    const int hi = std::clamp(lo + 1, 0, int(m_x.size()) - 1);
+    const double f = m_line - lo;
+    const double x = m_x[lo] + (m_x[hi] - m_x[lo]) * f, w = m_w[lo] + (m_w[hi] - m_w[lo]) * f;
+    p.setPen(Qt::NoPen);
+    p.setBrush(t.accent);
+    p.drawRoundedRect(QRectF(x + 8, base - 2.5, w - 16, 3), 1.5, 1.5);
+    if (hasFocus()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(withAlpha(t.accent, 0.6), 1));
+        p.drawRoundedRect(QRectF(m_x[m_index], 1, m_w[m_index], base - 3).adjusted(1.5, 1.5, -1.5, -1.5), 6, 6);
+    }
+}
+
+// ------------------------------------------------------------------- KeyCap
+KeyCap::KeyCap(const QString& text, int height, QWidget* parent) : QWidget(parent), m_height(height) {
+    setText(text);
+}
+
+void KeyCap::setText(const QString& text) {
+    m_text = text;
+    const QFontMetrics fm(uiFont(int(m_height * 0.45), QFont::DemiBold, true));
+    setFixedSize(std::max(m_height, fm.horizontalAdvance(text) + int(m_height * 0.7)), m_height + 4);
+    update();
+}
+
+void KeyCap::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Palette& t = Theme::p();
+    const QRectF body(0.5, 0.5, width() - 1, m_height + 3);
+    // A raised key: darker base edge, face on top.
+    roundRect(p, body, 9, m_lit ? withAlpha(t.accent, 0.55) : t.borderStrong);
+    const QRectF face(0.5, 0.5, width() - 1, m_height - 1);
+    roundRect(p, face, 9, m_lit ? t.accent : t.raised, m_lit ? t.accent : t.borderHover);
+    p.setFont(uiFont(int(m_height * 0.45), QFont::DemiBold, true));
+    p.setPen(m_lit ? t.onAccent : t.text);
+    p.drawText(face, Qt::AlignCenter, m_text);
+}
+
+// -------------------------------------------------------------- KeyRecorder
+KeyRecorder::KeyRecorder(bool clearable, QWidget* parent) : Interactive(parent), m_clearable(clearable) {
+    setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    connect(this, &QAbstractButton::clicked, this, [this] {
+        const bool was = m_recording;
+        setRecording(!was);
+        if (was) emit cancelled();
+    });
+}
+
+void KeyRecorder::setRecording(bool on) {
+    m_recording = on;
+    m_live = {};
+    if (on) { setFocus(Qt::MouseFocusReason); grabKeyboard(); }
+    else releaseKeyboard();
+    update();
+}
+
+bool KeyRecorder::event(QEvent* e) {
+    // While recording, every key belongs to the recorder — app shortcuts must not fire.
+    if (m_recording && e->type() == QEvent::ShortcutOverride) {
+        e->accept();
+        return true;
+    }
+    return Interactive::event(e);
+}
+
+void KeyRecorder::keyPressEvent(QKeyEvent* e) {
+    if (!m_recording) { Interactive::keyPressEvent(e); return; }
+    if (e->isAutoRepeat()) return;
+    if (e->key() == Qt::Key_Escape) { setRecording(false); emit cancelled(); return; }
+    if (m_clearable && (e->key() == Qt::Key_Backspace || e->key() == Qt::Key_Delete)) {
+        setRecording(false);
+        emit cleared();
+        return;
+    }
+    const quint32 vk = e->nativeVirtualKey();
+    if (m_combos) {
+        const int key = e->key();
+        const Qt::KeyboardModifiers mods = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        if (key == Qt::Key_Control || key == Qt::Key_Shift || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_AltGr) {
+            m_live = mods;   // waiting for the key that goes with them
+            update();
+            return;
+        }
+        // Letters and digits by the key itself, so Shift+1 is Shift+1 on any layout (not "!").
+        const int base = (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') ? int(vk) : key;
+        setRecording(false);
+        emit recordedKeys(QKeySequence(QKeyCombination(mods, Qt::Key(base))));
+        return;
+    }
+    setRecording(false);
+    emit recorded(vk);
+}
+
+void KeyRecorder::keyReleaseEvent(QKeyEvent* e) {
+    if (m_recording && m_combos) {
+        m_live = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        update();
+        return;
+    }
+    Interactive::keyReleaseEvent(e);
+}
+
+void KeyRecorder::focusOutEvent(QFocusEvent* e) {
+    if (m_recording) { setRecording(false); emit cancelled(); }
+    Interactive::focusOutEvent(e);
+}
+
+void KeyRecorder::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    if (m_recording) roundRect(p, r, 7, withAlpha(t.accent, 0.08), t.accent);
+    else buttonBody(p, r, 7, mix(t.raised, t.hover, m_hover), mix(t.borderStrong, t.borderHover, m_hover), m_hover);
+    const QFont f = uiFont(13, QFont::Medium);
+    p.setFont(f);
+    if (m_recording) {
+        p.setPen(t.text);
+        QString what = QStringLiteral("Press a key…");
+        if (m_combos) {
+            QStringList held;
+            if (m_live & Qt::ControlModifier) held << QStringLiteral("Ctrl");
+            if (m_live & Qt::AltModifier) held << QStringLiteral("Alt");
+            if (m_live & Qt::ShiftModifier) held << QStringLiteral("Shift");
+            if (m_live & Qt::MetaModifier) held << QStringLiteral("Win");
+            what = held.isEmpty() ? QStringLiteral("Press the keys…") : held.join(QStringLiteral(" + ")) + QStringLiteral(" + …");
+        }
+        p.drawText(r, Qt::AlignCenter, what);
+        return;
+    }
+    // key cap on the left, "Change" hint on the right
+    const QFontMetrics fm(f);
+    const double capW = std::max(24, fm.horizontalAdvance(m_name) + 14);
+    const QRectF cap(8, (height() - 22) / 2.0, capW, 22);
+    roundRect(p, cap, 5, t.panel, t.borderHover);
+    p.setPen(t.text);
+    p.drawText(cap, Qt::AlignCenter, m_name);
+    p.setPen(mix(t.text3, t.text2, m_hover));
+    p.setFont(uiFont(12, QFont::Medium));
+    p.drawText(QRectF(cap.right() + 8, 0, width() - cap.right() - 16, height()), Qt::AlignVCenter | Qt::AlignRight,
+               QStringLiteral("Change"));
+}
+
+// ------------------------------------------------------------------- Slider
+Slider::Slider(int min, int max, int value, int tickEvery, QWidget* parent)
+    : QWidget(parent), m_min(min), m_max(max), m_value(std::clamp(value, min, max)), m_tick(std::max(1, tickEvery)) {
+    setMinimumWidth(120);
+    setFixedHeight(24);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setFocusPolicy(Qt::StrongFocus);
+    setCursor(Qt::PointingHandCursor);
+}
+
+void Slider::setRangeLabels(const QString& low, const QString& high) {
+    m_low = low;
+    m_high = high;
+    setFixedHeight(low.isEmpty() && high.isEmpty() ? 24 : 34);
+    update();
+}
+
+void Slider::setValue(int v, bool notify) {
+    v = std::clamp(v, m_min, m_max);
+    if (v == m_value) return;
+    m_value = v;
+    update();
+    if (notify) emit valueChanged(v);
+}
+
+double Slider::trackY() const { return m_low.isEmpty() && m_high.isEmpty() ? height() / 2.0 : 11.0; }
+
+double Slider::xFor(int v) const {
+    const double left = 9, right = width() - 9;
+    return left + (right - left) * double(v - m_min) / double(std::max(1, m_max - m_min));
+}
+
+int Slider::valueAt(double x) const {
+    const double left = 9, right = width() - 9;
+    const double t = std::clamp((x - left) / std::max(1.0, right - left), 0.0, 1.0);
+    return m_min + qRound(t * (m_max - m_min));
+}
+
+void Slider::mousePressEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton) return;
+    m_drag = true;
+    setValue(valueAt(e->position().x()));
+    update();
+}
+
+void Slider::mouseMoveEvent(QMouseEvent* e) {
+    if (e->buttons() & Qt::LeftButton) setValue(valueAt(e->position().x()));
+}
+
+void Slider::mouseReleaseEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton || !m_drag) return;
+    m_drag = false;
+    update();
+    emit committed(m_value);
+}
+
+void Slider::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton || !m_hasDefault) return;
+    m_drag = false;
+    setValue(m_default);
+    emit committed(m_value);
+}
+
+void Slider::wheelEvent(QWheelEvent* e) {
+    if (!hasFocus()) { e->ignore(); return; } // don't hijack page scrolling
+    const int before = m_value;
+    setValue(m_value + (e->angleDelta().y() > 0 ? 1 : -1) * ((e->modifiers() & Qt::ShiftModifier) ? m_tick : 1));
+    if (m_value != before) emit committed(m_value);
+}
+
+void Slider::keyPressEvent(QKeyEvent* e) {
+    const int before = m_value;
+    const int big = std::max(m_tick, (m_max - m_min) / 10);
+    switch (e->key()) {
+    case Qt::Key_Left: case Qt::Key_Down: setValue(m_value - ((e->modifiers() & Qt::ShiftModifier) ? big : 1)); break;
+    case Qt::Key_Right: case Qt::Key_Up: setValue(m_value + ((e->modifiers() & Qt::ShiftModifier) ? big : 1)); break;
+    case Qt::Key_PageDown: setValue(m_value - big); break;
+    case Qt::Key_PageUp: setValue(m_value + big); break;
+    case Qt::Key_Home: setValue(m_min); break;
+    case Qt::Key_End: setValue(m_max); break;
+    default: QWidget::keyPressEvent(e); return;
+    }
+    if (m_value != before) emit committed(m_value);
+}
+
+void Slider::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!isEnabled()) p.setOpacity(0.4);
+    const Palette& t = Theme::p();
+    const double cy = trackY();
+    const QRectF track(9, cy - 2, width() - 18, 4);
+    roundRect(p, track, 2, withAlpha(t.text, t.dark ? 0.12 : 0.10));
+    // Ticks, only when there are few enough to read.
+    if ((m_max - m_min) / m_tick <= 20) {
+        const int first = int(std::ceil(double(m_min) / m_tick)) * m_tick;
+        for (int v = first; v <= m_max; v += m_tick)
+            p.fillRect(QRectF(xFor(v) - 0.5, cy + 5, 1, v == 0 ? 4 : 3), v == 0 ? t.text3 : t.borderHover);
+    }
+    // The fill: from zero (or the minimum) to the value.
+    const int origin = std::clamp(0, m_min, m_max);
+    const double a = xFor(origin), b = xFor(m_value);
+    if (m_value != origin) roundRect(p, QRectF(std::min(a, b), cy - 2, std::abs(b - a), 4), 2, t.accent);
+    // The default: a short mark across the track.
+    if (m_hasDefault && m_default >= m_min && m_default <= m_max) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_value == m_default ? withAlpha(t.text3, 0.6) : t.text3);
+        p.drawRoundedRect(QRectF(xFor(m_default) - 1, cy - 6, 2, 12), 1, 1);
+    }
+    // Labels at the ends.
+    if (!m_low.isEmpty() || !m_high.isEmpty()) {
+        p.setFont(uiFont(10));
+        p.setPen(t.text3);
+        p.drawText(QRectF(2, cy + 8, width() / 2.0, 14), Qt::AlignLeft | Qt::AlignVCenter, m_low);
+        p.drawText(QRectF(width() / 2.0, cy + 8, width() / 2.0 - 2, 14), Qt::AlignRight | Qt::AlignVCenter, m_high);
+    }
+    // The thumb, with a soft halo while hovered or dragged.
+    if (m_hover || m_drag || hasFocus()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(withAlpha(t.accent, m_drag ? 0.24 : 0.14));
+        p.drawEllipse(QPointF(b, cy), m_drag ? 12 : 11, m_drag ? 12 : 11);
+    }
+    p.setPen(QPen(hasFocus() ? t.accent : withAlpha(Qt::black, t.dark ? 0.5 : 0.22), hasFocus() ? 1.6 : 1));
+    p.setBrush(t.dark ? QColor("#F2F3F5") : QColor(Qt::white));
+    p.drawEllipse(QPointF(b, cy), 7, 7);
+}
+
+// -------------------------------------------------------------- NumberField
+namespace {
+// A spin box whose whole number counts tenths or hundredths.
+class NumberSpin : public QSpinBox {
+public:
+    void setDecimals(int d) { m_decimals = d; setSuffix(suffix()); }   // (which writes the number anew)
+protected:
+    QString textFromValue(int v) const override { return m_decimals ? locale().toString(v / std::pow(10.0, m_decimals), 'f', m_decimals) : QSpinBox::textFromValue(v); }
+    int valueFromText(const QString& text) const override { return m_decimals ? int(std::lround(number(text) * std::pow(10.0, m_decimals))) : QSpinBox::valueFromText(text); }
+    QValidator::State validate(QString& text, int& pos) const override {
+        if (!m_decimals) return QSpinBox::validate(text, pos);
+        bool ok = false;
+        const double v = number(text, &ok) * std::pow(10.0, m_decimals);
+        if (ok) return v >= minimum() - 0.5 && v <= maximum() + 0.5 ? QValidator::Acceptable : QValidator::Intermediate;
+        const QString s = bare(text);
+        return s.isEmpty() || s == u"-" || s == u"." || s == u"," || s == u"-." || s == u"-," ? QValidator::Intermediate : QValidator::Invalid;
+    }
+private:
+    QString bare(QString s) const {
+        if (!suffix().isEmpty() && s.endsWith(suffix())) s.chop(suffix().size());
+        return s.trimmed().replace(QChar(0x2212), u'-');
+    }
+    double number(const QString& text, bool* ok = nullptr) const {
+        return bare(text).replace(u',', u'.').toDouble(ok);
+    }
+    int m_decimals = 0;
+};
+} // namespace
+
+NumberField::NumberField(int min, int max, int value, const QString& suffix, int step, QWidget* parent) : QWidget(parent) {
+    setFixedHeight(32);
+    setFixedWidth(126);
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(3, 3, 3, 3);
+    h->setSpacing(0);
+    m_down = new IconButton("minus", QStringLiteral("Less (Shift: ten steps)"), 26, 13);
+    m_up = new IconButton("plus", QStringLiteral("More (Shift: ten steps)"), 26, 13);
+    m_down->setFocusPolicy(Qt::NoFocus);
+    m_up->setFocusPolicy(Qt::NoFocus);
+    m_down->setAutoRepeat(true);
+    m_up->setAutoRepeat(true);
+    m_down->setAutoRepeatDelay(380);
+    m_up->setAutoRepeatDelay(380);
+    m_spin = new NumberSpin;
+    m_spin->setRange(min, max);
+    m_spin->setValue(std::clamp(value, min, max));
+    m_spin->setSuffix(suffix);
+    m_spin->setSingleStep(std::max(1, step));
+    m_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_spin->setAlignment(Qt::AlignCenter);
+    m_spin->setFrame(false);
+    m_spin->setKeyboardTracking(false);
+    m_spin->setCorrectionMode(QAbstractSpinBox::CorrectToNearestValue);
+    m_spin->setStyleSheet(QStringLiteral("QSpinBox { border: none; background: transparent; padding: 0 2px; min-height: 0; }"));
+    m_spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_spin->installEventFilter(this);
+    h->addWidget(m_down);
+    h->addWidget(m_spin, 1);
+    h->addWidget(m_up);
+    connect(m_down, &QAbstractButton::clicked, this, [this] { stepBy(-1); });
+    connect(m_up, &QAbstractButton::clicked, this, [this] { stepBy(1); });
+    connect(m_spin, &QSpinBox::valueChanged, this, [this](int v) { syncButtons(); emit valueChanged(v); });
+    setToolTip(QStringLiteral("From %1 to %2%3 — type a value, or use − and +").arg(min).arg(max).arg(suffix));
+    syncButtons();
+}
+
+int NumberField::value() const { return m_spin->value(); }
+
+void NumberField::setValue(int v, bool notify) {
+    const bool b = m_spin->blockSignals(!notify);
+    m_spin->setValue(v);
+    m_spin->blockSignals(b);
+    syncButtons();
+}
+
+void NumberField::setRange(int min, int max) {
+    const bool b = m_spin->blockSignals(true);
+    m_spin->setRange(min, max);
+    m_spin->blockSignals(b);
+    syncButtons();
+}
+
+void NumberField::setStep(int step) { m_spin->setSingleStep(std::max(1, step)); }
+void NumberField::setSpecialValueText(const QString& text) { m_spin->setSpecialValueText(text); }
+
+void NumberField::setDecimals(int decimals) {
+    static_cast<NumberSpin*>(m_spin)->setDecimals(decimals);
+    const double one = std::pow(10.0, decimals);
+    setToolTip(QStringLiteral("From %1 to %2%3 — type a value, or use − and +").arg(locale().toString(m_spin->minimum() / one), locale().toString(m_spin->maximum() / one), m_spin->suffix()));
+}
+
+void NumberField::stepBy(int steps) {
+    if (QApplication::keyboardModifiers() & Qt::ShiftModifier) steps *= 10;
+    m_spin->stepBy(steps);
+}
+
+void NumberField::syncButtons() {
+    m_down->setEnabled(isEnabled() && m_spin->value() > m_spin->minimum());
+    m_up->setEnabled(isEnabled() && m_spin->value() < m_spin->maximum());
+}
+
+bool NumberField::eventFilter(QObject* o, QEvent* e) {
+    if (o == m_spin && (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)) {
+        m_focus = e->type() == QEvent::FocusIn;
+        update();
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+void NumberField::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::EnabledChange) { syncButtons(); update(); }
+}
+
+void NumberField::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (!isEnabled()) p.setOpacity(0.45);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    roundRect(p, r, 8, controlFill(t.raised, this), m_focus ? withAlpha(t.accent, 0.8) : t.borderStrong);
+}
+
+// ------------------------------------------------------------- ValueControl
+ValueControl::ValueControl(int min, int max, int value, int defaultValue, const QString& suffix, int sliderMin, int sliderMax, int step,
+                           QWidget* parent)
+    : QWidget(parent), m_last(std::clamp(value, min, max)) {
+    const int lo = sliderMin == INT_MIN ? min : std::max(min, sliderMin);
+    const int hi = sliderMax == INT_MIN ? max : std::min(max, sliderMax);
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(12);
+    m_slider = new Slider(lo, hi, std::clamp(value, lo, hi), std::max(1, step));
+    m_slider->setDefaultValue(std::clamp(defaultValue, lo, hi));
+    m_slider->setRangeLabels(QStringLiteral("%1%2").arg(lo).arg(suffix), QStringLiteral("%1%2%3").arg(hi).arg(suffix).arg(hi < max ? "+" : ""));
+    m_slider->setMinimumWidth(150);
+    m_slider->setToolTip(QStringLiteral("Drag, or use the arrow keys (Shift: bigger steps). Double-click: back to the default, %1%2").arg(defaultValue).arg(suffix));
+    m_field = new NumberField(min, max, m_last, suffix, step);
+    h->addWidget(m_slider, 1, Qt::AlignTop);
+    h->addWidget(m_field, 0, Qt::AlignTop);
+    setMaximumWidth(330);
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);   // a shorter slider where there isn't room for that
+    connect(m_slider, &Slider::valueChanged, this, [this](int v) { m_field->setValue(v, false); });
+    connect(m_slider, &Slider::committed, this, [this](int v) { emitIfNew(v); });
+    connect(m_field, &NumberField::valueChanged, this, [this](int v) {
+        m_slider->setValue(v, false);
+        emitIfNew(v);
+    });
+}
+
+QSize ValueControl::sizeHint() const { return {330, QWidget::sizeHint().height()}; }
+
+int ValueControl::value() const { return m_field->value(); }
+
+void ValueControl::setValue(int v, bool notify) {
+    m_field->setValue(v, false);
+    m_slider->setValue(v, false);
+    if (notify) emitIfNew(m_field->value());
+    else m_last = m_field->value();
+}
+
+void ValueControl::setSpecialValueText(const QString& text) { m_field->setSpecialValueText(text); }
+
+void ValueControl::emitIfNew(int v) {
+    if (v == m_last) return;
+    m_last = v;
+    emit valueChanged(v);
+}
+
+// ------------------------------------------------------------- RangeControl
+namespace {
+class SignedSpinBox : public QSpinBox {
+public:
+    using QSpinBox::QSpinBox;
+protected:
+    QString textFromValue(int v) const override { return v > 0 ? QStringLiteral("+%1").arg(v) : QString::number(v); }
+    int valueFromText(const QString& text) const override { QString t = text; t.remove('+'); return t.toInt(); }
+    QValidator::State validate(QString& input, int& pos) const override {
+        QString t = input.trimmed();
+        if (t.isEmpty() || t == "+" || t == "-") return QValidator::Intermediate;
+        QString digits = t;
+        if (digits.startsWith('+')) digits.remove(0, 1);
+        bool ok = false;
+        const int v = digits.toInt(&ok);
+        if (!ok) return QValidator::Invalid;
+        if (v < minimum() || v > maximum()) return QValidator::Intermediate; // corrected on focus-out
+        Q_UNUSED(pos);
+        return QValidator::Acceptable;
+    }
+};
+} // namespace
+
+RangeControl::RangeControl(int min, int max, int value, int tickEvery, QWidget* parent) : QWidget(parent) {
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(12);
+    m_slider = new Slider(min, max, value, tickEvery);
+    m_field = new SignedSpinBox;
+    m_field->setRange(min, max);
+    m_field->setValue(value);
+    m_field->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_field->setCorrectionMode(QAbstractSpinBox::CorrectToNearestValue);
+    m_field->setAlignment(Qt::AlignCenter);
+    m_field->setFixedWidth(58);
+    m_field->setFont(uiFont(13, QFont::Medium));
+    h->addWidget(m_slider, 1);
+    h->addWidget(m_field);
+    connect(m_slider, &Slider::valueChanged, this, [this](int v) {
+        const bool b = m_field->blockSignals(true);
+        m_field->setValue(v);
+        m_field->blockSignals(b);
+        emit valueChanged(v);
+    });
+    connect(m_field, &QSpinBox::valueChanged, this, [this](int v) {
+        m_slider->setValue(v, false);
+        emit valueChanged(v);
+    });
+}
+
+int RangeControl::value() const { return m_slider->value(); }
+
+void RangeControl::setValue(int v) {
+    m_slider->setValue(v, false);
+    const bool b = m_field->blockSignals(true);
+    m_field->setValue(v);
+    m_field->blockSignals(b);
+}
+
+// --------------------------------------------------------------------- Chip
+Chip::Chip(const QString& text, const QString& icon, QWidget* parent) : Interactive(parent), m_icon(icon) {
+    setText(text);
+    setAccessibleName(text);
+    setCheckable(true);
+    setCursor(Qt::PointingHandCursor);
+    setFixedHeight(32);
+}
+
+QSize Chip::sizeHint() const {
+    return {int(QFontMetrics(uiFont(13, QFont::Medium)).horizontalAdvance(text())) + (m_icon.isEmpty() ? 28 : 46), 32};
+}
+
+void Chip::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    begin(p);
+    const Palette& t = Theme::p();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const bool on = isChecked();
+    buttonBody(p, r, r.height() / 2, on ? t.accent : mix(t.panel, t.hover, m_hover), on ? t.accent : mix(t.border, t.borderStrong, m_hover), m_hover, on ? t.onAccent : QColor());
+    drawFocus(p, r, r.height() / 2);
+    double x = 14;
+    if (!m_icon.isEmpty()) {
+        Icons::draw(p, m_icon, on ? t.onAccent : mix(t.text3, t.text, m_hover), 12, (height() - 15) / 2.0, 15);
+        x = 33;
+    }
+    p.setFont(uiFont(13, QFont::Medium));
+    p.setPen(on ? t.onAccent : t.text);
+    p.drawText(r.adjusted(x, 0, -12, 0), Qt::AlignVCenter | Qt::AlignLeft, text());
+}
+
+// ----------------------------------------------------------------- ChipFlow
+LogoMark::LogoMark(int size, QWidget* parent) : QWidget(parent) { setFixedSize(size, size); }
+
+void LogoMark::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    Logo::draw(p, rect(), Theme::p().accent);
+}
+
+ChipFlow::ChipFlow(QWidget* parent) : QWidget(parent) {
+    QSizePolicy sp(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    sp.setHeightForWidth(true);
+    setSizePolicy(sp);
+}
+
+void ChipFlow::add(QWidget* w) {
+    w->setParent(this);
+    w->show();   // added while the row is on screen, it must still show
+    w->installEventFilter(this);   // shown or hidden later: the rest close up
+    m_items << w;
+    updateGeometry();
+}
+
+bool ChipFlow::event(QEvent* e) {
+    // A child's size changed (a button's text): the rows are laid out again.
+    if (e->type() == QEvent::LayoutRequest) {
+        arrange(width(), true);
+        updateGeometry();
+        return true;
+    }
+    return QWidget::event(e);
+}
+
+bool ChipFlow::eventFilter(QObject* o, QEvent* e) {
+    if ((e->type() == QEvent::Show || e->type() == QEvent::Hide || e->type() == QEvent::LayoutRequest) && m_items.contains(static_cast<QWidget*>(o))) {
+        updateGeometry();
+        arrange(width(), true);
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+QSize ChipFlow::minimumSizeHint() const {
+    int widest = 0;
+    for (QWidget* w : m_items) if (!w->isHidden()) widest = std::max(widest, w->sizeHint().expandedTo(w->minimumSize()).width());
+    return {widest, arrange(widest, false)};
+}
+
+void ChipFlow::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    arrange(width(), true);
+}
+
+int ChipFlow::arrange(int width, bool apply) const {
+    int x = 0, y = 0, rowH = 0;
+    QVector<QPair<QWidget*, QRect>> row;
+    auto endRow = [&] {   // a lower item sits in the middle of its line
+        if (apply) for (const auto& i : row) i.first->setGeometry(i.second.translated(0, (rowH - i.second.height()) / 2));
+        row.clear();
+    };
+    for (QWidget* w : m_items) {
+        if (w->isHidden()) continue;   // hidden: no room kept for it
+        const QSize sz = w->sizeHint().expandedTo(w->minimumSize());   // fixed-size widgets have no hint
+        if (x > 0 && x + sz.width() > width) { endRow(); x = 0; y += rowH + m_vSpacing; rowH = 0; }
+        row.append({w, QRect(QPoint(x, y), sz)});
+        x += sz.width() + m_hSpacing;
+        rowH = std::max(rowH, sz.height());
+    }
+    endRow();
+    return y + rowH;
+}
