@@ -13,7 +13,7 @@
 ![License](https://img.shields.io/badge/license-GNU-green)
 > **No injection.** shhh doesn't inject code into, modify, or read the memory of any app or game. It plays by sending ordinary keyboard input, the same way you'd type it.
 
-[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Website]([s](https://woahwoahwoahwoahwoahwoah.github.io/shhh) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
+[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Website](https://woahwoahwoahwoahwoahwoah.github.io/shhh) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
 
 </div>
 
