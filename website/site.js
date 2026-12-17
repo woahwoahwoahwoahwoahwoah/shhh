@@ -147,3 +147,21 @@ function drawSky() {
   }
 }
 new ResizeObserver(drawSky).observe(sky);
+
+// The Download button: the latest release's Windows zip, straight from GitHub. Until GitHub
+// answers (or if it can't), the button opens the latest release's page instead.
+const downloadLink = document.querySelector("#download-link");
+const downloadNote = document.querySelector("#download-note");
+fetch("https://api.github.com/repos/woahwoahwoahwoahwoahwoah/shhh/releases/latest", {
+  headers: {Accept: "application/vnd.github+json"}
+})
+  .then(response => response.ok ? response.json() : null)
+  .then(release => {
+    const zip = release?.assets?.find(asset => /windows-x64\.zip$/i.test(asset.name));
+    if (!zip) return;
+    downloadLink.href = zip.browser_download_url;
+    downloadLink.setAttribute("download", "");
+    const version = release.tag_name.replace(/^v/i, "");
+    downloadNote.textContent = `Version ${version} · ${Math.round(zip.size / 1e6)} MB`;
+  })
+  .catch(() => {});
