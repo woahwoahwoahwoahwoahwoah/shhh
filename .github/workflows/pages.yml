@@ -32,9 +32,9 @@ jobs:
           git sparse-checkout set website
           git -c http.extraheader="$auth" checkout -q --detach FETCH_HEAD
           test -f website/index.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: website
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
