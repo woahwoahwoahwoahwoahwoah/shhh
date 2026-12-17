@@ -3,7 +3,7 @@
 
 # SHHH
 
-**An open-source premium C++ virtual piano autoplayer for Windows that plays sheets in your piano game, automatically, or you play yourself with note-assistance. Includes everything you need.**
+**An open-source premium C++ virtual piano autoplayer for Windows and Roblox that plays sheets in your piano game, automatically, or you play yourself with note-assistance.**
 
 
 ![Version](https://img.shields.io/badge/version-0.5.0-informational)
