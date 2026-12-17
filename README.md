@@ -3,16 +3,17 @@
 
 # SHHH
 
-**An open-source C++ virtual piano autoplayer for Windows that plays sheets in your piano game, automatically, or you play yourself with note-assistance. Includes everything you need.**
+**An open-source premium C++ virtual piano autoplayer for Windows that plays sheets in your piano game, automatically, or you play yourself with note-assistance. Includes everything you need.**
 
 
 ![Version](https://img.shields.io/badge/version-0.5.0-informational)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
+[![Download](https://img.shields.io/badge/download-Windows%2010%20%7C%2011-brightgreen)](https://github.com/OWNER/REPO/releases/latest)
 ![Built with](https://img.shields.io/badge/built%20with-C%2B%2B20%20%C2%B7%20Qt%206-41cd52)
 ![License](https://img.shields.io/badge/license-MIT-green)
 > **No injection.** shhh doesn't inject code into, modify, or read the memory of any app or game. It plays by sending ordinary keyboard input, the same way you'd type it.
 
-[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
+[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Website](#main-features) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
 
 </div>
 
@@ -36,6 +37,7 @@
 ## Main Features
 >  **shhh is still in early development:** Expect performance issues. Everything works, but you may run into bugs and settings may change between versions. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
 ### Autoplayer
+- A separate high-priority thread handles the notes, using a high-resolution timer.
 - **Automatic (the default)** press the Start button then shhh plays the whole sheet in your target-window or system, with an optional countdown to switch windows, you can pause and resume (with \\), and jumping to any note.
 - **Manual**  every press of the trigger key plays the next note or chord.
 - **Natural** you play the sheet yourself on your keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
@@ -60,16 +62,15 @@
 ### Transcribe
 - **MIDI Importer** turns `.mid` files into sheets, with automatic chord grouping (and range folding.
 - **PDF Transcriber** reads printed piano music (digital or scanned) into MIDI and a sheet. You can review and correct the result against the page.
-- **Audio Reader** turns a recording or a video's soundtrack into notes and lets you check them against the audio.
+- **Audio Reader** turns a recording or a video's soundtrack into notes and lets you check them against the audio. It has two modes, shhh's native audio engine that uses AI for high accuracy, and windows bassic pitch engine.
+- **Video Reader** reads a synthesia styled video whose keyboard lights up, it can be combined with the audio reader for maximum accuracy.
+
 
 ### Viewers and floaters
 - **Visual Viewer**: a piano-roll of the sheet with sections designed to help you make improvements.
 - **Piano Visualizer**: falling / rising notes on a 61-key piano.
 - **Floaters**: small always-on-top windows over your screen, such as Next note, Current sheet, Piano, Recorder, and Transpose & octave + more. Discoverable in the control panel or search bar.
 
-### Record
-- Records your keyboard inputs and what shhh plays and the keys you play yourself, then trim it, listen, and save it as a sheet.
-- The Recorder floater opens when recording starts, and a recording is never lost if a window closes.
 
 ---
 
