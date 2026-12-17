@@ -19,7 +19,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 commit ids, which actions/checkout can't fetch,
+      # so git fetches just this commit's website folder itself.
+      - name: Get the website
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch --depth 1 --filter=blob:none --no-tags origin "$GITHUB_SHA"
+          git sparse-checkout set website
+          git -c http.extraheader="$auth" checkout -q --detach FETCH_HEAD
+          test -f website/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
