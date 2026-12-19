@@ -36,41 +36,73 @@
 ---
 ## Main Features
 >  **shhh is still in early development:** Expect performance issues. Everything works, but you may run into bugs and settings may change between versions. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
 ### Autoplayer
-- A separate high-priority thread handles the notes, using a high-resolution timer.
-- **Automatic (the default)** press the Start button then shhh plays the whole sheet in your target-window or system, with an optional countdown to switch windows, you can pause and resume (with \\), and jumping to any note.
-- **Manual**  every press of the trigger key plays the next note or chord.
-- **Natural** you play the sheet yourself on your keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
+
+- **Automatic** (the default): press Start and shhh plays the whole sheet, to one window or system-wide. Optional countdown, pause and resume with `\`, and jump to any note.
+- **Manual**: each press of the trigger key plays the next note or chord.
+- **Natural**: you play on your own keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
+- **Precise timing**: notes run on their own high-priority thread with a high-resolution timer.
+
+</td>
+<td width="50%" valign="top">
 
 ### Note Configuration (humanizing)
-- Allows you to modify profiles including: adding humanization, delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
-- **Original timing** plays a sheet's own timing exactly.
-- **Playback profiles** (Normal, Slow, Fast or your own) how long keys are held and how often each note is struck.
 
-<em>This can be confusing for some, see more at [Note Configuration](/DOCUMENTATION.md#Humanizer)</em>
+- **Profiles** for delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
+- **Original timing** plays a sheet's own timing exactly.
+- **Playback profiles** (Normal, Slow, Fast or your own) set how long keys are held and how often each note is struck.
+
+<em>New to this? See <a href="DOCUMENTATION.md#humanizer">Note Configuration</a>.</em>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
 ### Natural playing help
-- **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both.
-- **Force correct case (lowercase = uppercase)**, **Both cases in a chord** (`[oO]`), **Ignore wrong notes** and **Either case counts**.
+
+- **Note Assist** puts wrong keys right: the game gets the sheet's note in place of yours, never both.
+- **Matching rules**: Force correct case, Both cases in a chord (`[oO]`), Ignore wrong notes and Either case counts.
 - **Playback History** and **Statistics** for every session.
 
+</td>
+<td width="50%" valign="top">
+
 ### Sheets and library
-- Your own **Sheets**, plus a **Sheet Library** of sheets from the virtual piano community's public Trello boards: search, categories, favorites, and one click to play.
-- Import a `.mid` file and turn them into sheets.
-- **Editing in three views**: visual (drag notes on a time line), plain text, and interactive text.
+
+- **Sheets**: your own collection, with `.mid` files imported as sheets.
+- **Sheet Library**: sheets from the virtual piano community's public Trello boards, with search, categories, favorites and one click to play.
+- **Three editing views**: visual (drag notes on a timeline), plain text and interactive text.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
 ### Transcribe
-- **MIDI Importer** turns `.mid` files into sheets, with automatic chord grouping (and range folding.
-- **PDF Transcriber** reads printed piano music (digital or scanned) into MIDI and a sheet. You can review and correct the result against the page.
-- **Audio Reader** turns a recording or a video's soundtrack into notes and lets you check them against the audio. It has two modes, shhh's native audio engine that uses AI for high accuracy, and windows bassic pitch engine.
-- **Video Reader** reads a synthesia styled video whose keyboard lights up, it can be combined with the audio reader for maximum accuracy.
 
+- **MIDI Importer** turns `.mid` files into sheets, with automatic chord grouping and range folding.
+- **PDF Transcriber** reads printed piano music, digital or scanned, into MIDI and a sheet you can check against the page.
+- **Audio Reader** turns a recording or a video's soundtrack into notes, using shhh's own AI engine (more accurate) or the older Basic Pitch engine (faster).
+- **Video Reader** reads Synthesia-style videos by watching the keys light up, and can listen to the sound as well for better accuracy.
+
+</td>
+<td width="50%" valign="top">
 
 ### Viewers and floaters
-- **Visual Viewer**: a piano-roll of the sheet with sections designed to help you make improvements.
-- **Piano Visualizer**: falling / rising notes on a 61-key piano.
-- **Floaters**: small always-on-top windows over your screen, such as Next note, Current sheet, Piano, Recorder, and Transpose & octave + more. Discoverable in the control panel or search bar.
 
+- **Visual Viewer**: a piano roll of the sheet, with sections to help you improve it.
+- **Piano Visualizer**: falling or rising notes on a 61-key piano.
+- **Floaters**: small always-on-top windows such as Next note, Current sheet, Piano, Recorder, and Transpose & octave. Open them from the Control Panel or the search bar.
+
+</td>
+</tr>
+</table>
 
 ---
 
