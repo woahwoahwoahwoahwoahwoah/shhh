@@ -116,7 +116,7 @@ qreal deviceRatio() {
     QScreen* s = QGuiApplication::primaryScreen();
     return std::max<qreal>(2.0, s ? s->devicePixelRatio() : 1.0);
 }
-} // namespace
+}
 
 namespace Icons {
 
@@ -162,12 +162,11 @@ void draw(QPainter& p, const QString& name, const QColor& color, double x, doubl
     p.drawPixmap(QPointF(x, y), pixmap(name, color, size, stroke));
 }
 
-} // namespace Icons
+}
 
 namespace Logo {
 
 namespace {
-// Serpent spine in a 24-unit box: tail at lower-left, head at upper-right.
 QPainterPath spine() {
     QPainterPath s;
     s.moveTo(5.2, 17.6);
@@ -176,7 +175,7 @@ QPainterPath spine() {
     s.cubicTo(6.2, 4.0, 14.6, 3.2, 17.4, 5.9);
     return s;
 }
-} // namespace
+}
 
 void paint(QPainter& p, const QRectF& r, const QColor& ink) {
     p.save();
@@ -185,7 +184,6 @@ void paint(QPainter& p, const QRectF& r, const QColor& ink) {
     p.translate(r.center().x() - 12 * u, r.center().y() - 12 * u);
     p.scale(u, u);
 
-    // Body: one continuous stroke that thickens from tail to neck.
     const QPainterPath path = spine();
     constexpr int steps = 140;
     QPointF prev = path.pointAtPercent(0);
@@ -199,9 +197,8 @@ void paint(QPainter& p, const QRectF& r, const QColor& ink) {
         prev = pt;
     }
 
-    // Head: a rounded wedge continuing the spine's direction.
     const QPointF end = path.pointAtPercent(1.0);
-    const double angle = path.angleAtPercent(1.0); // degrees, counter-clockwise
+    const double angle = path.angleAtPercent(1.0);
     p.translate(end);
     p.rotate(-angle);
     QPainterPath head;
@@ -213,13 +210,11 @@ void paint(QPainter& p, const QRectF& r, const QColor& ink) {
     p.setBrush(ink);
     p.drawPath(head);
 
-    // Eye: punched out of the head so it reads on any background.
     p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
     p.setBrush(Qt::black);
     p.drawEllipse(QPointF(1.55, -0.45), 0.36, 0.36);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
-    // Forked tongue, a hairline flicker ahead of the head.
     QPen tongue(ink, 0.32, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     p.setPen(tongue);
     p.setBrush(Qt::NoBrush);
@@ -243,8 +238,6 @@ void paintAnimated(QPainter& p, const QRectF& r, const QColor& ink, const QColor
     const QPainterPath path = spine();
     const double reveal = std::clamp(pose.reveal, 0.0, 1.0);
 
-    // A point on the spine, nudged sideways by a travelling wave that fades out at both
-    // ends, so the tail and head stay anchored while the body slithers.
     auto at = [&](double s) {
         const QPointF pt = path.pointAtPercent(s);
         if (pose.waveAmp == 0.0) return pt;
@@ -265,7 +258,6 @@ void paintAnimated(QPainter& p, const QRectF& r, const QColor& ink, const QColor
         p.drawLine(prev, pt);
         prev = pt;
     }
-    // While drawing, the leading tip carries a soft glint.
     if (reveal > 0.0 && reveal < 1.0) {
         QRadialGradient glint(prev, 2.6);
         QColor c = ink;
@@ -354,4 +346,4 @@ QPixmap appIcon(int size) {
     return pm;
 }
 
-} // namespace Logo
+}

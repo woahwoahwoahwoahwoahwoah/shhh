@@ -1,4 +1,5 @@
 #include "Keys.h"
+#include "Notation.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -8,6 +9,7 @@ namespace Keys {
 
 QString name(quint32 vk) {
     if (vk == kNone) return QStringLiteral("None");
+    if (isMidiNote(vk)) return QStringLiteral("MIDI %1").arg(Notation::midiName(int(vk - kMidiNote)));
 #ifdef Q_OS_WIN
     switch (vk) {
     case VK_SPACE: return QStringLiteral("Space");
@@ -36,7 +38,6 @@ QString name(quint32 vk) {
     }
     if (vk >= VK_F1 && vk <= VK_F24) return QStringLiteral("F%1").arg(vk - VK_F1 + 1);
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return QStringLiteral("Num %1").arg(vk - VK_NUMPAD0);
-    // Printable keys: the character they produce on the current layout.
     const UINT ch = MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
     if (ch > 32) return QString(QChar(char16_t(ch))).toUpper();
     wchar_t buf[64];
@@ -75,4 +76,4 @@ QString validate(quint32 vk) {
     return {};
 }
 
-} // namespace Keys
+}

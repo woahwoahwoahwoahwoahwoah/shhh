@@ -14,6 +14,7 @@
 #include "core/Preferences.h"
 #include "core/Recovery.h"
 #include "core/Humanizer.h"
+#include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
@@ -43,7 +44,6 @@
 #include <QTextBlock>
 
 namespace {
-// One row of the notation guide, with the sample rendered in syntax colors.
 QLabel* coloredSample(const QString& code) {
     const Notation::Sheet parsed = Notation::parse(code);
     QString html;
@@ -68,7 +68,6 @@ public:
         m_rows->setSpacing(0);
         body()->addLayout(m_rows);
         buildRows();
-        // Samples follow the theme, the user's own syntax colors and the playback profile.
         connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, [this] { buildRows(); });
         connect(&Preferences::instance(), &Preferences::changed, this, [this] {
             if (HumanizerStore::instance().manual().run.at(0, 0) != m_spacing) buildRows();
@@ -127,7 +126,6 @@ private:
     int m_spacing = 0;
 };
 
-// How much of the text changed: everything outside the common start and end.
 int changedChars(const QString& a, const QString& b) {
     const int n = int(std::min(a.size(), b.size()));
     int prefix = 0;
@@ -137,12 +135,11 @@ int changedChars(const QString& a, const QString& b) {
     return int(a.size() + b.size()) - 2 * (prefix + suffix);
 }
 
-// Marks lines only in `a` and lines only in `b` (longest common subsequence of lines).
 void lineDiff(const QStringList& a, const QStringList& b, QVector<bool>* onlyA, QVector<bool>* onlyB) {
     const int n = int(a.size()), m = int(b.size());
     onlyA->fill(true, n);
     onlyB->fill(true, m);
-    if (qint64(n) * m > 4'000'000) return;   // enormous sheets: mark everything rather than stall
+    if (qint64(n) * m > 4'000'000) return;
     QVector<QVector<int>> L(n + 1, QVector<int>(m + 1, 0));
     for (int i = n - 1; i >= 0; --i)
         for (int j = m - 1; j >= 0; --j)
@@ -207,8 +204,6 @@ private:
 QLabel* fieldLabel(const QString& text) { return makeLabel(text, 12, QFont::Medium, "2"); }
 const QStringList kSortNames = {"Name", "Date added", "Last opened", "Last modified", "Your order"};
 
-// Sheets in a list order: by name, the newest added, opened or modified first, or your own order
-// (`custom`: ids; sheets not in it come last, as the library has them).
 void sortSheets(QVector<SheetEntry>& sheets, SheetsPage::Sort sort, const QStringList& custom) {
     using Sort = SheetsPage::Sort;
     switch (sort) {
@@ -228,9 +223,8 @@ void sortSheets(QVector<SheetEntry>& sheets, SheetsPage::Sort sort, const QStrin
     }
     }
 }
-} // namespace
+}
 
-// ================================================================ SheetsPage
 SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit, organize and import piano sheets.") {
     setAcceptDrops(true);
     auto* imp = new Button("Import", "upload", Button::Secondary);
@@ -243,7 +237,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     header()->add(imp);
     header()->add(create);
 
-    // Shown while files are dragged over the page.
     auto* drop = new Card(QMargins(18, 14, 18, 14), false, 0);
     {
         auto* h = new QHBoxLayout;
@@ -259,7 +252,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_dropHint->hide();
     body()->addWidget(m_dropHint);
 
-    // Results of the last import.
     m_importCard = new Card(QMargins(18, 14, 12, 14), false, 6);
     {
         auto* h = new QHBoxLayout;
@@ -278,7 +270,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
 
     auto* row = new ResponsiveRow(900, 16);
 
-    // ---------------------------------------------------------------- library
     auto* listWrap = new QWidget;
     listWrap->setMinimumWidth(290);
     auto* lw = new QVBoxLayout(listWrap);
@@ -322,7 +313,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_pickButton = pick;
     tools->addWidget(pick);
     lw->addLayout(tools);
-    // While picking: how many are picked, and what to do with them.
     m_pickBar = new Card(QMargins(12, 8, 8, 8), false, 0);
     m_pickBar->setObjectName("pickBar");
     {
@@ -373,7 +363,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_gridHost = new ResponsiveGrid(150, 3, 8);
     listCard->body()->addWidget(m_gridHost);
     lw->addWidget(listCard);
-    // Pages: a few sheets at a time; the selected sheet can move to the page before or after.
     m_pager = new Pager("sheets/pageSize", true);
     m_pager->setObjectName("sheetsPager");
     connect(m_pager, &Pager::changed, this, [this] { rebuildList(); });
@@ -391,7 +380,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     lw->addStretch(1);
     row->box()->addWidget(listWrap, 2);
 
-    // ----------------------------------------------------------------- detail
     auto* edWrap = new QWidget;
     auto* ew = new QVBoxLayout(edWrap);
     ew->setContentsMargins(0, 0, 0, 0);
@@ -418,12 +406,10 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     detail->body()->addWidget(m_tabs, 0, Qt::AlignLeft);
     detail->body()->addSpacing(14);
 
-    // --- Sheet tab
     m_tabSheet = new QWidget;
     auto* st = new QVBoxLayout(m_tabSheet);
     st->setContentsMargins(0, 0, 0, 0);
     st->setSpacing(0);
-    // Editing: Text or Visual, both on the same working copy.
     auto* editRow = new EndsRow;
     m_editBar = editRow;
     editRow->layout()->setContentsMargins(0, 0, 0, 10);
@@ -444,7 +430,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     connect(m_clickMenu, &QAbstractButton::toggled, this, [](bool on) { Paths::settings().setValue("sheets/noteMenuOnClick", on); });
     m_clickMenu->hide();
     eb->addWidget(m_clickMenu);
-    // The whole sheet up or down, in whichever view it's edited (each step one undo step).
     m_pitch = new SheetPitchButton;
     m_pitch->sheetText = [this] { return m_editor->toPlainText(); };
     m_pitch->shift = [this](int semitones) {
@@ -457,16 +442,18 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_editor = new SheetEditor;
     m_editor->setPlaceholderText("Paste or type a sheet, e.g.  [tu] u i o | o i u y | {tuo} …");
     m_editor->setMinimumHeight(340);
-    m_editor->viewport()->installEventFilter(this);   // text dropped on it from elsewhere: recognized (eventFilter)
+    m_editor->viewport()->installEventFilter(this);
+    m_editor->followOctaveMarks([this] {
+        const SheetEntry* e = m_id.isEmpty() ? nullptr : SheetStore::instance().find(m_id);
+        return e ? OctaveMarks::forStored(m_editor->toPlainText(), e->timing, OctaveMarks::Context::forSheet(m_id)) : QVector<QPair<int, int>>{};
+    });
     st->addWidget(m_editor);
     m_doc = new SheetDocument(this);
     m_visual = new NoteWorkspace(m_doc, true);
     m_visual->setObjectName("visualEditor");
     m_visual->hide();
     st->addWidget(m_visual);
-    // Notes in the text: found from the text as it is now, only while editing.
     m_editor->setNoteNavigation([this](int pos) -> std::pair<int, int> {
-        // Only Interactive text treats notes as things to pick up; Text is a plain editor.
         if (!m_editing || m_editView->index() != int(EditMode::InteractiveText)) return {-1, 0};
         const Notation::Sheet sheet = Notation::parse(m_editor->toPlainText());
         for (const auto& e : sheet.events)
@@ -479,10 +466,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     });
     connect(m_editor, &SheetEditor::noteContextMenu, this, [this](int pos, const QPoint& g) { if (m_editing) showNoteMenu(pos, g); });
     connect(m_editor, &SheetEditor::noteDropped, this, [this](int from, int to) { dropNotes(from, to); });
-    // Visual edits: the text follows, and they count as edits (dirty, auto-save).
-    // Only an edit made on the copy (Visual view, note menu, their undo/redo) changes the text. The copy
-    // also "changes" when its timing is rebuilt (auto-save reloading the sheet, Humanizer changes) while
-    // it still holds older text than the editor: copying it back then would erase what was just typed.
     connect(m_visual, &NoteWorkspace::edited, this, [this] {
         if (m_editing) syncEditor();
         updateDirty();
@@ -539,7 +522,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
         if (m_editor->document()->isEmpty()) return;
         QTextCursor c(m_editor->document());
         c.select(QTextCursor::Document);
-        c.removeSelectedText(); // through the cursor, so Ctrl+Z restores it
+        c.removeSelectedText();
         m_editor->setFocus();
         notifyInfo("Editor cleared — Ctrl+Z brings it back", "x");
     });
@@ -568,12 +551,10 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     st->addWidget(m_editActions);
     detail->body()->addWidget(m_tabSheet);
 
-    // --- Details tab
     m_tabDetails = new QWidget;
     auto* dt = new QVBoxLayout(m_tabDetails);
     dt->setContentsMargins(0, 0, 0, 0);
     dt->setSpacing(6);
-    // Details change only while editing, like the notes.
     m_detailsHint = makeLabel("Read-only — press Edit to change the details.", 12, QFont::Normal, "3", true);
     m_detailsHint->setObjectName("detailsReadOnly");
     dt->addWidget(m_detailsHint);
@@ -630,6 +611,22 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_description->setFixedHeight(96);
     dt->addWidget(m_description);
     dt->addSpacing(10);
+    dt->addWidget(fieldLabel("Keys"));
+    m_keys88 = new CheckBox(QStringLiteral("88 Keys"));
+    m_keys88->setObjectName("sheetKeys88");
+    m_keys88->setDetail(QStringLiteral("A0 to C8"));
+    connect(m_keys88, &QAbstractButton::toggled, this, [this](bool on) {
+        if (m_loading || m_id.isEmpty()) return;
+        if (!SheetStore::instance().setKeys88(m_id, on)) { notifyError(QStringLiteral("The sheet couldn't be saved")); return; }
+        toast(on ? QStringLiteral("This sheet plays on 88 keys with a MIDI output") : QStringLiteral("This sheet follows 88 Keys in the Session box"), "piano");
+    });
+    dt->addWidget(m_keys88);
+    auto* keysNote = makeLabel(QStringLiteral("On a MIDI output, this sheet plays every note at its own pitch, even with 88 Keys off in the Session box. "
+                                              "QWERTY keys stay the 61 of the sheet."),
+                               11, QFont::Normal, "3", true);
+    keysNote->setObjectName("sheetKeys88Note");
+    dt->addWidget(keysNote);
+    dt->addSpacing(10);
     auto* colHead = new QHBoxLayout;
     colHead->addWidget(fieldLabel("Collections"));
     colHead->addStretch();
@@ -654,11 +651,9 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     dt->addSpacing(4);
     m_facts = makeLabel("", 12, QFont::Normal, "3", true);
     dt->addWidget(m_facts);
-    // The estimate follows speed, Note Configuration and the sheet's own settings as they change.
     connect(&Autoplayer::instance(), &Autoplayer::planChanged, this, [this] { if (m_tabDetails->isVisible()) refreshDetails(); });
     connect(&Preferences::instance(), &Preferences::changed, this, [this] { if (m_tabDetails->isVisible()) refreshDetails(); });
     detail->body()->addWidget(m_tabDetails);
-    // Details save themselves a moment after typing stops.
     auto* detailsTimer = new QTimer(this);
     detailsTimer->setSingleShot(true);
     detailsTimer->setInterval(700);
@@ -675,7 +670,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     connect(m_author, &QLineEdit::editingFinished, this, flushDetails);
     connect(m_tags, &QLineEdit::editingFinished, this, flushDetails);
 
-    // --- History tab
     m_tabHistory = new QWidget;
     auto* ht = new QVBoxLayout(m_tabHistory);
     ht->setContentsMargins(0, 0, 0, 0);
@@ -750,7 +744,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     body()->addWidget(row);
     finish();
 
-    // ---------------------------------------------------------------- wiring
     m_validate.setSingleShot(true);
     m_validate.setInterval(180);
     connect(&m_validate, &QTimer::timeout, this, &SheetsPage::validate);
@@ -765,7 +758,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     connect(&m_recovery, &QTimer::timeout, this, &SheetsPage::stashRecovery);
     m_rebuild.setSingleShot(true);
     m_rebuild.setInterval(0);
-    // Hidden pages catch up when they're shown (activated() rebuilds), so changes elsewhere stay cheap.
     connect(&m_rebuild, &QTimer::timeout, this, [this] { if (isVisible()) rebuildList(); });
     auto edited = [this] {
         updateDirty();
@@ -773,7 +765,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
         m_recovery.start();
         if (!m_id.isEmpty() && Preferences::instance().autoSave()) m_autoSave.start();
     };
-    // Re-coloring also reports textChanged, so "unsaved" compares content rather than counting events.
     connect(m_editor, &QPlainTextEdit::textChanged, this, [this, edited] {
         if (m_loading) return;
         m_validate.start();
@@ -787,7 +778,15 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
         rebuildFilters();
         if (m_filterKey != "all") m_rebuild.start();
     });
-    connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, this, [this] { m_rebuild.start(); });
+    connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, this, [this] {
+        m_rebuild.start();
+        const QString loaded = Autoplayer::instance().sheetId();
+        if (loaded.isEmpty() || loaded == m_id || m_editing || m_dirty || Autoplayer::instance().hasDraft()) return;
+        if (const SheetEntry* e = SheetStore::instance().find(loaded)) {
+            loadDraft(e->id, e->name, e->text, false, false);
+            showPageOf(m_id);
+        }
+    });
     connect(&Bus::instance(), &Bus::openSheet, this, [this](const QString& id) {
         openSheet(id);
         if (m_id == id) { SheetStore::instance().markOpened(id); rebuildList(); showPageOf(id); }
@@ -798,7 +797,6 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
                                 "Discard");
     };
 
-    // Restore the library view the user left.
     QSettings& s = Paths::settings();
     m_grid = s.value("sheets/view").toString() == "grid";
     m_viewToggle->setIndex(m_grid ? 1 : 0, false);
@@ -818,7 +816,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     }
     showTab(0);
     rebuildList();
-    showPageOf(m_id);   // the page with the open sheet
+    showPageOf(m_id);
 }
 
 void SheetsPage::activated() {
@@ -826,7 +824,6 @@ void SheetsPage::activated() {
     refreshDetails();
 }
 
-// ------------------------------------------------------------- library view
 void SheetsPage::setQuery(const QString& q) {
     if (m_search->text() != q) m_search->setText(q);
     m_query = q.trimmed();
@@ -849,7 +846,6 @@ void SheetsPage::setFilter(const QString& filter) {
     rebuildList();
 }
 
-// ------------------------------------------------------------------ pages
 QStringList SheetsPage::pageIds() const { return m_visible.mid(m_pager->first(), m_pager->end() - m_pager->first()); }
 
 void SheetsPage::showPageOf(const QString& id) {
@@ -861,13 +857,12 @@ QStringList SheetsPage::customOrder() const {
     QStringList order;
     for (const QString& id : Paths::settings().value("sheets/order").toStringList())
         if (SheetStore::instance().find(id) && !order.contains(id)) order << id;
-    for (const SheetEntry& e : SheetStore::instance().all()) if (!order.contains(e.id)) order << e.id;   // new sheets last
+    for (const SheetEntry& e : SheetStore::instance().all()) if (!order.contains(e.id)) order << e.id;
     return order;
 }
 
 bool SheetsPage::moveToPage(int direction) {
     if (direction == 0) return false;
-    // What moves: the picked sheets of this page while picking, otherwise the selected sheet.
     const QStringList onPage = pageIds();
     QStringList moving;
     if (m_picking) { for (const QString& id : onPage) if (m_picked.contains(id)) moving << id; }
@@ -878,14 +873,11 @@ bool SheetsPage::moveToPage(int direction) {
     }
     const int page = m_pager->page(), size = m_pager->pageSize();
     if (direction < 0 ? page == 0 : page >= m_pager->pageCount() - 1) return false;
-    // The list as shown, with the sheets moved: to the end of the page before, or the start of the page after.
     QStringList shown = m_visible;
     for (const QString& id : moving) shown.removeAll(id);
     const int k = int(moving.size());
     const int at = direction < 0 ? std::max(0, page * size - k) : std::min((page + 1) * size, int(shown.size()));
     for (int i = 0; i < k; ++i) shown.insert(at + i, moving[i]);
-    // Into the whole order: the sheets shown take the places shown sheets had, in their new order;
-    // the ones search or filter hide keep theirs. The list keeps Your order from now on.
     QStringList order;
     if (m_sort == Sort::Custom) order = customOrder();
     else {
@@ -967,11 +959,11 @@ void SheetsPage::rebuildList() {
         sheets << e;
     }
     sortSheets(sheets, m_sort, m_sort == Sort::Custom ? customOrder() : QStringList());
-    if (m_filterKey == "recent" && m_sort != Sort::Custom) // "recently modified" reads newest first (unless in your own order)
+    if (m_filterKey == "recent" && m_sort != Sort::Custom)
         std::stable_sort(sheets.begin(), sheets.end(), [](const auto& a, const auto& b) { return a.modified > b.modified; });
 
     m_visible.clear();
-    for (const SheetEntry& e : sheets) m_visible << e.id;   // every page
+    for (const SheetEntry& e : sheets) m_visible << e.id;
     m_pager->setCount(int(sheets.size()));
     m_pager->setVisible(!sheets.isEmpty());
     const qsizetype total = store.all().size();
@@ -994,7 +986,6 @@ void SheetsPage::rebuildList() {
     }
     m_listHost->setVisible(!m_grid);
     m_gridHost->setVisible(m_grid);
-    // Only the page shown is built: a big library stays quick.
     for (int i = m_pager->first(); i < m_pager->end(); ++i) {
         const SheetEntry& e = sheets[i];
         auto* item = new SheetItem(e, m_grid ? SheetItem::Tile : SheetItem::Row);
@@ -1021,7 +1012,6 @@ void SheetsPage::rebuildList() {
     refreshMoveButtons();
 }
 
-// ---------------------------------------------------------------- picking
 void SheetsPage::setPicking(bool on) {
     m_picking = on;
     m_picked.clear();
@@ -1055,7 +1045,6 @@ int SheetsPage::deletePicked() {
         if (const SheetEntry* e = SheetStore::instance().find(id)) { ids << id; names << e->name; }
     if (ids.isEmpty()) { notifyInfo("Select the sheets to delete first", "trash"); return 0; }
     if (!confirmDeleteMany || !confirmDeleteMany(names)) return 0;
-    // The sheet open here goes too: leave it first (its unsaved edits are given up with it).
     if (ids.contains(m_id)) finishEditing();
     const QStringList done = SheetStore::instance().removeMany(ids);
     m_picked.clear();
@@ -1068,9 +1057,6 @@ int SheetsPage::deletePicked() {
     return int(done.size());
 }
 
-// ---------------------------------------------------------------- tabs
-// Every tab is open while a sheet is new too: its details wait in the form and are saved
-// with the sheet; nothing typed in any tab is lost by switching.
 void SheetsPage::showTab(int tab) {
     tab = std::clamp(tab, 0, 2);
     m_tabs->setIndex(tab, false);
@@ -1095,7 +1081,6 @@ void SheetsPage::refreshDetails() {
         }
     m_removeThumb->setEnabled(m_editing);
     if (!e) {
-        // A new sheet: what's typed here stays in the form and is saved with the sheet.
         SheetEntry draft;
         draft.name = m_name->text().simplified().isEmpty() ? QStringLiteral("Untitled sheet") : m_name->text().simplified();
         m_thumb->setPixmap(Library::art(draft, m_thumb->size()));
@@ -1103,9 +1088,17 @@ void SheetsPage::refreshDetails() {
         m_collectionChips->setText(QStringLiteral("Add it to collections once it's saved."));
         m_facts->setText(QStringLiteral("Not saved yet — the author, tags and description are saved with the sheet."));
         m_duration->setText(QString());
+        m_loading = true;
+        m_keys88->setCheckedSilently(false);
+        m_loading = false;
+        m_keys88->setEnabled(false);
+        m_keys88->setToolTip(later);
         return;
     }
     m_loading = true;
+    m_keys88->setCheckedSilently(e->keys88);
+    m_keys88->setEnabled(m_editing);
+    m_keys88->setToolTip(m_editing ? QString() : QStringLiteral("Press Edit to change the details"));
     if (!m_author->hasFocus()) m_author->setText(e->author);
     if (!m_tags->hasFocus()) m_tags->setText(e->tags.join(QStringLiteral(", ")));
     if (!m_description->hasFocus() && m_description->toPlainText() != e->description) m_description->setPlainText(e->description);
@@ -1122,7 +1115,6 @@ void SheetsPage::refreshDetails() {
     facts << QStringLiteral("Last opened %1").arg(e->lastOpened.isValid() ? e->lastOpened.toString("d MMM yyyy, HH:mm") : QStringLiteral("never"));
     if (e->imported.isValid()) facts << QStringLiteral("Imported %1").arg(e->imported.toString("d MMM yyyy"));
     m_facts->setText(facts.join(QStringLiteral("   ·   ")));
-    // How long it plays — the same estimate the Autoplayer shows for it.
     const qint64 est = Autoplayer::instance().estimateMs(e->id);
     const Preferences& prefs = Preferences::instance();
     m_duration->setText(est < 0 ? QStringLiteral("Playing time: fix the sheet's notation errors to see how long it plays.")
@@ -1185,7 +1177,6 @@ void SheetsPage::showVersion(int row) {
     m_compareBox->show();
 }
 
-// ----------------------------------------------------------------- modes
 void SheetsPage::setEditing(bool on) {
     m_editing = on;
     m_editor->setViewer(!on);
@@ -1198,7 +1189,6 @@ void SheetsPage::setEditing(bool on) {
         m_editor->setNoteDragging(false);
         m_clickMenu->hide();
     } else {
-        // Editing opens in the view used last.
         const int saved = Paths::settings().value("sheets/editMode", int(EditMode::Text)).toInt();
         const EditMode mode = saved == int(EditMode::InteractiveText) ? EditMode::InteractiveText : EditMode::Text;
         m_editView->setIndex(int(mode), false);
@@ -1207,7 +1197,6 @@ void SheetsPage::setEditing(bool on) {
         m_clickMenu->setVisible(mode == EditMode::InteractiveText);
     }
     m_name->setReadOnly(!on);
-    // The details too: read-only unless editing.
     for (QLineEdit* l : {m_author, m_tags}) {
         l->setReadOnly(!on);
         l->style()->unpolish(l);
@@ -1220,7 +1209,7 @@ void SheetsPage::setEditing(bool on) {
     m_mode->setTone(on ? Tag::Accent : Tag::Neutral);
     m_viewActions->setVisible(!on);
     m_editActions->setVisible(on);
-    m_name->style()->unpolish(m_name);   // read-only styling
+    m_name->style()->unpolish(m_name);
     m_name->style()->polish(m_name);
 }
 
@@ -1265,7 +1254,7 @@ void SheetsPage::autoSave() {
         notifyError(err);
         return;
     }
-    if (notes) {   // per-note settings, labels and sections made in the Visual view (or the note menu)
+    if (notes) {
         syncDoc();
         if (!m_doc->save(&err)) { m_saveState->setState(SaveIndicator::Failed); notifyError(err); return; }
         m_docSaved = true;
@@ -1290,7 +1279,6 @@ bool SheetsPage::saveEdit() {
         const QString id = SheetStore::instance().create(SheetStore::instance().uniqueName(name), text, &err);
         if (id.isEmpty()) { notifyError(err); return false; }
         m_id = id;
-        // Details typed while the sheet was new are saved with it.
         if (!m_author->text().trimmed().isEmpty() || !m_tags->text().trimmed().isEmpty() || !m_description->toPlainText().trimmed().isEmpty())
             saveDetails();
     } else if (!SheetStore::instance().update(m_id, name, text, &err)) {
@@ -1306,7 +1294,7 @@ bool SheetsPage::saveEdit() {
     Recovery::instance().drop(QStringLiteral("sheets"));
     const SheetEntry* e = SheetStore::instance().find(m_id);
     Autoplayer::instance().reloadIfCurrent(m_id);
-    loadDraft(m_id, e ? e->name : name, e ? e->text : text, false, false); // back to read-only
+    loadDraft(m_id, e ? e->name : name, e ? e->text : text, false, false);
     m_saveState->setState(SaveIndicator::Saved);
     return true;
 }
@@ -1315,10 +1303,8 @@ void SheetsPage::cancelEdit() {
     m_autoSave.stop();
     const SheetEntry* e = SheetStore::instance().find(m_id);
     const QString current = m_editor->toPlainText();
-    // A few stray characters go without asking; real work gets a confirmation.
     if (m_editing && changedChars(current, m_baseText) > 10 && confirmCancel && !confirmCancel()) return;
     if (e) {
-        // Auto-save may already have stored some of the edits: put the sheet back, keeping them as a version.
         if (e->text != m_baseText || e->name != m_baseName.simplified()) {
             SheetStore::instance().saveVersion(m_id, QStringLiteral("Before cancelling"));
             QString err;
@@ -1326,7 +1312,7 @@ void SheetsPage::cancelEdit() {
                 notifyError(err);
             Autoplayer::instance().reloadIfCurrent(m_id);
         }
-        if (m_docSaved) {   // auto-save stored note settings too: put them back as they were
+        if (m_docSaved) {
             m_doc->loadSheet(m_id, m_baseText);
             m_doc->commit(m_editBase);
             QString err;
@@ -1384,7 +1370,7 @@ bool SheetsPage::confirmDiscard() {
         Recovery::instance().drop(QStringLiteral("sheets"));
         return true;
     };
-    if (!m_id.isEmpty() && Preferences::instance().autoSave()) flushAutoSave();   // auto-saved: leaving just finishes editing
+    if (!m_id.isEmpty() && Preferences::instance().autoSave()) flushAutoSave();
     if (!m_dirty) return finish();
     QMessageBox box(QMessageBox::Question, "Unsaved changes",
                     QStringLiteral("Save changes to “%1” first?").arg(m_name->text().trimmed()),
@@ -1424,7 +1410,6 @@ void SheetsPage::restoreDraft(const RecoveryDraft& d) {
         notifyInfo(QStringLiteral("“%1” is being edited in another window").arg(e->name));
         return;
     }
-    // The recovered text opens as unsaved edits: Save keeps it, Cancel goes back to the saved sheet.
     loadDraft(e ? e->id : QString(), d.name.isEmpty() ? QStringLiteral("Recovered sheet") : d.name, d.text, true, true);
     m_baseName = e ? e->name : d.name;
     m_baseText = e ? e->text : QString();
@@ -1436,7 +1421,6 @@ void SheetsPage::restoreDraft(const RecoveryDraft& d) {
 
 void SheetsPage::loadDraft(const QString& id, const QString& name, const QString& text, bool dirty, bool editing) {
     m_loading = true;
-    // Another sheet, or a new one: the details form starts from that sheet's (empty when new).
     if (id != m_id || id.isEmpty()) {
         m_author->clear();
         m_tags->clear();
@@ -1456,12 +1440,9 @@ void SheetsPage::loadDraft(const QString& id, const QString& name, const QString
     m_rebuild.start();
 }
 
-// Sheets also change elsewhere (Autoplayer editor, sheet windows, restores): follow those
-// changes unless the user is editing this one here.
 void SheetsPage::syncFromStore() {
     const SheetEntry* e = SheetStore::instance().find(m_id);
     if (!m_id.isEmpty() && !e) {
-        // The sheet shown here was deleted.
         m_autoSave.stop();
         m_editing = false;
         m_dirty = false;
@@ -1478,7 +1459,6 @@ void SheetsPage::syncFromStore() {
     m_rebuild.start();
 }
 
-// ----------------------------------------------------------- validation
 void SheetsPage::showClean(int removed) {
     m_cleanNote = QStringLiteral("Removed %1 unsupported character%2").arg(removed).arg(removed == 1 ? "" : "s");
     m_cleanTimer.start();
@@ -1486,7 +1466,7 @@ void SheetsPage::showClean(int removed) {
 }
 
 void SheetsPage::validate() {
-    const Notation::Sheet& sheet = m_editor->highlighter()->sheet();  // shared with the coloring
+    const Notation::Sheet& sheet = m_editor->highlighter()->sheet();
     QList<QTextEdit::ExtraSelection> marks;
     const Palette& t = Theme::p();
     for (const Notation::Issue& i : sheet.issues) {
@@ -1527,7 +1507,6 @@ void SheetsPage::jumpToIssue() {
     m_editor->setFocus();
 }
 
-// ---------------------------------------------------------------- import
 void SheetsPage::importFiles(const QStringList& chosen) {
     QStringList paths = chosen;
     if (paths.isEmpty())
@@ -1536,7 +1515,6 @@ void SheetsPage::importFiles(const QStringList& chosen) {
             "Piano sheets (*.txt *.json *.mid *.midi);;Text files (*.txt);;shhh sheets (*.json);;MIDI files (*.mid *.midi)");
     if (paths.isEmpty()) return;
     navigateTo("sheets");
-    // MIDI files have tracks and options to choose: each opens the MIDI import first.
     QStringList others;
     for (const QString& path : paths) {
         if (!path.endsWith(".mid", Qt::CaseInsensitive) && !path.endsWith(".midi", Qt::CaseInsensitive)) { others << path; continue; }
@@ -1621,7 +1599,6 @@ void SheetsPage::dropEvent(QDropEvent* e) {
         const QString text = Library::droppedText(e->mimeData());
         if (text.isEmpty()) return;
         e->acceptProposedAction();
-        // After the drop has finished: a question may come first (unsaved edits).
         QTimer::singleShot(0, this, [this, text] { dropText(text); });
         return;
     }
@@ -1630,7 +1607,6 @@ void SheetsPage::dropEvent(QDropEvent* e) {
 }
 
 QString SheetsPage::dropText(const QString& text) {
-    // What's open with unsaved edits is asked about before a new sheet takes its place.
     const SheetText::Recognized rec = SheetText::recognize(text);
     if (rec.ok() && !confirmDiscard()) return {};
     const QString id = Library::importDroppedText(text);
@@ -1646,8 +1622,6 @@ QString SheetsPage::dropText(const QString& text) {
     return id;
 }
 
-// Text dropped on the editor from somewhere else is a sheet to recognize, not text to type in;
-// text dragged inside the editor (moving it, or notes in Interactive text) stays the editor's.
 bool SheetsPage::eventFilter(QObject* o, QEvent* e) {
     if (o == m_editor->viewport() && (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove || e->type() == QEvent::Drop
                                       || e->type() == QEvent::DragLeave)) {
@@ -1665,7 +1639,6 @@ bool SheetsPage::eventFilter(QObject* o, QEvent* e) {
     return Page::eventFilter(o, e);
 }
 
-// ======================================================= editing notes
 bool SheetsPage::visualMode() const { return m_visual->isVisible() || (m_editing && m_editView->index() == int(EditMode::Visual)); }
 
 SheetsPage::EditMode SheetsPage::editMode() const { return EditMode(std::clamp(m_editView->index(), 0, 2)); }
@@ -1690,7 +1663,6 @@ void SheetsPage::setEditMode(EditMode mode) {
         m_visual->refresh();
         return;
     }
-    // Text or Interactive text: the same editor and text; only what the notes do differs.
     m_editView->setIndex(int(mode), false);
     m_textMode = mode;
     Paths::settings().setValue("sheets/editMode", int(mode));
@@ -1703,8 +1675,6 @@ void SheetsPage::setEditMode(EditMode mode) {
     m_editor->setFocus();
 }
 
-// Interactive text: notes dragged in the text (the one pressed, or the selection's) land
-// where they were dropped, as one undoable move that keeps their settings.
 bool SheetsPage::dropNotes(int fromTextPos, int toTextPos) {
     if (!m_editing) return false;
     syncDoc();
@@ -1712,26 +1682,21 @@ bool SheetsPage::dropNotes(int fromTextPos, int toTextPos) {
     if (notes.isEmpty()) return false;
     const Notation::Sheet played = Notation::transpose(Notation::parse(m_editor->toPlainText()), Preferences::instance().pitchShift(),
                                                        nullptr, Preferences::instance().keepInRange());
-    // Before the first note that starts at or after the drop (dropped inside a note: past
-    // its middle counts as after it).
     int before = int(played.events.size());
     for (int i = 0; i < played.events.size(); ++i) {
         const auto& e = played.events[i];
         if (toTextPos <= e.start || (toTextPos < e.start + e.length && toTextPos - e.start < (e.length + 1) / 2)) { before = i; break; }
     }
-    if (before >= notes.first() && before <= notes.last() + 1) return false;   // dropped where they are
+    if (before >= notes.first() && before <= notes.last() + 1) return false;
     m_visual->selectNotes(QSet<int>(notes.begin(), notes.end()), notes.first());
     return m_visual->moveNotesBefore(before);
 }
 
-// The working copy follows what was typed (settings stay keyed as they were, as before).
 void SheetsPage::syncDoc() {
     const QString text = m_editor->toPlainText();
     if (m_doc->state().text != text) m_doc->setText(text);
 }
 
-// An edit made on the working copy (Visual view, note menu) shows in the text, as one
-// step of the text's own undo.
 void SheetsPage::syncEditor() {
     if (m_syncingEditor) return;
     const QString text = m_doc->state().text;
@@ -1760,7 +1725,6 @@ QList<int> SheetsPage::notesForAction(int textPos) const {
     const QTextCursor c = m_editor->textCursor();
     const int clicked = playedIndexAt(textPos);
     if (c.hasSelection() && textPos >= c.selectionStart() && textPos < c.selectionEnd()) {
-        // Every note the text selection touches.
         const Notation::Sheet played = Notation::transpose(Notation::parse(m_editor->toPlainText()), Preferences::instance().pitchShift(), nullptr, Preferences::instance().keepInRange());
         for (int i = 0; i < played.events.size(); ++i) {
             const auto& e = played.events[i];
@@ -1779,7 +1743,6 @@ QVector<SheetsPage::NoteAction> SheetsPage::buildNoteActions(int textPos) {
     if (notes.isEmpty()) return out;
     const int first = notes.first();
     const bool one = notes.size() == 1;
-    // Each action selects its notes in the working copy, then does what the Visual view would.
     auto select = [this, notes] {
         syncDoc();
         m_visual->selectNotes(QSet<int>(notes.begin(), notes.end()), notes.first());
@@ -1800,7 +1763,6 @@ QVector<SheetsPage::NoteAction> SheetsPage::buildNoteActions(int textPos) {
     const bool together = notes.last() - notes.first() + 1 == notes.size();
     if (together) add(one ? QStringLiteral("Duplicate") : QStringLiteral("Duplicate these notes"), "copy", "note",
                       [this] { return m_visual->duplicateSelection(); });
-    // Chords and runs, written with [ ] and { } in the text.
     if (!one && together) {
         add("Make a chord  [ ]", "layers", "shape", [this] { return m_visual->combineSelection(false); });
         add("Make a run  { }", "list", "shape", [this] { return m_visual->combineSelection(true); });
@@ -1952,7 +1914,6 @@ QString SheetsPage::saveAsNew(const SheetMeta& meta) {
     QString err;
     const QString id = m_doc->saveAs(meta, &err);
     if (id.isEmpty()) { notifyError(err); return {}; }
-    // The sheet that was opened keeps what it had (auto-saved edits, if Auto-save is on); editing it ends here.
     finishEditing();
     const SheetEntry* e = SheetStore::instance().find(id);
     loadDraft(id, e ? e->name : meta.name, e ? e->text : m_doc->state().text, false, false);
@@ -1965,7 +1926,7 @@ void SheetsPage::editNote(const QString& sheetId, int index) {
     if (!SheetStore::instance().find(sheetId)) { notifyInfo("Save the sheet to your library to edit its notes"); return; }
     if (m_id != sheetId) {
         openSheet(sheetId);
-        if (m_id != sheetId) return;   // the user kept editing another sheet
+        if (m_id != sheetId) return;
     }
     if (!beginEdit()) return;
     setVisualMode(true);
@@ -1973,7 +1934,6 @@ void SheetsPage::editNote(const QString& sheetId, int index) {
     if (index >= 0 && index < int(m_doc->plan().notes.size())) m_visual->selectNotes({index}, index);
 }
 
-// ======================================================= the Notation guide
 NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle("Notation guide");
     setModal(true);
@@ -1990,7 +1950,6 @@ NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
     v->addWidget(makeLabel("How a sheet is written: every character is a piano key, brackets group keys, and dashes and bar lines "
                            "shape the timing. The same notation works everywhere in shhh.", 13, QFont::Normal, "2", true));
     v->addWidget(new Reference);
-    // A short worked example, colored like every editor.
     auto* example = new Card(QMargins(22, 18, 22, 18), false, 8);
     example->body()->addWidget(new SectionLabel("Example"));
     auto* sample = new SheetEditor;
@@ -2003,7 +1962,7 @@ NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
                                          "(y u i played one after another by one press). Line 2: chords with a low bass note "
                                          "(8 is C3, 5 is G2).", 12, QFont::Normal, "3", true));
     v->addWidget(example);
-    v->addStretch(1);   // spare height goes here, not into the cards
+    v->addStretch(1);
     auto* foot = new QHBoxLayout;
     foot->addStretch();
     auto* close = new Button("Close", {}, Button::Primary);

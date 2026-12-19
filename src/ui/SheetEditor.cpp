@@ -3,14 +3,21 @@
 #include <QContextMenuEvent>
 #include <QMouseEvent>
 #include "SyntaxColors.h"
+#include "core/MidiDevices.h"
+#include "core/Preferences.h"
+#include "core/SheetStore.h"
 #include "Theme.h"
 #include "components/Controls.h"
+#include "viewer/OctaveMarkPaint.h"
 
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
 #include <QStyle>
+#include <QFontInfo>
+#include <QSet>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTimer>
 
 using Notation::Syntax;
@@ -25,20 +32,13 @@ QFont sheetFont(int px) {
 
 QColor syntaxColor(Syntax k) { return SyntaxColors::instance().forKind(k); }
 
-// ------------------------------------------------------------ highlighter
 namespace {
 struct BlockData : QTextBlockUserData {
     uint hash = 0;
 };
-} // namespace
+}
 
 SheetHighlighter::SheetHighlighter(QTextDocument* doc) : QSyntaxHighlighter(static_cast<QObject*>(doc)) {
-    // Connected before attaching to the document, so the parse is invalidated before
-    // QSyntaxHighlighter re-colors the edited blocks.
-    // A bracket typed on one line can change how other lines read; fix those up after the edit.
-    // (Re-highlighting itself also reports contentsChange, so coalesce into one pending pass.)
-    // Re-coloring reports contentsChange too (same length, same revision); only real edits
-    // invalidate the parse. setPlainText resets the revision, so a whole-document replace counts as well.
     connect(doc, &QTextDocument::contentsChange, this, [this](int pos, int removed, int added) {
         if (document()->revision() != m_revision || removed != added
             || (pos == 0 && added >= document()->characterCount() - 1))
@@ -50,7 +50,6 @@ SheetHighlighter::SheetHighlighter(QTextDocument* doc) : QSyntaxHighlighter(stat
             refreshStaleBlocks();
         });
     });
-    // Custom colors and theme switches (which change the defaults) both arrive here.
     connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, &QSyntaxHighlighter::rehighlight);
     setDocument(doc);
 }
@@ -80,7 +79,6 @@ void SheetHighlighter::highlightBlock(const QString& text) {
     const int base = block.position();
     const auto& kinds = m_sheet.syntax;
     const SyntaxColors& colors = SyntaxColors::instance();
-    // Played characters keep their syntax hue, eased toward grey; the newest ones fade in.
     auto colorAt = [&](int pos) {
         const QColor c = colors.forKind(kinds[pos]);
         if (pos >= m_playedEnd) return c;
@@ -102,9 +100,35 @@ void SheetHighlighter::highlightBlock(const QString& text) {
         }
         i = j;
     }
+    if (!m_marks.isEmpty()) {
+        const double px = QFontInfo(document()->defaultFont()).pixelSize();
+        for (int at = 0; at < text.size(); ++at) {
+            const auto mark = m_marks.constFind(base + at);
+            if (mark == m_marks.cend()) continue;
+            QTextCharFormat f = format(at);
+            f.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+            f.setFontLetterSpacing(OctaveMarks::superscriptWidth(mark.value(), px));
+            setFormat(at, 1, f);
+        }
+    }
     auto* data = static_cast<BlockData*>(currentBlockUserData());
     if (!data) { data = new BlockData; setCurrentBlockUserData(data); }
     data->hash = blockHash(block);
+}
+
+void SheetHighlighter::setMarks(const QVector<QPair<int, int>>& marks) {
+    QHash<int, int> next;
+    for (const auto& [at, offset] : marks) if (offset) next.insert(at, offset);
+    if (next == m_marks || !document()) return;
+    QSet<int> blocks;
+    auto touch = [&](int at) {
+        const QTextBlock b = document()->findBlock(at);
+        if (b.isValid()) blocks.insert(b.blockNumber());
+    };
+    for (auto it = m_marks.cbegin(); it != m_marks.cend(); ++it) if (next.value(it.key()) != it.value()) touch(it.key());
+    for (auto it = next.cbegin(); it != next.cend(); ++it) if (m_marks.value(it.key()) != it.value()) touch(it.key());
+    m_marks = next;
+    for (const int n : std::as_const(blocks)) rehighlightBlock(document()->findBlockByNumber(n));
 }
 
 void SheetHighlighter::setPlayed(int end, int fadeStart, double fade) {
@@ -120,7 +144,6 @@ void SheetHighlighter::setPlayed(int end, int fadeStart, double fade) {
 }
 
 void SheetHighlighter::rehighlightRange(int from, int to) {
-    // Only the blocks that changed: usually the single line holding the note just played.
     if (!document() || to < from) return;
     QTextBlock b = document()->findBlock(from);
     const QTextBlock last = document()->findBlock(std::max(from, to - 1));
@@ -140,7 +163,6 @@ void SheetHighlighter::refreshStaleBlocks() {
     }
 }
 
-// ---------------------------------------------------------------- gutter
 class SheetGutter : public QWidget {
 public:
     explicit SheetGutter(SheetEditor* editor) : QWidget(editor), m_editor(editor) {}
@@ -151,7 +173,6 @@ private:
     SheetEditor* m_editor;
 };
 
-// ---------------------------------------------------------------- editor
 SheetEditor::SheetEditor(QWidget* parent) : QPlainTextEdit(parent) {
     setFont(sheetFont(14));
     setLineWrapMode(QPlainTextEdit::WidgetWidth);
@@ -218,7 +239,6 @@ void SheetEditor::setCurrentSpan(int start, int length) {
     m_spanLength = length;
     applySelections();
     if (start >= 0) {
-        // Keep the next note in view without disturbing the user's own selection.
         const QRectF r = blockBoundingGeometry(document()->findBlock(start)).translated(contentOffset());
         if (r.top() < 0 || r.bottom() > viewport()->height()) {
             QTextCursor c(document());
@@ -239,12 +259,10 @@ void SheetEditor::setPlayedUntil(int end) {
         m_playedTween = new Tween(this, [this](double t) { m_highlighter->setPlayed(m_fadeTo, m_fadeFrom, t); }, 320);
     }
     if (end > current && isVisible()) {
-        // A note was just played: let its color settle into grey instead of snapping.
         m_fadeFrom = current;
         m_fadeTo = end;
         m_playedTween->to(0.0, 1.0);
     } else {
-        // Restart / stop / jumps: apply at once.
         m_fadeFrom = m_fadeTo = end;
         m_playedTween->to(1.0, 1.0, 0);
         m_highlighter->setPlayed(end, end, 1.0);
@@ -273,7 +291,6 @@ void SheetEditor::setLoopSpan(int start, int end) {
 int SheetEditor::noteAt(const QPoint& pos) const {
     if (!m_spanAt) return -1;
     const QTextCursor c = cursorForPosition(pos);
-    // cursorForPosition gives the nearest gap; check the characters on both sides of it.
     for (int p : {c.position(), c.position() - 1}) {
         if (p < 0 || p >= document()->characterCount() - 1) continue;
         QTextCursor ch(document());
@@ -281,7 +298,7 @@ int SheetEditor::noteAt(const QPoint& pos) const {
         const QRect left = cursorRect(ch);
         ch.setPosition(p + 1);
         const QRect right = cursorRect(ch);
-        if (right.top() != left.top()) continue;   // wraps to the next line: not this character
+        if (right.top() != left.top()) continue;
         const QRect cell(left.left(), left.top(), std::max(2, right.left() - left.left()), left.height());
         if (cell.contains(pos) && m_spanAt(p).first >= 0) return p;
     }
@@ -305,10 +322,65 @@ void SheetEditor::setNoteDragging(bool on) {
     viewport()->update();
 }
 
+void SheetEditor::setOctaveMarks(const QVector<QPair<int, int>>& marks) {
+    if (marks == m_octaveMarks) return;
+    m_octaveMarks = marks;
+    m_highlighter->setMarks(marks);
+    viewport()->update();
+}
+
+void SheetEditor::followOctaveMarks(std::function<QVector<QPair<int, int>>()> compute) {
+    m_marksFor = std::move(compute);
+    if (!m_marksTimer) {
+        m_marksTimer = new QTimer(this);
+        m_marksTimer->setSingleShot(true);
+        m_marksTimer->setInterval(120);
+        connect(m_marksTimer, &QTimer::timeout, this, &SheetEditor::refreshOctaveMarks);
+        connect(this, &QPlainTextEdit::textChanged, this, [this] {
+            setOctaveMarks({});
+            m_marksTimer->start();
+        });
+        connect(&Preferences::instance(), &Preferences::changed, m_marksTimer, qOverload<>(&QTimer::start));
+        connect(&MidiDevices::instance(), &MidiDevices::changed, m_marksTimer, qOverload<>(&QTimer::start));
+        connect(&SheetStore::instance(), &SheetStore::changed, m_marksTimer, qOverload<>(&QTimer::start));
+    }
+    refreshOctaveMarks();
+}
+
+void SheetEditor::refreshOctaveMarks() {
+    if (m_marksFor) setOctaveMarks(m_marksFor());
+}
+
 void SheetEditor::paintEvent(QPaintEvent* e) {
     QPlainTextEdit::paintEvent(e);
+    if (!m_octaveMarks.isEmpty()) {
+        const int chars = document()->characterCount();
+        const int first = cursorForPosition(QPoint(0, 0)).position();
+        const int last = cursorForPosition(QPoint(viewport()->width(), viewport()->height())).position();
+        auto it = std::lower_bound(m_octaveMarks.cbegin(), m_octaveMarks.cend(), first, [](const QPair<int, int>& m, int pos) { return m.first < pos; });
+        QPainter p(viewport());
+        const QFontMetricsF fm(font());
+        const double px = QFontInfo(font()).pixelSize();
+        const QTextCursor selected = textCursor();
+        for (; it != m_octaveMarks.cend() && it->first <= last; ++it) {
+            if (it->first < 0 || it->first >= chars - 1) continue;
+            QTextCursor c(document());
+            c.setPosition(it->first);
+            const QRect r = cursorRect(c);
+            const double w = fm.horizontalAdvance(document()->characterAt(it->first));
+            QColor ink = palette().text().color();
+            const QTextBlock block = c.block();
+            const int local = it->first - block.position();
+            if (block.layout())
+                for (const QTextLayout::FormatRange& range : block.layout()->formats())
+                    if (local >= range.start && local < range.start + range.length && range.format.hasProperty(QTextFormat::ForegroundBrush))
+                        ink = range.format.foreground().color();
+            if (selected.hasSelection() && it->first >= selected.selectionStart() && it->first < selected.selectionEnd())
+                ink = palette().highlightedText().color();
+            OctaveMarks::superscript(p, r.left() + w, r.top() + fm.ascent(), it->second, px, ink);
+        }
+    }
     if (!m_dragging || m_dropPos < 0) return;
-    // Where the dragged notes would land: a bar between characters.
     QTextCursor c(document());
     c.setPosition(std::clamp(m_dropPos, 0, document()->characterCount() - 1));
     const QRect r = cursorRect(c);
@@ -343,9 +415,8 @@ void SheetEditor::mousePressEvent(QMouseEvent* e) {
     m_pressPos = -1;
     if (m_spanAt && isReadOnly() && e->button() == Qt::LeftButton) {
         m_pressPos = noteAt(e->position().toPoint());
-        if (m_pressPos >= 0) { e->accept(); return; }   // a note: no text selection starts
+        if (m_pressPos >= 0) { e->accept(); return; }
     }
-    // Editing: the click places the cursor as usual; a plain click on a note also reports it.
     m_editPress = -1;
     m_dragFrom = -1;
     m_dragging = false;
@@ -355,7 +426,6 @@ void SheetEditor::mousePressEvent(QMouseEvent* e) {
         m_editPressAt = e->position().toPoint();
         if (m_dragEnabled && m_editPress >= 0) {
             m_dragFrom = m_editPress;
-            // Pressed inside the selection: it stays, so the selected notes can be dragged together.
             const QTextCursor c = textCursor();
             if (c.hasSelection() && m_editPress >= c.selectionStart() && m_editPress < c.selectionEnd()) {
                 m_keptSelection = true;
@@ -389,7 +459,7 @@ void SheetEditor::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     m_dragFrom = -1;
-    if (m_keptSelection) {   // no drag after all: the click places the cursor
+    if (m_keptSelection) {
         m_keptSelection = false;
         setTextCursor(cursorForPosition(e->position().toPoint()));
     }
@@ -425,7 +495,6 @@ void SheetEditor::applySelections() {
     const Palette& th = Theme::p();
     const int end = document()->characterCount() - 1;
     if (m_loopStart >= 0 && m_loopStart < end && m_loopEnd > m_loopStart) {
-        // The looped section: a faint band behind the notes.
         QTextEdit::ExtraSelection sel;
         sel.cursor = QTextCursor(document());
         sel.cursor.setPosition(m_loopStart);
@@ -442,7 +511,6 @@ void SheetEditor::applySelections() {
         all << sel;
     }
     if (m_spanStart >= 0 && m_spanStart < document()->characterCount() - 1) {
-        // Background and underline only: the syntax colors of the note stay visible.
         QTextEdit::ExtraSelection sel;
         sel.cursor = QTextCursor(document());
         sel.cursor.setPosition(m_spanStart);
@@ -457,7 +525,6 @@ void SheetEditor::applySelections() {
 }
 
 void SheetEditor::keyPressEvent(QKeyEvent* e) {
-    // Typed characters the notation doesn't support never enter the sheet.
     const QString typed = e->text();
     if (!isReadOnly() && !typed.isEmpty() && typed.at(0).isPrint() && !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
         int rejected = 0;

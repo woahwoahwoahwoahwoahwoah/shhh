@@ -72,7 +72,6 @@ class Augment {
         auto mix = at::rand({x.size(0), 1}, x.options()) * 2 - 1;
         x = (x * mix).sum(0) / (mix.abs().sum() + 1e-8);
         if (uniform() < 0.5) {
-            // Two crossfaded delay lines shift pitch without moving annotation boundaries.
             auto t = at::arange(count, x.options());
             auto phase = t * ((1 - std::pow(2., uniform(-0.2, 0.2) / 12)) / (fs * 0.025));
             auto delay = [&](Tensor p) {
@@ -164,7 +163,6 @@ struct Optimizer {
         double b2 = std::pow(beta2, step), rhoInf = 2 / (1 - beta2) - 1;
         double rho = rhoInf - 2 * step * b2 / (1 - b2);
         double rate = lr / (1 - std::pow(beta1, step));
-        // Rectified AdaBelief with decoupled weight decay.
         for (auto& [name, x] : m.weights) {
             if (!x.grad().defined())
                 continue;
@@ -206,7 +204,7 @@ ValidationStats validate(Model& m, const std::vector<Recording>& data, double du
     }
     return stats;
 }
-} // namespace
+}
 
 void train(const TrainingOptions& o) {
     if (o.iterations < 1 || o.batchSize < 1 || o.saveEvery < 1 || o.replicas < 1 || o.workers < 0 ||
@@ -246,8 +244,6 @@ void train(const TrainingOptions& o) {
     if (o.batchSize > std::numeric_limits<int>::max() / o.replicas)
         throw std::invalid_argument("Batch too large");
     const int batch = o.batchSize * o.replicas;
-    // Batch normalization in the recurrent model uses the complete logical batch.
-    // The transformer uses independent group normalization, allowing sharded forward passes.
     std::vector<std::unique_ptr<Model>> replicas;
     if (!m.c.ablation && m.device.is_cuda())
         for (int i = 1; i < o.replicas; ++i)
@@ -345,4 +341,4 @@ void train(const TrainingOptions& o) {
         csv << std::endl;
     }
 }
-} // namespace ShhhAudioEngine
+}

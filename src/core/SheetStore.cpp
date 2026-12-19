@@ -51,7 +51,6 @@ QString thumbsDir() {
     return d;
 }
 
-// Decodes text bytes: UTF-8/UTF-16 with a BOM, else UTF-8, else the Windows ANSI code page.
 bool decodeText(const QByteArray& bytes, QString* out, QString* error) {
     if (bytes.contains('\0') && !bytes.startsWith("\xFF\xFE") && !bytes.startsWith("\xFE\xFF")) {
         if (error) *error = QStringLiteral("This doesn't look like a text file");
@@ -76,7 +75,7 @@ bool decodeText(const QByteArray& bytes, QString* out, QString* error) {
     *out = decoded;
     return true;
 }
-} // namespace
+}
 
 SheetStore& SheetStore::instance() {
     static SheetStore s;
@@ -85,7 +84,6 @@ SheetStore& SheetStore::instance() {
 
 SheetStore::SheetStore() {
     reload();
-    // First run: add one example so the library and autoplayer have something to show.
     QSettings& s = Paths::settings();
     if (!s.value("sheets/seeded", false).toBool()) {
         s.setValue("sheets/seeded", true);
@@ -113,14 +111,13 @@ void SheetStore::reload() {
         QFile f(fi.absoluteFilePath());
         if (fi.size() > kMaxBytes * 2 || !f.open(QIODevice::ReadOnly)) continue;
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-        f.close(); // must be closed before a cleaned copy can replace it (Windows file locking)
+        f.close();
         const QString name = o.value("name").toString().simplified();
         if (name.isEmpty() || !o.value("text").isString()) continue;
         SheetEntry e;
         e.id = fi.completeBaseName();
         e.name = name.left(80);
         e.text = o.value("text").toString();
-        // Sheets from older versions may hold text the notation doesn't support: clean them once.
         int removed = 0;
         const QString clean = Notation::sanitize(e.text, &removed);
         e.created = fromIso(o.value("created"));
@@ -133,6 +130,7 @@ void SheetStore::reload() {
         for (const QJsonValue& t : o.value("tags").toArray()) tags << t.toString();
         e.tags = cleanTags(tags);
         e.favorite = o.value("favorite").toBool();
+        e.keys88 = o.value("keys88").toBool();
         e.timing = o.value("timing").toObject();
         const QString thumb = QDir(thumbsDir()).filePath(e.id + QStringLiteral(".png"));
         if (QFile::exists(thumb)) e.thumbnail = thumb;
@@ -169,8 +167,6 @@ const SheetEntry* SheetStore::findByName(const QString& name) const {
     return nullptr;
 }
 
-// What a .json sheet carries besides the notation: per-note settings for both playback
-// modes, sections, labels, bookmarks, saved loops and the sheet's configuration.
 QJsonObject SheetStore::settingsFor(const QString& id) {
     const SheetState st = SheetStateStore::instance().get(id);
     auto profile = [](const QString& pid) -> QJsonObject {
@@ -215,6 +211,7 @@ QByteArray SheetStore::toShhhJson(const SheetEntry& e) {
     QJsonObject o{{"format", "shhh-sheet"}, {"version", 1}, {"name", e.name}, {"text", e.text},
                   {"description", e.description}, {"author", e.author}, {"tags", QJsonArray::fromStringList(e.tags)}};
     if (!e.timing.isEmpty()) o.insert("timing", e.timing);
+    if (e.keys88) o.insert("keys88", true);
     if (const QJsonObject settings = settingsFor(e.id); !settings.isEmpty()) o.insert("settings", settings);
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
@@ -228,6 +225,7 @@ bool SheetStore::write(const SheetEntry& e, QString* error) const {
     if (e.lastOpened.isValid()) o.insert("lastOpened", iso(e.lastOpened));
     if (e.imported.isValid()) o.insert("imported", iso(e.imported));
     if (!e.timing.isEmpty()) o.insert("timing", e.timing);
+    if (e.keys88) o.insert("keys88", true);
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
     if (!f.commit()) { if (error) *error = f.errorString(); return false; }
     return true;
@@ -269,9 +267,8 @@ bool SheetStore::update(const QString& id, const QString& name, const QString& t
     e.name = name;
     if (!checkName(e.name, error) || !checkText(text, error)) return false;
     const QString clean = Notation::sanitize(text);
-    if (clean == existing->text && e.name == existing->name) return true;   // nothing to write
+    if (clean == existing->text && e.name == existing->name) return true;
     if (clean != existing->text) {
-        // Keep the text being replaced — once per editing burst, so history stays meaningful.
         const auto history = versions(id);
         if (history.isEmpty() || history.first().savedAt.secsTo(QDateTime::currentDateTime()) >= kVersionGapSecs)
             saveVersion(id, QStringLiteral("Earlier version"));
@@ -325,6 +322,17 @@ bool SheetStore::setFavorite(const QString& id, bool on) {
     return true;
 }
 
+bool SheetStore::setKeys88(const QString& id, bool on) {
+    SheetEntry* e = findMutable(id);
+    if (!e) return false;
+    if (e->keys88 == on) return true;
+    SheetEntry copy = *e;
+    copy.keys88 = on;
+    if (!write(copy, nullptr)) return false;
+    commit(copy);
+    return true;
+}
+
 bool SheetStore::setTiming(const QString& id, const QJsonObject& timing) {
     const SheetEntry* existing = find(id);
     if (!existing) return false;
@@ -366,7 +374,6 @@ bool SheetStore::setThumbnail(const QString& id, const QString& imagePath, QStri
     QImage img(imagePath);
     if (img.isNull()) { if (error) *error = QStringLiteral("That file isn't an image shhh can read"); return false; }
     img = img.scaled(320, 320, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    // Square center crop so every thumbnail sits the same way.
     const int side = std::min(img.width(), img.height());
     img = img.copy((img.width() - side) / 2, (img.height() - side) / 2, side, side);
     const QString target = QDir(thumbsDir()).filePath(id + QStringLiteral(".png"));
@@ -390,14 +397,12 @@ bool SheetStore::clearThumbnail(const QString& id) {
 void SheetStore::markOpened(const QString& id) {
     const SheetEntry* existing = find(id);
     if (!existing) return;
-    // Opening the same sheet again within a minute isn't worth a disk write.
     if (existing->lastOpened.isValid() && existing->lastOpened.secsTo(QDateTime::currentDateTime()) < 60) return;
     SheetEntry e = *existing;
     e.lastOpened = QDateTime::currentDateTime();
     if (write(e, nullptr)) commit(e);
 }
 
-// ---------------------------------------------------------------- versions
 QVector<SheetVersion> SheetStore::versions(const QString& id) const {
     QVector<SheetVersion> out;
     const QDir dir(versionsDir(id));
@@ -442,7 +447,6 @@ bool SheetStore::restoreVersion(const QString& id, const QString& versionId, QSt
     for (const SheetVersion& v : versions(id))
         if (v.id == versionId) { chosen = v; found = true; break; }
     if (!found) { if (error) *error = QStringLiteral("That version no longer exists"); return false; }
-    // The current text is always kept first, so restoring can be undone.
     if (!saveVersion(id, QStringLiteral("Before restoring"))) {
         if (error) *error = QStringLiteral("Couldn't keep the current version, so nothing was restored");
         return false;
@@ -455,7 +459,6 @@ bool SheetStore::restoreVersion(const QString& id, const QString& versionId, QSt
     return true;
 }
 
-// ---------------------------------------------------------- import/export
 bool SheetStore::isImportable(const QString& path) {
     const QString s = QFileInfo(path).suffix().toLower();
     return s == "txt" || s == "json";
@@ -502,6 +505,7 @@ ImportResult SheetStore::importContent(const QByteArray& bytes, bool json, const
         for (const QJsonValue& t : o.value("tags").toArray()) tags << t.toString();
         e.tags = cleanTags(tags);
         e.timing = o.value("timing").toObject();
+        e.keys88 = o.value("keys88").toBool();
         settings = o.value("settings").toObject();
     } else {
         if (bytes.size() > kMaxBytes) return fail(QStringLiteral("The file is larger than 512 KB"));
@@ -520,7 +524,7 @@ ImportResult SheetStore::importContent(const QByteArray& bytes, bool json, const
     e.id = newId();
     e.created = e.modified = e.imported = QDateTime::currentDateTime();
     if (!write(e, &error)) return fail(error);
-    applySettings(e.id, e.name, settings);   // before it's announced, so it arrives complete
+    applySettings(e.id, e.name, settings);
     commit(e);
     r.ok = true;
     r.id = e.id;
@@ -578,7 +582,6 @@ bool SheetStore::writeText(const QString& path, const QString& text, QString* er
     return true;
 }
 
-// ------------------------------------------------------------- edit claims
 bool SheetStore::claimEdit(const QString& id, QObject* owner) {
     auto it = m_editors.find(id);
     if (it != m_editors.end() && it.value() && it.value() != owner) return false;
@@ -596,12 +599,11 @@ QObject* SheetStore::editor(const QString& id) const {
     return it == m_editors.constEnd() ? nullptr : it.value().data();
 }
 
-// ------------------------------------------------------------ the folder
 bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error, int* moved) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     const QString current = QDir::cleanPath(Paths::sheetsDir());
     const QString target = QDir::cleanPath(folderIn.trimmed().isEmpty() ? Paths::defaultSheetsDir() : QDir(folderIn.trimmed()).absolutePath());
-    auto inside = [](const QString& a, const QString& b) {   // a is b or inside b
+    auto inside = [](const QString& a, const QString& b) {
         return a.compare(b, Qt::CaseInsensitive) == 0 || a.startsWith(b + QLatin1Char('/'), Qt::CaseInsensitive);
     };
     if (target.compare(current, Qt::CaseInsensitive) == 0) return fail(QStringLiteral("That's the folder your sheets are in already"));
@@ -610,7 +612,7 @@ bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error
     for (auto it = m_editors.begin(); it != m_editors.end(); ++it)
         if (it.value()) return fail(QStringLiteral("A sheet is open for editing: save or close it first"));
     if (!QDir().mkpath(target)) return fail(QStringLiteral("%1 can't be made or reached").arg(QDir::toNativeSeparators(target)));
-    {   // somewhere shhh can write
+    {
         QFile probe(QDir(target).filePath(QStringLiteral(".shhh-write-check")));
         if (!probe.open(QIODevice::WriteOnly)) return fail(QStringLiteral("shhh can't write in %1").arg(QDir::toNativeSeparators(target)));
         probe.close();
@@ -618,7 +620,6 @@ bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error
     }
     int count = 0;
     if (move) {
-        // The sheets, their versions and their pictures (nothing else in the folder is touched).
         QStringList files;
         const QDir from(current);
         for (const QString& f : from.entryList({QStringLiteral("*.json")}, QDir::Files)) files << f;
@@ -640,7 +641,7 @@ bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error
         QStringList made;
         for (const QString& rel : files) {
             const QString dst = to.filePath(rel);
-            if (QFileInfo::exists(dst)) continue;   // the very same file already there
+            if (QFileInfo::exists(dst)) continue;
             QDir().mkpath(QFileInfo(dst).absolutePath());
             if (!QFile::copy(from.filePath(rel), dst) || bytes(dst) != bytes(from.filePath(rel))) {
                 for (const QString& m : made) QFile::remove(m);
@@ -649,7 +650,6 @@ bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error
             }
             made << dst;
         }
-        // All there: now the old copies go.
         for (const QString& rel : files) QFile::remove(from.filePath(rel));
         for (const QString& sub : {QStringLiteral("versions"), QStringLiteral("thumbs")}) {
             QDirIterator it(from.filePath(sub), QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);

@@ -22,7 +22,6 @@ struct Color {
     int r = 0, g = 0, b = 0;
 };
 
-// Non-owning, top-down interleaved RGB or RGBA pixels. Stride is in bytes.
 struct FrameView {
     const std::uint8_t *data;
     int width, height;
@@ -47,7 +46,7 @@ struct Frame {
 
 struct Note {
     int key, channel;
-    double start, duration; // Seconds in the source timeline
+    double start, duration;
     int volume = 100;
 };
 
@@ -125,4 +124,4 @@ class Video {
 using Progress = std::function<bool(int frame, int total)>;
 std::vector<Note> analyze(const std::string &path, Settings settings, Progress progress = {});
 #endif
-} // namespace shhh
+}

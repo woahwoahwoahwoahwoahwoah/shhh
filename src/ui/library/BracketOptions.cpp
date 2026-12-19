@@ -2,6 +2,52 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 
+namespace KeyRange {
+namespace {
+QStringList names() {
+    QStringList out;
+    for (int k : Midi::Options::keyChoices()) {
+        QString n = Midi::Options::keyRangeText(k);
+        if (k == 61) n += QStringLiteral(" (the game's)");
+        if (k == 88) n += QStringLiteral(" (a whole piano)");
+        out << n;
+    }
+    return out;
+}
+}
+
+Dropdown* make(int keys) {
+    const QStringList n = names();
+    const int at = std::max<qsizetype>(0, Midi::Options::keyChoices().indexOf(keys));
+    auto* d = new Dropdown(n, n.value(at, n.value(1)));
+    d->setObjectName(QStringLiteral("importKeys"));
+    d->setDescriptions({QStringLiteral("Only the middle of the keyboard; notes beyond it move in by octaves, or are left out"),
+                        QStringLiteral("The 61 keys a game piano has — what every shhh sheet plays"),
+                        QStringLiteral("Also the notes just beyond C2–C7: shown an octave in, played where they are with 88 Keys"),
+                        QStringLiteral("Every key of a piano, A0 to C8: notes beyond C2–C7 are shown an octave in, played where they are with 88 Keys")});
+    return d;
+}
+
+int chosen(const Dropdown* d) {
+    return Midi::Options::keyChoices().value(std::max(0, d->currentIndex()), 61);
+}
+
+void show(Dropdown* d, int keys) {
+    d->setCurrent(names().value(std::max<qsizetype>(0, Midi::Options::keyChoices().indexOf(keys)), names().value(1)), false);
+}
+
+QString summary() {
+    return QStringLiteral("The range of notes the sheet keeps — up to all 88 keys of a piano");
+}
+
+QString help() {
+    return QStringLiteral("A shhh sheet has the game's 61 keys, C2–C7. With 76 or 88, the notes beyond them are kept too: the sheet "
+                          "shows each an octave (or more) in, so it plays in the game as before, and remembers where it really is — a "
+                          "MIDI output plays it there when 88 Keys is on in the Session box (Sound). Notes outside the keys imported "
+                          "follow the next row.");
+}
+}
+
 #include <QVBoxLayout>
 
 BracketOptions::BracketOptions(const Midi::Brackets& start, bool compact, QWidget* parent) : QWidget(parent), m_value(start) {

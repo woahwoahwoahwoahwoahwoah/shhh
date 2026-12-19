@@ -1,10 +1,4 @@
 #pragma once
-// Small helpers for calling the Windows runtime (WinRT) from MinGW, by its binary interface:
-// shared by the PDF reader (Pdf.cpp) and text recognition (Ocr.cpp).
-//
-// Interfaces declared by hand must live in a named namespace, never an anonymous one: there the
-// compiler takes an abstract interface for the whole class tree and turns calls into pure
-// virtual calls.
 #ifdef _WIN32
 #include <windows.h>
 #include <asyncinfo.h>
@@ -20,7 +14,6 @@ template <typename T> void release(T*& p) {
     if (p) { p->Release(); p = nullptr; }
 }
 
-// Waits for an asynchronous Windows operation on this thread.
 template <typename T> HRESULT waitFor(T* op) {
     if (!op) return E_POINTER;
     IAsyncInfo* info = nullptr;
@@ -46,10 +39,6 @@ inline QString toQString(HSTRING h) {
     return raw ? QString::fromWCharArray(raw, int(n)) : QString();
 }
 
-// The objects live in the multithreaded apartment. A thread already in it (shhh's worker threads)
-// calls them directly; any other (the UI thread is single-threaded, for drag and drop and the
-// clipboard) runs the call on a short-lived helper thread and waits for it. Inside `f`: Windows
-// calls and plain data only (Qt objects made on a thread that's about to end would outlive it).
 template <typename F> void inMta(F&& f) {
     APTTYPE type;
     APTTYPEQUALIFIER qualifier;
@@ -62,7 +51,6 @@ template <typename F> void inMta(F&& f) {
     helper.join();
 }
 
-// Keeps the multithreaded apartment (and so the objects in it) alive while it exists.
 class MtaUsage {
 public:
     MtaUsage() { CoIncrementMTAUsage(&m_cookie); }
@@ -73,8 +61,6 @@ private:
     CO_MTA_USAGE_COOKIE m_cookie = nullptr;
 };
 
-// With none of its objects left: lets Windows unload the runtime libraries used, now rather than
-// at exit (where their clean-up can crash in a graphics driver whose threads are gone by then).
 inline void freeUnusedLibraries() {
     MtaUsage mta;
     inMta([] {
@@ -82,5 +68,5 @@ inline void freeUnusedLibraries() {
     });
 }
 
-} // namespace Transcribe::WinRt
+}
 #endif

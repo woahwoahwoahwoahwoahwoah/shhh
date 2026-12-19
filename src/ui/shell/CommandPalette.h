@@ -7,34 +7,28 @@ class QLineEdit;
 class Tween;
 class QGraphicsOpacityEffect;
 
-// Something the palette can do. Ids are stable ("page:sheets", "action:start", "sheet:<id>")
-// so recently used commands can be remembered.
 struct Command {
     QString id;
-    QString category;     // Actions, Pages, Sheets, Collections, Settings, Themes, Extensions
+    QString category;
     QString icon;
     QString title;
     QString subtitle;
-    QString keywords;     // extra words that find it
+    QString keywords;
     QString shortcut;
     std::function<void()> run;
 };
 
-// Ctrl+K: a centered overlay that searches every page, sheet, collection, setting and
-// action. Type to filter (matched letters are emphasised), arrows to move, Enter to run,
-// Esc to close. With nothing typed it shows the commands used most recently first.
 class CommandPalette : public QWidget {
     Q_OBJECT
 public:
     explicit CommandPalette(QWidget* parent);
-    std::function<QVector<Command>()> provider;   // the window supplies fresh commands on open
+    std::function<QVector<Command>()> provider;
 
     void open(const QString& query = {});
     void close();
     bool isOpen() const { return isVisible(); }
     void setQuery(const QString& q);
     QString query() const;
-    // Results as shown: titles in order, and which is selected (tests and accessibility).
     QStringList visibleTitles() const;
     QString selectedId() const;
     bool runSelected();
@@ -42,7 +36,6 @@ public:
     void moveSelection(int delta);
     static QStringList recentIds();
 
-    // Fuzzy match: 0 = no match; matched character positions go to `hits`.
     static int score(const QString& text, const QString& query, QVector<int>* hits = nullptr);
 
 protected:
@@ -73,7 +66,7 @@ private:
     double m_scroll = 0;
     double m_contentH = 0;
     double m_shown = 0;
-    bool m_closing = false;   // fading out: focus belongs to whatever the command opened
+    bool m_closing = false;
     Tween* m_tween;
     QGraphicsOpacityEffect* m_fx;
 };

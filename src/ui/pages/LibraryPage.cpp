@@ -1,9 +1,10 @@
 #include "Pages.h"
-#include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
 #include "core/SheetCatalog.h"
 #include "core/SheetStore.h"
+#include "core/library/LibrarySources.h"
+#include "core/library/SheetLibrary.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
@@ -11,75 +12,191 @@
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
 #include "ui/components/Pager.h"
+#include "ui/library/CategoryTabs.h"
 #include "ui/library/LibraryWidgets.h"
+#include "ui/library/MidiImportDialog.h"
+#include "ui/library/PreviewChoice.h"
+#include "ui/transcribe/TranscribePage.h"
+#include "ui/transcribe/TranscribeWidgets.h"
 
+#include <QDesktopServices>
+#include <QAbstractTextDocumentLayout>
 #include <QDialog>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QScrollArea>
+#include <QTimer>
+#include <QFontMetrics>
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLineEdit>
-#include <QPainter>
+#include <QPointer>
 #include <QStandardPaths>
+#include <QUrl>
 #include <algorithm>
 
+using SheetExtract::Format;
+
 namespace {
-QString duration(qint64 ms) {
-    const qint64 s = (ms + 500) / 1000;
-    return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+constexpr const char* kPageSizeKey = "library/sheetsPerPage";
+
+QString num(qint64 n) { return QLocale(QLocale::English, QLocale::UnitedStates).toString(n); }
+
+QString plural(qint64 n, const QString& one, const QString& many) { return QStringLiteral("%1 %2").arg(num(n), n == 1 ? one : many); }
+
+Tag::Tone toneFor(int category) {
+    switch (category) {
+    case 0: return Tag::Info;
+    case 1: return Tag::Danger;
+    case 2: return Tag::Success;
+    case 3: return Tag::Accent;
+    case 4: return Tag::Warning;
+    default: return Tag::Neutral;
+    }
 }
 
-Tag::Tone toneFor(const QString& category) {
-    if (category == "Classical") return Tag::Info;
-    if (category == "Video Game Music") return Tag::Success;
-    if (category == "Anime") return Tag::Danger;
-    if (category == "Pop") return Tag::Warning;
+QString formatLabel(Format f) {
+    switch (f) {
+    case Format::Text: return QStringLiteral("Ready to play");
+    case Format::Problem: return QStringLiteral("Has mistakes");
+    case Format::Image: return QStringLiteral("Picture of a sheet");
+    case Format::Info: return QStringLiteral("No sheet in the card");
+    case Format::Empty: return QStringLiteral("Empty card");
+    }
+    return {};
+}
+
+Tag::Tone formatTone(Format f) {
+    switch (f) {
+    case Format::Text: return Tag::Success;
+    case Format::Problem: return Tag::Warning;
+    case Format::Image: return Tag::Info;
+    default: return Tag::Neutral;
+    }
+}
+
+QString shortFormat(Format f) {
+    switch (f) {
+    case Format::Problem: return QStringLiteral("Has mistakes");
+    case Format::Image: return QStringLiteral("Image");
+    case Format::Info: return QStringLiteral("No sheet");
+    default: return {};
+    }
+}
+
+QString statusName(const LibrarySource& s) {
+    if (s.kind == LibrarySource::Kind::BuiltIn) return QStringLiteral("Built in");
+    if (s.kind == LibrarySource::Kind::Pack) return QStringLiteral("Your pack");
+    switch (s.status) {
+    case LibrarySource::Status::Available: return s.error.isEmpty() ? QStringLiteral("Available") : QStringLiteral("Saved copy");
+    case LibrarySource::Status::Private: return QStringLiteral("Private");
+    case LibrarySource::Status::Missing: return QStringLiteral("Deleted");
+    case LibrarySource::Status::Failed: return QStringLiteral("Couldn't be read");
+    case LibrarySource::Status::NotChecked: return QStringLiteral("Not read yet");
+    }
+    return {};
+}
+
+Tag::Tone statusTone(const LibrarySource& s) {
+    if (s.kind != LibrarySource::Kind::Trello) return Tag::Accent;
+    switch (s.status) {
+    case LibrarySource::Status::Available: return s.error.isEmpty() ? Tag::Success : Tag::Warning;
+    case LibrarySource::Status::Private:
+    case LibrarySource::Status::Missing: return Tag::Neutral;
+    case LibrarySource::Status::Failed: return Tag::Danger;
+    case LibrarySource::Status::NotChecked: return Tag::Neutral;
+    }
     return Tag::Neutral;
 }
 
-// Four dots, filled up to the sheet's difficulty.
-class LevelDots : public QWidget {
+QLabel* elided(const QString& text, int px, QFont::Weight w, const char* tone) {
+    auto* l = new ElidedLabel;
+    l->setElideMode(Qt::ElideRight);
+    l->setFont(uiFont(px, w));
+    l->setProperty("tone", QString::fromLatin1(tone));
+    l->setFullText(text);
+    l->setMinimumWidth(40);
+    l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    return l;
+}
+
+QString metaLine(const LibraryEntry& e) {
+    QStringList parts;
+    if (e.notes > 0 && (e.format == Format::Text || e.format == Format::Problem)) parts << plural(e.notes, QStringLiteral("note"), QStringLiteral("notes"));
+    if (const QString t = SheetExtract::transposeText(e.transpose); !t.isEmpty()) parts << t;
+    if (e.copies > 0) parts << QStringLiteral("also on %1").arg(plural(e.copies, QStringLiteral("other board"), QStringLiteral("other boards")));
+    if (e.image && e.format != Format::Image) parts << QStringLiteral("has a picture");
+    return parts.join(QStringLiteral(" · "));
+}
+
+QString ago(const QDateTime& when) {
+    const QString r = Library::relativeTime(when);
+    if (r == QLatin1String("Yesterday")) return QStringLiteral("yesterday");
+    if (r.endsWith(QLatin1String("day")) && !r.contains(QLatin1Char(' '))) return QStringLiteral("on ") + r;
+    return r;
+}
+
+void openUrl(const QString& url) {
+    if (!url.startsWith(QLatin1String("https://")) && !url.startsWith(QLatin1String("http://"))) return;
+    QDesktopServices::openUrl(QUrl(url));
+}
+
+class ImageView : public QLabel {
 public:
-    explicit LevelDots(int level) : m_level(level) {
-        setFixedSize(4 * 9, 12);
-        setToolTip(SheetCatalog::levels().value(level));
+    ImageView() {
+        setAlignment(Qt::AlignCenter);
+        setMinimumHeight(200);
+        setProperty("tone", QStringLiteral("3"));
+        setFont(uiFont(12));
+        setWordWrap(true);
+    }
+    void setImage(const QString& path) {
+        m_image = QPixmap(path);
+        if (m_image.isNull()) {
+            setText(QStringLiteral("The picture couldn't be shown"));
+            return;
+        }
+        place();
     }
 protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const Palette& t = Theme::p();
-        const QColor on = m_level == 0 ? t.success : m_level == 1 ? t.info : m_level == 2 ? t.warning : t.danger;
-        for (int i = 0; i < 4; ++i) {
-            p.setPen(Qt::NoPen);
-            p.setBrush(i <= m_level ? on : withAlpha(t.text3, 0.35));
-            p.drawEllipse(QPointF(4.5 + i * 9, 6), 3, 3);
-        }
+    void resizeEvent(QResizeEvent* e) override {
+        QLabel::resizeEvent(e);
+        if (!m_image.isNull()) place();
     }
 private:
-    int m_level;
+    void place() {
+        const qreal dpr = devicePixelRatioF();
+        const QSize room = QSize(std::max(40, width()), std::max(40, std::min(height(), 520))) * dpr;
+        QPixmap scaled = m_image.size().width() > room.width() || m_image.size().height() > room.height()
+                             ? m_image.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                             : m_image;
+        scaled.setDevicePixelRatio(dpr);
+        setPixmap(scaled);
+    }
+    QPixmap m_image;
 };
-} // namespace
+}
 
 LibraryPage::LibraryPage()
-    : Page("library", "Sheet Library", "Ready-made sheets to discover and play. Add one to make it yours.", 1180) {
-    auto* addPack = new Button("Add pack…", "upload", Button::Secondary);
-    addPack->setObjectName("addPack");
-    addPack->setToolTip("Add sheets to the library from a shhh library pack (.json)");
-    connect(addPack, &QAbstractButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(window(), "Add a library pack",
-            QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), "shhh library packs (*.json)");
-        if (path.isEmpty()) return;
-        QString err;
-        const QString id = SheetCatalog::instance().importPack(path, &err);
-        if (id.isEmpty()) { notifyError(err); return; }
-        for (const CatalogPack& p : SheetCatalog::instance().packs())
-            if (p.id == id)
-                toast(p.problems.isEmpty() ? QStringLiteral("Added “%1” — %2 sheets").arg(p.name).arg(p.sheets)
-                                           : QStringLiteral("Added “%1” — %2 sheets (%3 left out)").arg(p.name).arg(p.sheets).arg(p.problems.size()), "upload");
+    : Page("library", "Sheet Library", "Sheets from the virtual piano community's public Trello boards.", 1240) {
+    m_refresh = new Button("Refresh", "refresh", Button::Secondary);
+    m_refresh->setObjectName("libraryRefresh");
+    m_refresh->setToolTip("Check the Trello boards for new and changed sheets");
+    connect(m_refresh, &QAbstractButton::clicked, this, [this] { refreshNow(); });
+    header()->add(m_refresh);
+    auto* addSourceButton = new Button("Add source…", "plus", Button::Ghost);
+    addSourceButton->setObjectName("addSource");
+    addSourceButton->setToolTip("Add a public Trello board of virtual piano sheets to the library");
+    connect(addSourceButton, &QAbstractButton::clicked, this, [this] {
+        const auto link = Library::askText(this, "Add a source", "The link of a public Trello board", {}, "Add");
+        if (link) addSource(*link);
     });
-    header()->add(addPack);
+    header()->add(addSourceButton);
     m_packsButton = new Button("Packs", "layers", Button::Ghost);
     m_packsButton->setObjectName("packs");
+    m_packsButton->setToolTip("Library packs you added before Add source replaced them");
     connect(m_packsButton, &QAbstractButton::clicked, this, &LibraryPage::packsMenu);
     header()->add(m_packsButton);
     auto* folder = new IconButton("folder", "Open your sheets folder in File Explorer (change it in Settings › Application)");
@@ -87,103 +204,275 @@ LibraryPage::LibraryPage()
     connect(folder, &QAbstractButton::clicked, this, [] { Library::openSheetsFolder(); });
     header()->add(folder);
 
-    // Categories: chips that wrap on narrow windows.
-    auto* chips = new ChipFlow;
+    m_status = new Card(QMargins(18, 14, 18, 14), false, 8);
+    m_status->setObjectName("libraryStatus");
+    auto* statusRow = new QHBoxLayout;
+    statusRow->setSpacing(14);
+    statusRow->addWidget(new IconTile("layers", 36, 17), 0, Qt::AlignTop);
+    auto* statusText = new QVBoxLayout;
+    statusText->setSpacing(2);
+    m_statusTitle = makeLabel("", 14, QFont::DemiBold);
+    m_statusTitle->setObjectName("libraryStatusTitle");
+    m_statusText = makeLabel("", 12, QFont::Normal, "2", true);
+    m_statusText->setObjectName("libraryStatusText");
+    statusText->addWidget(m_statusTitle);
+    statusText->addWidget(m_statusText);
+    statusRow->addLayout(statusText, 1);
+    m_statusGet = new Button("Get sheets", "download", Button::Primary);
+    m_statusGet->setObjectName("libraryGet");
+    connect(m_statusGet, &QAbstractButton::clicked, this, [this] { refreshNow(); });
+    statusRow->addWidget(m_statusGet, 0, Qt::AlignVCenter);
+    m_statusCancel = new Button("Cancel", "x", Button::Ghost, true);
+    m_statusCancel->setObjectName("libraryCancel");
+    m_statusCancel->setToolTip("Stop reading the boards; what's read so far is kept");
+    connect(m_statusCancel, &QAbstractButton::clicked, this, [] { SheetLibrary::instance().cancel(); });
+    statusRow->addWidget(m_statusCancel, 0, Qt::AlignVCenter);
+    m_status->body()->addLayout(statusRow);
+    auto* bar = new TranscribeUi::ProgressLine;
+    bar->setObjectName("libraryProgress");
+    m_statusBar = bar;
+    m_status->body()->addWidget(bar);
+    body()->addWidget(m_status);
+
+    m_search = new QLineEdit;
+    m_search->setObjectName("librarySearch");
+    m_search->setClearButtonEnabled(true);
+    m_search->setMinimumHeight(44);
+    m_search->setFont(uiFont(15));
+    m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
+    m_typing.setSingleShot(true);
+    m_typing.setInterval(140);
+    connect(&m_typing, &QTimer::timeout, this, [this] { filtersChanged(); });
+    connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) {
+        m_query = q.trimmed();
+        m_typing.start();
+    });
+    connect(m_search, &QLineEdit::returnPressed, this, [this] {
+        m_typing.stop();
+        filtersChanged();
+    });
+    body()->addWidget(m_search);
+
+    m_tabs = new SegmentedControl({"All sheets", "Favorites", "Recently loaded", "In my Sheets", "Sources"}, AllTab);
+    m_tabs->setObjectName("libraryTabs");
+    m_tabs->setIcons({"grid", "star", "clock", "sheets", "layers"}, false);
+    m_wideTabsWidth = m_tabs->besideWidth();
+    m_tabs->setOptionTips({"Every sheet in the library", "Sheets you starred", "Sheets you loaded from the library",
+                           "Library sheets you've added to your Sheets", "The Trello boards and packs the library reads"});
+    connect(m_tabs, &SegmentedControl::changed, this, [this](int) { filtersChanged(); });
+    m_tabs->setStretch(true);
+    body()->addWidget(m_tabs);
+
+    auto* chips = new CategoryTabs;
     m_chips = chips;
-    const QStringList keys = {"all", "popular", "recent", "Classical", "Video Game Music", "Anime", "Pop", "Other"};
-    const QStringList names = {"All", "Popular", "Recently added", "Classical", "Video game music", "Anime", "Pop", "Other genres"};
-    const QStringList icons = {"grid", "star", "clock", "sound", "sparkle", "eye", "activity", "layers"};
-    for (int i = 0; i < keys.size(); ++i) {
-        auto* chip = new Chip(names[i], icons[i]);
-        chip->setObjectName("category-" + keys[i]);
-        chip->setChecked(keys[i] == m_category);
-        connect(chip, &QAbstractButton::clicked, this, [this, key = keys[i]] { setCategory(key); });
-        m_chipButtons.insert(keys[i], chip);
+    m_chips->setObjectName("libraryCategories");
+    const QStringList icons = {"sound", "eye", "sparkle", "film", "activity", "flag", "layers", "help"};
+    for (int i = -1; i < int(SheetExtract::categories().size()); ++i) {
+        auto* chip = new CategoryTab(i < 0 ? QStringLiteral("All") : SheetExtract::categories()[i], i < 0 ? QStringLiteral("grid") : icons.value(i));
+        chip->setObjectName(i < 0 ? QStringLiteral("category-all") : QStringLiteral("category-%1").arg(i));
+        chip->setChecked(i == m_category);
+        connect(chip, &QAbstractButton::clicked, this, [this, i] { setCategory(i); });
+        m_chipButtons << chip;
         chips->add(chip);
     }
     body()->addWidget(m_chips);
 
-    auto* bar = new QHBoxLayout;
-    bar->setSpacing(8);
-    m_search = new QLineEdit;
-    m_search->setObjectName("librarySearch");
-    m_search->setPlaceholderText("Search by title, composer, genre or tag");
-    m_search->setClearButtonEnabled(true);
-    m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
-    connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) { m_query = q.trimmed(); filtersChanged(); });
-    bar->addWidget(m_search, 1);
-    QStringList levels = {"Any difficulty"};
-    levels << SheetCatalog::levels();
-    m_level = new Dropdown(levels, levels.first(), "activity");
-    m_level->setObjectName("libraryLevel");
-    connect(m_level, &Dropdown::changed, this, [this] { filtersChanged(); });
-    bar->addWidget(m_level);
-    const QStringList sorts = {"Popularity", "Title", "Composer", "Difficulty", "Duration", "Recently added"};
-    m_sort = new Dropdown(sorts, sorts.first(), "list");
+    m_filterRow = new QWidget;
+    auto* filters = new QHBoxLayout(m_filterRow);
+    filters->setContentsMargins(0, 0, 0, 0);
+    filters->setSpacing(8);
+    m_format = new Dropdown({"Any format", "Ready to play", "Has mistakes", "No sheet"}, "Any format", "sheets");
+    m_format->setObjectName("libraryFormat");
+    m_format->setDescriptions({"Every card", "Text sheets shhh can play right away", "Sheets with bracket mistakes to fix first",
+                               "Cards with notes, links, a MIDI file or a picture with one, but no text sheet"});
+    connect(m_format, &Dropdown::changed, this, [this] { filtersChanged(); });
+    filters->addWidget(m_format);
+    m_sort = new Dropdown({"Best match", "Title", "Newest", "Board", "Most notes"}, "Best match", "list");
     m_sort->setObjectName("librarySort");
     connect(m_sort, &Dropdown::changed, this, [this] { filtersChanged(); });
-    bar->addWidget(m_sort);
-    m_grid = Paths::settings().value("library/view", "grid").toString() != QLatin1String("list");   // grid is the default
-    m_viewToggle = new SegmentedControl({"Grid", "List"}, m_grid ? 0 : 1);
-    m_viewToggle->setObjectName("libraryView");
-    connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 0); });
-    bar->addWidget(m_viewToggle);
-    body()->addLayout(bar);
-
-    auto* countRow = new QHBoxLayout;
+    filters->addWidget(m_sort);
+    m_sourceChip = new Button("", "x", Button::Secondary, true);
+    m_sourceChip->setObjectName("librarySourceFilter");
+    m_sourceChip->setToolTip("Show sheets from every board again");
+    connect(m_sourceChip, &QAbstractButton::clicked, this, [this] { setSourceFilter(-1); });
+    filters->addWidget(m_sourceChip);
+    filters->addStretch();
     m_count = makeLabel("", 12, QFont::Medium, "3");
     m_count->setObjectName("libraryCount");
-    countRow->addWidget(m_count);
-    countRow->addStretch();
-    body()->addLayout(countRow);
+    filters->addWidget(m_count);
+    m_grid = Paths::settings().value("library/view", "grid").toString() != QLatin1String("list");
+    m_viewToggle = new SegmentedControl({"Grid", "List"}, m_grid ? 0 : 1);
+    m_viewToggle->setObjectName("libraryView");
+    m_viewToggle->setIcons({"grid", "list"});
+    connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 0); });
+    filters->addWidget(m_viewToggle);
+    body()->addWidget(m_filterRow);
 
-    m_gridHost = new ResponsiveGrid(230, 4, 14);
+    m_gridHost = new ResponsiveGrid(250, 4, 12);
     body()->addWidget(m_gridHost);
     auto* listWrap = new QWidget;
     m_list = new QVBoxLayout(listWrap);
     m_list->setContentsMargins(0, 0, 0, 0);
-    m_list->setSpacing(8);
+    m_list->setSpacing(6);
     m_listHost = listWrap;
     body()->addWidget(listWrap);
-    // Pages: a few sheets at a time, with the page and its size under them.
-    m_pager = new Pager("library/pageSize");
+    m_sourcesHost = new QWidget;
+    m_sourcesList = new QVBoxLayout(m_sourcesHost);
+    m_sourcesList->setContentsMargins(0, 0, 0, 0);
+    m_sourcesList->setSpacing(6);
+    body()->addWidget(m_sourcesHost);
+    if (!Paths::settings().contains(kPageSizeKey)) Paths::settings().setValue(kPageSizeKey, 20);
+    m_pager = new Pager(kPageSizeKey);
     m_pager->setObjectName("libraryPager");
     connect(m_pager, &Pager::changed, this, [this] {
+        m_dirty = false;
         rebuild();
-        ensureWidgetVisible(m_count, 0, 60);   // a new page reads from its top
+        ensureWidgetVisible(m_count, 0, 60);
     });
     body()->addWidget(m_pager);
     m_empty = new Card(QMargins(24, 22, 24, 22), false, 6);
+    m_empty->setObjectName("libraryEmpty");
+    m_emptyTitle = makeLabel("", 15, QFont::DemiBold);
     m_emptyText = makeLabel("", 13, QFont::Normal, "2", true);
+    m_emptyAction = new Button("", {}, Button::Secondary);
+    m_emptyAction->setObjectName("libraryEmptyAction");
+    m_empty->body()->addWidget(m_emptyTitle);
     m_empty->body()->addWidget(m_emptyText);
+    auto* emptyRow = new QHBoxLayout;
+    emptyRow->addWidget(m_emptyAction);
+    emptyRow->addStretch();
+    m_empty->body()->addLayout(emptyRow);
     body()->addWidget(m_empty);
-    m_sources = makeLabel("", 12, QFont::Normal, "3", true);
-    m_sources->setObjectName("librarySources");
-    body()->addWidget(m_sources);
+    m_footer = makeLabel("Every sheet belongs to its arranger, and links back to its card on Trello. shhh only reads public boards and never "
+                         "changes them. Sheets you add are copied into your Sheets, where they're yours to edit.",
+                         12, QFont::Normal, "3", true);
+    m_footer->setObjectName("librarySources");
+    body()->addWidget(m_footer);
     body()->addStretch(1);
     finish();
 
     m_rebuild.setSingleShot(true);
-    m_rebuild.setInterval(0);
-    connect(&m_rebuild, &QTimer::timeout, this, [this] { if (isVisible()) rebuild(); });
-    connect(&SheetCatalog::instance(), &SheetCatalog::changed, &m_rebuild, qOverload<>(&QTimer::start));
-    connect(&SheetStore::instance(), &SheetStore::changed, &m_rebuild, qOverload<>(&QTimer::start));   // "Added" marks
+    m_rebuild.setInterval(100);
+    connect(&m_rebuild, &QTimer::timeout, this, [this] {
+        if (isVisible()) rebuild();
+    });
+    auto& lib = SheetLibrary::instance();
+    connect(&lib, &SheetLibrary::changed, this, [this] {
+        const bool busy = SheetLibrary::instance().busy();
+        if (!m_dirty) m_soft = busy;
+        m_dirty = true;
+        if (!m_rebuild.isActive()) m_rebuild.start(busy ? 1500 : 100);
+    });
+    connect(&lib, &SheetLibrary::favoritesChanged, this, [this] {
+        m_dirty = true;
+        m_soft = false;
+        m_rebuild.start(60);
+    });
+    connect(&lib, &SheetLibrary::progressChanged, this, [this] {
+        if (isVisible()) updateStatus();
+    });
+    connect(&lib, &SheetLibrary::refreshFinished, this, [this] {
+        const SheetLibrary::Summary s = SheetLibrary::instance().lastSummary();
+        m_dirty = true;
+        m_soft = false;
+        m_rebuild.start(0);
+        if (s.offline) notifyWarning(QStringLiteral("The Sheet Library couldn't reach Trello: %1").arg(s.error));
+        else if (s.first && !s.cancelled) toast(QStringLiteral("The Sheet Library is ready — %1").arg(plural(SheetLibrary::instance().shownCount(), "sheet", "sheets")), "layers");
+        else if (s.added || s.changed || s.removed)
+            toast(QStringLiteral("Sheet Library updated: %1 new, %2 changed, %3 removed").arg(num(s.added), num(s.changed), num(s.removed)), "refresh");
+    });
+    connect(&SheetStore::instance(), &SheetStore::changed, this, [this] {
+        m_dirty = true;
+        m_soft = false;
+        if (!m_rebuild.isActive()) m_rebuild.start(100);
+    });
+    updateStatus();
+}
+
+void LibraryPage::activated() {
+    auto& lib = SheetLibrary::instance();
+    lib.load();
+    lib.maybeRefresh();
+    m_dirty = true;
+    m_soft = false;
     rebuild();
 }
 
-void LibraryPage::activated() { rebuild(); }
+void LibraryPage::refreshNow(bool everything) {
+    auto& lib = SheetLibrary::instance();
+    if (lib.busy()) return;
+    lib.refresh(everything);
+    updateStatus();
+}
 
-void LibraryPage::setQuery(const QString& q) { m_search->setText(q); }
-
-void LibraryPage::setCategory(const QString& key) {
-    m_category = key;
-    for (auto it = m_chipButtons.begin(); it != m_chipButtons.end(); ++it) it.value()->setChecked(it.key() == key);
+void LibraryPage::setQuery(const QString& q) {
+    m_search->setText(q);
+    m_typing.stop();
     filtersChanged();
+}
+
+void LibraryPage::resizeEvent(QResizeEvent* e) {
+    Page::resizeEvent(e);
+    fitTabs();
+}
+
+void LibraryPage::fitTabs() {
+    static const QStringList icons = {"grid", "star", "clock", "sheets", "layers"};
+    const int side = width() > 760 ? 40 : 24;
+    const bool wide = viewport()->width() - 2 * side >= m_wideTabsWidth;
+    if (wide == m_wideTabs) return;
+    m_wideTabs = wide;
+    m_tabs->setIcons(wide ? icons : QStringList(), !wide);
+}
+
+void LibraryPage::setTab(int tab) { m_tabs->setIndex(std::clamp(tab, 0, int(SourcesTab))); }
+
+int LibraryPage::tab() const { return m_tabs->index(); }
+
+void LibraryPage::setCategory(int category) {
+    m_category = category;
+    for (int i = 0; i < m_chipButtons.size(); ++i) m_chipButtons[i]->setChecked(i - 1 == category);
+    filtersChanged();
+}
+
+void LibraryPage::setFormatFilter(int format) {
+    static const int toOption[] = {1, 2, 3, 3};
+    m_format->setCurrent(format >= 0 && format < 4 ? m_format->options()[toOption[format]] : m_format->options().first());
+}
+
+void LibraryPage::setSourceFilter(int source) {
+    m_source = source;
+    if (source >= 0 && m_tabs->index() == SourcesTab) m_tabs->setIndex(AllTab, false);
+    filtersChanged();
+}
+
+void LibraryPage::setSortBy(const QString& sort) { m_sort->setCurrent(sort); }
+
+void LibraryPage::setGridView(bool grid) {
+    m_grid = grid;
+    m_viewToggle->setIndex(grid ? 0 : 1, false);
+    Paths::settings().setValue("library/view", grid ? "grid" : "list");
+    m_dirty = false;
+    rebuild();
 }
 
 void LibraryPage::filtersChanged() {
     m_pager->reset();
+    m_dirty = true;
+    m_soft = false;
     rebuild();
+}
+
+QStringList LibraryPage::visibleIds() const {
+    QStringList ids;
+    const auto& entries = SheetLibrary::instance().entries();
+    if (m_tabs->index() == SourcesTab) {
+        for (int i : m_sourceOrder) ids << SheetLibrary::instance().sources()[i].id;
+        return ids;
+    }
+    ids.reserve(m_results.size());
+    for (int i : m_results) ids << entries[i].id;
+    return ids;
 }
 
 QStringList LibraryPage::pageIds() const {
@@ -196,154 +485,374 @@ void LibraryPage::showPageOf(const QString& id) {
     if (at >= 0) m_pager->setPage(m_pager->pageOf(at));
 }
 
-void LibraryPage::setGridView(bool grid) {
-    m_grid = grid;
-    m_viewToggle->setIndex(grid ? 0 : 1, false);
-    Paths::settings().setValue("library/view", grid ? "grid" : "list");
-    rebuild();
-}
-
-void LibraryPage::setLevelFilter(int level) {
-    m_level->setCurrent(level < 0 || level >= SheetCatalog::levels().size() ? QStringLiteral("Any difficulty") : SheetCatalog::levels()[level]);
-}
-void LibraryPage::setSortBy(const QString& sort) { m_sort->setCurrent(sort); }
-
-// The sheets shown: category, difficulty and search, in the chosen order.
-QVector<const CatalogSheet*> LibraryPage::shown() const {
-    const auto& cat = SheetCatalog::instance();
-    QVector<const CatalogSheet*> out;
-    const int level = m_level->currentIndex() - 1;
-    for (const CatalogSheet& s : cat.sheets()) {
-        if (m_category == "popular" && !cat.isPopular(s)) continue;
-        if (m_category == "recent" && !cat.isRecent(s)) continue;
-        if (m_category != "all" && m_category != "popular" && m_category != "recent" && s.category != m_category) continue;
-        if (level >= 0 && s.level != level) continue;
-        if (!m_query.isEmpty()) {
-            const QString hay = QStringList{s.title, s.composer, s.genre, s.category, s.tags.join(' ')}.join(' ');
-            if (!hay.contains(m_query, Qt::CaseInsensitive)) continue;
+void LibraryPage::runQuery() {
+    auto& lib = SheetLibrary::instance();
+    if (m_tabs->index() == SourcesTab) {
+        m_sourceOrder.clear();
+        const QString needle = SheetExtract::fold(m_query).simplified();
+        for (int i = 0; i < lib.sources().size(); ++i) {
+            const LibrarySource& s = lib.sources()[i];
+            if (!needle.isEmpty() && !SheetExtract::fold(s.shownName() + QLatin1Char(' ') + s.author + QLatin1Char(' ') + s.url).contains(needle))
+                continue;
+            m_sourceOrder << i;
         }
-        out << &s;
+        auto rank = [](const LibrarySource& s) {
+            if (s.kind != LibrarySource::Kind::Trello) return 0;
+            if (s.status == LibrarySource::Status::Available) return 1;
+            if (s.status == LibrarySource::Status::Failed || s.status == LibrarySource::Status::NotChecked) return 2;
+            return 3;
+        };
+        std::stable_sort(m_sourceOrder.begin(), m_sourceOrder.end(), [&](int a, int b) {
+            const LibrarySource &x = lib.sources()[a], &y = lib.sources()[b];
+            if (rank(x) != rank(y)) return rank(x) < rank(y);
+            if (x.sheets != y.sheets) return x.sheets > y.sheets;
+            return x.shownName().compare(y.shownName(), Qt::CaseInsensitive) < 0;
+        });
+        return;
     }
-    const QString sort = m_sort->current();
-    std::stable_sort(out.begin(), out.end(), [&](const CatalogSheet* a, const CatalogSheet* b) {
-        if (sort == "Title") return a->title.localeAwareCompare(b->title) < 0;
-        if (sort == "Composer") return a->composer.localeAwareCompare(b->composer) < 0;
-        if (sort == "Difficulty") return a->level != b->level ? a->level < b->level : a->title.localeAwareCompare(b->title) < 0;
-        if (sort == "Duration") return a->durationMs < b->durationMs;
-        if (sort == "Recently added") return a->added > b->added;
-        return a->popularity != b->popularity ? a->popularity > b->popularity : a->title.localeAwareCompare(b->title) < 0;
+    SheetLibrary::Query q;
+    q.text = m_query;
+    static const SheetLibrary::View views[] = {SheetLibrary::View::All, SheetLibrary::View::Favorites, SheetLibrary::View::Recent, SheetLibrary::View::Mine};
+    q.view = views[std::clamp(m_tabs->index(), 0, 3)];
+    q.category = m_category;
+    static const int formats[] = {-1, int(Format::Text), int(Format::Problem), SheetLibrary::Query::kNoSheet};
+    q.format = formats[std::clamp(m_format->currentIndex(), 0, 3)];
+    q.source = m_source;
+    static const SheetLibrary::Sort sorts[] = {SheetLibrary::Sort::Relevance, SheetLibrary::Sort::Title, SheetLibrary::Sort::Newest,
+                                               SheetLibrary::Sort::Source, SheetLibrary::Sort::Notes};
+    q.sort = sorts[std::clamp(m_sort->currentIndex(), 0, 4)];
+    m_results = lib.query(q);
+    QVector<int> counts(SheetExtract::categories().size(), 0);
+    if (m_category < 0) {
+        for (int i : std::as_const(m_results)) ++counts[lib.entries()[i].category];
+    } else {
+        counts = lib.categoryCounts(q);
+    }
+    int total = 0;
+    for (int c : counts) total += c;
+    for (int i = 0; i < m_chipButtons.size(); ++i) {
+        const int n = i == 0 ? total : counts.value(i - 1);
+        const QString name = i == 0 ? QStringLiteral("All") : SheetExtract::categories()[i - 1];
+        m_chipButtons[i]->setText(QStringLiteral("%1  %2").arg(name, num(n)));
+        m_chipButtons[i]->setAccessibleName(QStringLiteral("%1, %2").arg(name, plural(n, "sheet", "sheets")));
+        m_chipButtons[i]->setVisible(i == 0 || n > 0 || i - 1 == m_category);
+    }
+}
+
+void LibraryPage::updateStatus() {
+    auto& lib = SheetLibrary::instance();
+    const auto progress = lib.progress();
+    const auto summary = lib.lastSummary();
+    const bool busy = lib.busy();
+    const bool loaded = lib.loaded();
+    int boards = 0, available = 0, unavailable = 0, failed = 0, trello = 0;
+    for (const LibrarySource& s : lib.sources()) {
+        if (s.kind != LibrarySource::Kind::Trello) continue;
+        ++trello;
+        boards += s.fetched.isValid();
+        available += s.status == LibrarySource::Status::Available;
+        unavailable += s.status == LibrarySource::Status::Private || s.status == LibrarySource::Status::Missing;
+        failed += (s.status == LibrarySource::Status::Failed) || (!s.error.isEmpty() && s.status == LibrarySource::Status::Available);
+    }
+    const int sheets = loaded ? lib.shownCount() : 0;
+    m_search->setPlaceholderText(sheets ? QStringLiteral("Search %1 by title, board, arranger or list").arg(plural(sheets, "sheet", "sheets"))
+                                        : QStringLiteral("Search by title, board, arranger or list"));
+    m_refresh->setEnabled(!busy);
+    m_statusCancel->setVisible(busy);
+    m_statusBar->setVisible(busy);
+    const bool never = loaded && boards == 0;
+    m_statusGet->setVisible(!busy && never);
+    m_status->setVisible(busy || never);
+    bool userPacks = false;
+    for (const CatalogPack& p : SheetCatalog::instance().packs()) userPacks |= !p.builtin;
+    m_packsButton->setVisible(userPacks);
+    if (busy) {
+        m_statusTitle->setText(progress.stage.isEmpty() ? QStringLiteral("Reading the Trello boards") : progress.stage);
+        const QString count = progress.total ? QStringLiteral("%1 of %2").arg(num(progress.done), num(progress.total)) : QString();
+        m_statusText->setText(QStringLiteral("%1%2You can keep browsing and playing — new sheets appear as each board is read.")
+                                  .arg(count, count.isEmpty() ? QString() : QStringLiteral(" · ")));
+        static_cast<TranscribeUi::ProgressLine*>(m_statusBar)
+            ->setValue(progress.total ? std::clamp(double(progress.done) / progress.total, 0.0, 1.0) : 0.0);
+    } else if (never) {
+        m_statusTitle->setText(summary.offline ? QStringLiteral("Trello couldn't be reached") : QStringLiteral("Get the community's sheets"));
+        m_statusText->setText(summary.offline
+                                  ? QStringLiteral("%1. Check the internet connection and try again.").arg(summary.error)
+                                  : QStringLiteral("shhh reads %1 public Trello boards of virtual piano sheets. The first time takes a few minutes; after "
+                                                   "that, only boards that changed are read again, and everything works offline.")
+                                        .arg(trello));
+    } else {
+        m_statusTitle->setText(QStringLiteral("%1 from %2").arg(plural(sheets, "sheet", "sheets"), plural(boards, "board", "boards")));
+        QStringList parts;
+        parts << (summary.at.isValid() ? QStringLiteral("Checked %1").arg(ago(summary.at)) : QStringLiteral("Not checked yet"));
+        if (summary.offline) parts << QStringLiteral("offline — showing the sheets saved on this PC");
+        else if (summary.cancelled) parts << QStringLiteral("the last check was cancelled");
+        if (unavailable) parts << QStringLiteral("%1 private or deleted").arg(plural(unavailable, "board is", "boards are"));
+        if (failed) parts << QStringLiteral("%1 — see Sources").arg(plural(failed, "board couldn't be read", "boards couldn't be read"));
+        if (lib.duplicateCount()) parts << QStringLiteral("%1 shown once").arg(plural(lib.duplicateCount(), "duplicate", "duplicates"));
+        m_statusText->setText(parts.join(QStringLiteral(" · ")));
+        m_refresh->setToolTip(QStringLiteral("Check the Trello boards for new and changed sheets\n%1 from %2 · %3")
+                                  .arg(plural(sheets, "sheet", "sheets"), plural(boards, "board", "boards"), parts.join(QStringLiteral(" · "))));
+    }
+}
+
+QWidget* LibraryPage::card(int index, bool grid) {
+    auto& lib = SheetLibrary::instance();
+    const LibraryEntry& e = lib.entries()[index];
+    const LibrarySource* src = lib.sourceOf(e);
+    const QString id = e.id;
+    auto* c = new Card(grid ? QMargins(16, 13, 12, 12) : QMargins(16, 9, 10, 9), true, grid ? 4 : 0);
+    c->setObjectName(QStringLiteral("sheet-") + id);
+    c->setToolTip(QStringLiteral("Preview “%1”").arg(e.title));
+    connect(c, &Card::clicked, this, [this, id] { preview(id); });
+    const bool fav = lib.isFavorite(id);
+    auto* star = new IconButton(fav ? "star-filled" : "star", fav ? "Remove from favorites" : "Add to favorites", 28, 15);
+    star->setObjectName("favorite");
+    connect(star, &QAbstractButton::clicked, this, [id] {
+        auto& l = SheetLibrary::instance();
+        l.setFavorite(id, !l.isFavorite(id));
     });
-    return out;
-}
+    auto* title = elided(e.title, grid ? 14 : 13, QFont::DemiBold, "1");
+    const QString board = src ? src->shownName() : QString();
+    const QString by = src && !src->author.isEmpty() && src->kind == LibrarySource::Kind::Trello ? QStringLiteral(" · by %1").arg(src->author) : QString();
+    auto* where = elided(board + by, 12, QFont::Normal, "2");
+    where->setToolTip(QStringLiteral("%1%2%3").arg(board, e.list.isEmpty() ? QString() : QStringLiteral(" › %1").arg(e.list), by));
+    auto* meta = elided(metaLine(e), 12, QFont::Normal, "3");
+    const QString mine = lib.mySheetFor(id);
 
-QStringList LibraryPage::visibleIds() const {
-    QStringList ids;
-    for (const CatalogSheet* s : shown()) ids << s->id;
-    return ids;
-}
+    QAbstractButton* primary = nullptr;
+    if (e.format == Format::Text) {
+        auto* play = new Button("Play", "play", Button::Primary, true);
+        play->setToolTip("Add it to your Sheets and load it into the Autoplayer");
+        connect(play, &QAbstractButton::clicked, this, [this, id] { playNow(id); });
+        primary = play;
+    } else if (e.format == Format::Problem) {
+        auto* fix = new Button("Fix", "pen", Button::Secondary, true);
+        fix->setToolTip("This sheet has bracket mistakes: add it to your Sheets and open it to fix them");
+        connect(fix, &QAbstractButton::clicked, this, [this, id] { fixInSheets(id); });
+        primary = fix;
+    } else if (e.midi) {
+        auto* midi = new Button("Import MIDI", "sound", Button::Secondary, true);
+        midi->setToolTip("Get the card's MIDI file and open it in the MIDI Importer");
+        connect(midi, &QAbstractButton::clicked, this, [this, id] { importMidi(id); });
+        primary = midi;
+    } else {
+        auto* open = new Button("Trello", "arrow-up-right", Button::Ghost, true);
+        open->setToolTip("This card has no sheet in it — open it on Trello");
+        connect(open, &QAbstractButton::clicked, this, [id] { openUrl(QStringLiteral("https://trello.com/c/") + id.section(QLatin1Char('/'), 1)); });
+        primary = open;
+    }
+    primary->setObjectName("primary");
+    auto* more = new IconButton("more", "More actions", 28, 15);
+    more->setObjectName("more");
+    connect(more, &QAbstractButton::clicked, this, [this, id, more] { cardMenu(id, more); });
 
-QWidget* LibraryPage::card(const CatalogSheet& s, bool grid) {
-    auto* c = new Card(grid ? QMargins(16, 14, 16, 14) : QMargins(16, 10, 12, 10), true, grid ? 6 : 0);
-    c->setObjectName("catalog-" + s.id);
-    c->setToolTip(QStringLiteral("Preview “%1”").arg(s.title));
-    connect(c, &Card::clicked, this, [this, id = s.id] { preview(id); });
-    const QString mine = SheetCatalog::instance().mySheetFor(s.id);
-    auto* add = new Button(mine.isEmpty() ? "Add" : "Added", mine.isEmpty() ? "plus" : "check", Button::Ghost, true);
-    add->setObjectName("add");
-    add->setEnabled(mine.isEmpty());
-    add->setToolTip(mine.isEmpty() ? "Add to your sheets" : "Already in your sheets");
-    connect(add, &QAbstractButton::clicked, this, [this, id = s.id] { addToMySheets(id); });
-    auto* play = new IconButton("play", "Play now: add it to your sheets and load it into the Autoplayer", 28, 14);
-    play->setObjectName("play");
-    connect(play, &QAbstractButton::clicked, this, [this, id = s.id] { playNow(id); });
-    auto* copy = new IconButton("copy", "Copy sheet — its notation, to paste anywhere", 28, 14);
-    copy->setObjectName("copy");
-    connect(copy, &QAbstractButton::clicked, this, [notation = s.notation, title = s.title] { Library::copyNotation(notation, title); });
-    auto* title = makeLabel(s.title, grid ? 15 : 14, QFont::DemiBold, "1", grid);
-    auto* composer = makeLabel(s.composer.isEmpty() ? QStringLiteral("Unknown") : s.composer, 12, QFont::Normal, "2", grid);
-    auto* meta = makeLabel(QStringLiteral("%1 · %2 notes%3").arg(duration(s.durationMs)).arg(s.notes)
-                               .arg(s.genre.isEmpty() || s.genre == s.category ? QString() : QStringLiteral(" · ") + s.genre), 12, QFont::Normal, "3");
-    auto* level = new QHBoxLayout;
-    level->setSpacing(6);
-    level->addWidget(new LevelDots(s.level));
-    level->addWidget(makeLabel(s.difficulty, 12, QFont::Normal, "3"));
     if (grid) {
         auto* top = new QHBoxLayout;
-        top->addWidget(new Tag(s.category == "Video Game Music" ? QStringLiteral("Video game") : s.category, toneFor(s.category), true));
-        if (SheetCatalog::instance().isPopular(s)) top->addWidget(new Tag("Popular", Tag::Accent));
+        top->setSpacing(6);
+        top->addWidget(new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true));
+        if (const QString f = shortFormat(e.format); !f.isEmpty() && !(e.midi && e.format != Format::Text)) top->addWidget(new Tag(f, formatTone(e.format)));
+        if (e.midi) top->addWidget(new Tag("MIDI", Tag::Info));
+        if (!mine.isEmpty()) top->addWidget(new Tag("Added", Tag::Accent));
         top->addStretch();
+        top->addWidget(star);
         c->body()->addLayout(top);
-        c->body()->addSpacing(4);
         c->body()->addWidget(title);
-        c->body()->addWidget(composer);
-        c->body()->addSpacing(2);
-        c->body()->addLayout(level);
+        c->body()->addWidget(where);
         c->body()->addWidget(meta);
-        c->body()->addSpacing(4);
+        auto* excerpt = makeLabel(e.excerpt.isEmpty() ? QStringLiteral(" ") : e.excerpt, 12, QFont::Normal, "3", true);
+        const int line = QFontMetrics(excerpt->font()).lineSpacing();
+        excerpt->setFixedHeight(line * 2);
+        excerpt->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        excerpt->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        c->body()->addWidget(excerpt);
         auto* actions = new QHBoxLayout;
-        actions->addWidget(add);
+        actions->setSpacing(6);
+        actions->addWidget(primary);
         actions->addStretch();
-        actions->addWidget(copy);
-        actions->addWidget(play);
+        actions->addWidget(more);
         c->body()->addLayout(actions);
     } else {
         auto* row = new QHBoxLayout;
         row->setSpacing(12);
+        row->addWidget(star);
         auto* text = new QVBoxLayout;
         text->setSpacing(1);
         text->addWidget(title);
-        text->addWidget(composer);
-        row->addLayout(text, 1);
-        row->addWidget(new Tag(s.category == "Video Game Music" ? QStringLiteral("Video game") : s.category, toneFor(s.category), true));
-        row->addLayout(level);
-        row->addWidget(meta);
-        row->addWidget(add);
-        row->addWidget(copy);
-        row->addWidget(play);
+        text->addWidget(where);
+        row->addLayout(text, 3);
+        meta->setMinimumWidth(120);
+        row->addWidget(meta, 2);
+        auto* tag = new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true);
+        row->addWidget(tag);
+        if (const QString f = shortFormat(e.format); !f.isEmpty() && !(e.midi && e.format != Format::Text)) row->addWidget(new Tag(f, formatTone(e.format)));
+        if (e.midi) row->addWidget(new Tag("MIDI", Tag::Info));
+        if (!mine.isEmpty()) row->addWidget(new Tag("Added", Tag::Accent));
+        row->addWidget(primary);
+        row->addWidget(more);
         c->body()->addLayout(row);
     }
     return c;
 }
 
+QWidget* LibraryPage::sourceRow(int index) {
+    auto& lib = SheetLibrary::instance();
+    const LibrarySource& s = lib.sources()[index];
+    auto* c = new Card(QMargins(16, 11, 12, 11), false, 0);
+    c->setObjectName(QStringLiteral("source-") + s.id);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(12);
+    row->addWidget(new IconTile(s.kind == LibrarySource::Kind::Trello ? "layers" : "archive", 32, 15));
+    auto* text = new QVBoxLayout;
+    text->setSpacing(1);
+    text->addWidget(elided(s.shownName(), 13, QFont::DemiBold, "1"));
+    QStringList detail;
+    if (!s.author.isEmpty()) detail << QStringLiteral("by %1").arg(s.author);
+    if (s.kind == LibrarySource::Kind::Trello) {
+        if (s.fetched.isValid() || s.cached) {
+            detail << QStringLiteral("%1 indexed of %2").arg(plural(s.sheets, "sheet", "sheets"), plural(s.cards, "card", "cards"));
+            if (s.playable) detail << QStringLiteral("%1 ready to play").arg(num(s.playable));
+        }
+        if (s.activity.isValid()) detail << QStringLiteral("changed %1").arg(ago(s.activity));
+        if (s.archived) detail << QStringLiteral("archived on Trello");
+    } else {
+        detail << plural(s.sheets, "sheet", "sheets");
+    }
+    if (!s.error.isEmpty()) detail << s.error;
+    auto* sub = elided(detail.join(QStringLiteral(" · ")), 12, QFont::Normal, "3");
+    sub->setToolTip(detail.join(QStringLiteral("\n")));
+    text->addWidget(sub);
+    row->addLayout(text, 1);
+    auto* tag = new Tag(statusName(s), statusTone(s), true);
+    tag->setObjectName("status");
+    row->addWidget(tag);
+    if (s.sheets > 0) {
+        auto* browse = new Button("Browse", "grid", Button::Secondary, true);
+        browse->setObjectName("browse");
+        browse->setToolTip(QStringLiteral("Show the sheets from “%1”").arg(s.shownName()));
+        connect(browse, &QAbstractButton::clicked, this, [this, index] { setSourceFilter(index); });
+        row->addWidget(browse);
+    }
+    if (s.kind == LibrarySource::Kind::Trello) {
+        auto* open = new IconButton("arrow-up-right", "Open the board on Trello", 30, 15);
+        open->setObjectName("openBoard");
+        connect(open, &QAbstractButton::clicked, this, [url = s.url] { openUrl(url); });
+        row->addWidget(open);
+        if (lib.isAddedBoard(s.id)) {
+            auto* remove = new IconButton("trash", "Remove this source from the library", 30, 15);
+            remove->setObjectName("removeSource");
+            connect(remove, &QAbstractButton::clicked, this, [this, id = s.id, name = s.shownName()] {
+                if (!Library::confirm(this, "Remove source", QStringLiteral("Remove “%1” from the library?").arg(name),
+                                      "Its sheets leave the library. Sheets you already added to your Sheets stay there.", "Remove"))
+                    return;
+                if (SheetLibrary::instance().removeSource(id)) toast("Source removed", "trash");
+            });
+            row->addWidget(remove);
+        }
+    } else if (s.kind == LibrarySource::Kind::Pack) {
+        auto* remove = new IconButton("trash", "Remove this pack from the library", 30, 15);
+        remove->setObjectName("removePack");
+        connect(remove, &QAbstractButton::clicked, this, [this, id = s.id.mid(5), name = s.name] {
+            if (!Library::confirm(this, "Remove pack", QStringLiteral("Remove “%1” from the library?").arg(name),
+                                  "Sheets you already added to your Sheets stay there.", "Remove"))
+                return;
+            if (SheetCatalog::instance().removePack(id)) toast("Pack removed", "trash");
+        });
+        row->addWidget(remove);
+    }
+    c->body()->addLayout(row);
+    return c;
+}
+
 void LibraryPage::rebuild() {
-    m_gridHost->clear();
-    Library::clearLayout(m_list);
-    const auto items = shown();
-    // Only the page shown is built: a big library stays quick.
-    m_pager->setCount(int(items.size()));
-    for (int i = m_pager->first(); i < m_pager->end(); ++i) {
-        if (m_grid) m_gridHost->add(card(*items[i], true));
-        else m_list->addWidget(card(*items[i], false));
+    auto& lib = SheetLibrary::instance();
+    lib.load();
+    const bool sources = m_tabs->index() == SourcesTab;
+    const bool soft = m_soft && m_dirty && !sources;
+    m_soft = false;
+    const QStringList before = soft ? pageIds() : QStringList();
+    const int countBefore = int(m_results.size());
+    if (m_dirty) runQuery();
+    m_dirty = false;
+    updateStatus();
+    m_chips->setVisible(!sources);
+    m_filterRow->setVisible(true);
+    m_format->setVisible(!sources);
+    m_sort->setVisible(!sources);
+    m_viewToggle->setVisible(!sources);
+    m_sourceChip->setVisible(!sources && m_source >= 0 && m_source < lib.sources().size());
+    if (m_sourceChip->isVisible()) m_sourceChip->setText(QStringLiteral("From %1").arg(lib.sources()[m_source].shownName().left(40)));
+    const int total = sources ? int(m_sourceOrder.size()) : int(m_results.size());
+    m_pager->setCount(total);
+    if (!soft || total != countBefore || pageIds() != before) {
+        setUpdatesEnabled(false);
+        m_gridHost->clear();
+        Library::clearLayout(m_list);
+        Library::clearLayout(m_sourcesList);
+        for (int i = m_pager->first(); i < m_pager->end(); ++i) {
+            if (sources) m_sourcesList->addWidget(sourceRow(m_sourceOrder[i]));
+            else if (m_grid) m_gridHost->add(card(m_results[i], true));
+            else m_list->addWidget(card(m_results[i], false));
+        }
+        setUpdatesEnabled(true);
     }
-    m_gridHost->setVisible(m_grid && !items.isEmpty());
-    m_listHost->setVisible(!m_grid && !items.isEmpty());
-    m_pager->setVisible(!items.isEmpty());
-    m_empty->setVisible(items.isEmpty());
-    const auto& cat = SheetCatalog::instance();
-    if (items.isEmpty()) {
-        const bool filtered = !m_query.isEmpty() || m_level->currentIndex() > 0;
-        m_emptyText->setText(filtered ? QStringLiteral("No sheets match. Try other words or another difficulty.")
-                             : QStringLiteral("No %1 sheets yet. The library grows with packs: add one with Add pack… (a .json file in the "
-                                              "shhh library format — see the README).").arg(m_chipButtons.value(m_category)->text()));
+    m_gridHost->setVisible(!sources && m_grid && total > 0);
+    m_listHost->setVisible(!sources && !m_grid && total > 0);
+    m_sourcesHost->setVisible(sources && total > 0);
+    m_pager->setVisible(total > 0);
+    m_empty->setVisible(total == 0);
+    const QString noun = sources ? QStringLiteral("source") : QStringLiteral("sheet");
+    m_count->setText(m_pager->pageCount() > 1 ? QStringLiteral("%1 · %2–%3 shown").arg(plural(total, noun, noun + "s"), num(m_pager->first() + 1), num(m_pager->end()))
+                                              : plural(total, noun, noun + "s"));
+    if (total == 0) {
+        m_emptyAction->hide();
+        disconnect(m_emptyAction, &QAbstractButton::clicked, nullptr, nullptr);
+        const int t = m_tabs->index();
+        const bool filtered = !m_query.isEmpty() || m_category >= 0 || m_format->currentIndex() > 0 || m_source >= 0;
+        if (filtered) {
+            m_emptyTitle->setText("No sheets match");
+            m_emptyText->setText(m_query.isEmpty() ? QStringLiteral("Nothing fits these filters. Try another category or format.")
+                                                   : QStringLiteral("Nothing matches “%1”. Try fewer or other words — search looks at titles, boards, "
+                                                                    "arrangers and lists.").arg(m_query));
+            m_emptyAction->setText("Clear filters");
+            m_emptyAction->setIconName("x");
+            m_emptyAction->show();
+            connect(m_emptyAction, &QAbstractButton::clicked, this, [this] {
+                m_search->clear();
+                m_query.clear();
+                m_typing.stop();
+                m_category = -1;
+                m_source = -1;
+                for (int i = 0; i < m_chipButtons.size(); ++i) m_chipButtons[i]->setChecked(i == 0);
+                m_format->setCurrent(m_format->options().first(), false);
+                filtersChanged();
+            });
+        } else if (t == FavoritesTab) {
+            m_emptyTitle->setText("No favorites yet");
+            m_emptyText->setText("Star a sheet to keep it here — the star is on every card.");
+        } else if (t == RecentTab) {
+            m_emptyTitle->setText("Nothing loaded yet");
+            m_emptyText->setText("Sheets you play from the library appear here, newest first.");
+        } else if (t == MineTab) {
+            m_emptyTitle->setText("No library sheets in your Sheets yet");
+            m_emptyText->setText("Sheets you play or add from the library are copied into your Sheets and listed here.");
+        } else if (lib.busy()) {
+            m_emptyTitle->setText("Reading the boards…");
+            m_emptyText->setText("Sheets appear here as each board is read.");
+        } else {
+            m_emptyTitle->setText("The library is empty");
+            m_emptyText->setText("Get the sheets from the Trello boards, or add a source.");
+            m_emptyAction->setText("Get sheets");
+            m_emptyAction->setIconName("download");
+            m_emptyAction->show();
+            connect(m_emptyAction, &QAbstractButton::clicked, this, [this] { refreshNow(); });
+        }
     }
-    m_count->setText(m_pager->pageCount() > 1
-                         ? QStringLiteral("%1 sheets · %2–%3 shown").arg(items.size()).arg(m_pager->first() + 1).arg(m_pager->end())
-                         : QStringLiteral("%1 sheet%2").arg(items.size()).arg(items.size() == 1 ? "" : "s"));
-    QStringList from;
-    int left = 0;
-    for (const CatalogPack& p : cat.packs()) {
-        from << QStringLiteral("%1 (%2)").arg(p.name).arg(p.sheets);
-        left += int(p.problems.size());
-    }
-    m_sources->setText(QStringLiteral("From %1.%2 Sheets you add are copied into your Sheets, where they're yours to edit.")
-                           .arg(from.join(QStringLiteral(", ")))
-                           .arg(left ? QStringLiteral(" %1 sheet%2 couldn't be read and %3 left out — see Packs.").arg(left).arg(left == 1 ? "" : "s", left == 1 ? "is" : "are")
-                                     : QString()));
 }
 
 void LibraryPage::packsMenu() {
     Menu m(this);
     for (const CatalogPack& p : SheetCatalog::instance().packs()) {
+        if (p.builtin) continue;
         auto* sub = new Menu(&m);
         sub->setTitle(QStringLiteral("%1 — %2 sheet%3%4").arg(p.name).arg(p.sheets).arg(p.sheets == 1 ? "" : "s").arg(p.builtin ? " (built in)" : ""));
         sub->setIcon(Icons::icon("layers", Theme::p().text2));
@@ -351,8 +860,12 @@ void LibraryPage::packsMenu() {
         info->setEnabled(false);
         for (const QString& problem : p.problems.mid(0, 8)) sub->add(QStringLiteral("Left out: %1").arg(problem), "x", {}, {})->setEnabled(false);
         if (p.problems.size() > 8) sub->add(QStringLiteral("…and %1 more left out").arg(p.problems.size() - 8), {}, {}, {})->setEnabled(false);
+        sub->addSeparator();
+        sub->add("Browse its sheets", "grid", {}, [this, id = p.id] {
+            const int s = SheetLibrary::instance().sourceIndex(QStringLiteral("pack:") + id);
+            if (s >= 0) setSourceFilter(s);
+        });
         if (!p.builtin) {
-            sub->addSeparator();
             sub->add("Remove pack…", "trash", {}, [this, id = p.id, name = p.name] {
                 if (!Library::confirm(this, "Remove pack", QStringLiteral("Remove “%1” from the library?").arg(name),
                                       "Sheets you already added to your Sheets stay there.", "Remove"))
@@ -363,42 +876,195 @@ void LibraryPage::packsMenu() {
         m.addMenu(sub);
     }
     m.addSeparator();
-    m.add("Add pack…", "upload", {}, [this] { findChild<Button*>("addPack")->click(); });
+    m.add("Add source…", "plus", {}, [this] { findChild<Button*>("addSource")->click(); });
     m.popupBelow(m_packsButton, true);
 }
 
-QString LibraryPage::addToMySheets(const QString& id) {
+void LibraryPage::cardMenu(const QString& id, QWidget* anchor) {
+    auto& lib = SheetLibrary::instance();
+    const LibraryEntry* e = lib.find(id);
+    if (!e) return;
+    Menu m(this);
+    m.add("Preview", "eye", {}, [this, id] { preview(id); });
+    const bool sheet = e->format == Format::Text || e->format == Format::Problem;
+    if (e->format == Format::Text) m.add("Play now", "play", {}, [this, id] { playNow(id); });
+    if (sheet) {
+        const QString mine = lib.mySheetFor(id);
+        if (mine.isEmpty()) m.add("Add to my Sheets", "plus", {}, [this, id] { addToMySheets(id); });
+        else m.add("Open in Sheets", "sheets", {}, [mine] {
+            navigateTo("sheets");
+            emit Bus::instance().openSheet(mine);
+        });
+        m.add("Copy sheet", "copy", {}, [id] {
+            const LibraryContent c = SheetLibrary::instance().content(id);
+            if (!c.ok) { notifyError(c.error); return; }
+            Library::copyNotation(c.extracted.sheet, c.title);
+        });
+    }
+    const bool fav = lib.isFavorite(id);
+    m.add(fav ? "Remove from favorites" : "Add to favorites", fav ? "star-filled" : "star", {}, [id, fav] { SheetLibrary::instance().setFavorite(id, !fav); });
+    m.addSeparator();
+    if (const LibrarySource* src = lib.sourceOf(*e)) {
+        const int s = e->source;
+        m.add(QStringLiteral("More from %1").arg(src->shownName().left(40)), "grid", {}, [this, s] { setSourceFilter(s); });
+        if (src->kind == LibrarySource::Kind::Trello)
+            m.add("Open on Trello", "arrow-up-right", {}, [id] { openUrl(QStringLiteral("https://trello.com/c/") + id.section(QLatin1Char('/'), 1)); });
+    }
+    m.popupBelow(anchor, true);
+}
+
+QString LibraryPage::addToMySheets(const QString& id, bool quiet) {
+    auto& lib = SheetLibrary::instance();
     QString err;
-    const bool had = !SheetCatalog::instance().mySheetFor(id).isEmpty();
-    const QString sheet = SheetCatalog::instance().addToMySheets(id, &err);
+    const bool had = !lib.mySheetFor(id).isEmpty();
+    const QString sheet = lib.addToMySheets(id, &err);
     if (sheet.isEmpty()) { notifyError(err); return {}; }
-    if (!had) toast(QStringLiteral("“%1” added to your Sheets").arg(SheetStore::instance().find(sheet)->name), "plus");
-    m_rebuild.start();
+    if (!had && !quiet) toast(QStringLiteral("“%1” added to your Sheets").arg(SheetStore::instance().find(sheet)->name), "plus");
     return sheet;
 }
 
 bool LibraryPage::playNow(const QString& id) {
-    const QString sheet = addToMySheets(id);
-    return !sheet.isEmpty() && Library::loadIntoAutoplayer(sheet, this, true);
+    const QString sheet = addToMySheets(id, true);
+    if (sheet.isEmpty()) return false;
+    SheetLibrary::instance().noteLoaded(id);
+    return Library::loadIntoAutoplayer(sheet, this, true);
+}
+
+bool LibraryPage::fixInSheets(const QString& id) {
+    const QString sheet = addToMySheets(id, true);
+    if (sheet.isEmpty()) return false;
+    SheetLibrary::instance().noteLoaded(id);
+    const LibraryContent c = SheetLibrary::instance().content(id);
+    navigateTo("sheets");
+    emit Bus::instance().openSheet(sheet);
+    if (c.ok && !c.extracted.firstError.isEmpty())
+        notifyInfo(QStringLiteral("“%1” is in your Sheets — fix it, then play it. %2").arg(c.title, c.extracted.firstError), "pen");
+    return true;
+}
+
+bool LibraryPage::addSource(const QString& link) {
+    QString err;
+    const QString url = SheetLibrary::boardLink(link, &err);
+    if (url.isEmpty()) { notifyError(err); return false; }
+    auto& lib = SheetLibrary::instance();
+    lib.load();
+    if (const int at = lib.sourceIndex(LibrarySources::shortLinkOf(url)); at >= 0) {
+        notifyInfo(QStringLiteral("“%1” is already a source").arg(lib.sources()[at].shownName()), "layers");
+        return false;
+    }
+    toast("Checking the board on Trello…", "refresh");
+    QPointer<LibraryPage> self(this);
+    lib.checkBoard(url, this, [self, url](int status, const QString& name, const QString& error) {
+        if (!self) return;
+        if (status != 200) { notifyError(error); return; }
+        QString err;
+        if (!SheetLibrary::instance().addSource(url, &err)) { notifyError(err); return; }
+        toast(QStringLiteral("Added “%1” — getting its sheets").arg(name.isEmpty() ? url : name), "plus");
+        self->setTab(SourcesTab);
+    });
+    return true;
+}
+
+bool LibraryPage::importMidi(const QString& id, int which) {
+    auto& lib = SheetLibrary::instance();
+    const LibraryContent c = lib.content(id);
+    if (!c.ok) { notifyError(c.error); return false; }
+    if (c.midi.isEmpty()) { notifyError("This card has no MIDI file"); return false; }
+    const QString url = c.midi.value(which, c.midi.first());
+    if (const QString had = lib.importedFrom(id, url); !had.isEmpty()) {
+        lib.noteLoaded(id);
+        navigateTo("sheets");
+        emit Bus::instance().openSheet(had);
+        notifyInfo(QStringLiteral("This MIDI file is already in your Sheets as “%1”").arg(SheetStore::instance().find(had)->name), "sound");
+        return true;
+    }
+    toast("Getting the MIDI file…", "download");
+    QPointer<LibraryPage> self(this);
+    lib.fetchMidi(url, this, [self, id, url, c](const QString& path, const QString& error) {
+        if (!self) return;
+        if (path.isEmpty()) { notifyError(error); return; }
+        MidiImportDialog dlg(path, self->window());
+        if (!dlg.loaded()) { notifyError(dlg.error()); return; }
+        dlg.view()->setName(c.title);
+        const QString sheet = self->runMidiImport ? self->runMidiImport(dlg) : (dlg.exec() == QDialog::Accepted ? dlg.importedId() : QString());
+        if (sheet.isEmpty()) return;
+        auto& store = SheetStore::instance();
+        if (const SheetEntry* made = store.find(sheet)) {
+            SheetMeta meta;
+            meta.name = made->name;
+            meta.author = c.author;
+            meta.description = QStringLiteral("From “%1” on Trello%2: %3\nMIDI file: %4")
+                                   .arg(c.board, c.list.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.list), c.cardUrl,
+                                        QUrl(url).fileName().isEmpty() ? url : QUrl::fromPercentEncoding(QUrl(url).fileName().toUtf8()));
+            meta.tags = {QStringLiteral("Sheet Library"), c.board.left(32)};
+            store.setMeta(sheet, meta);
+        }
+        SheetLibrary::instance().noteImported(id, sheet, url);
+        SheetLibrary::instance().noteLoaded(id);
+        if (dlg.loadAfter()) Library::loadIntoAutoplayer(sheet, self, true);
+    });
+    return true;
+}
+
+bool LibraryPage::transcribeImage(const QString& id, int image) {
+    auto& lib = SheetLibrary::instance();
+    const LibraryContent c = lib.content(id);
+    if (!c.ok) { notifyError(c.error); return false; }
+    if (image < 0 || image >= c.images.size()) { notifyError("This card has no picture to read"); return false; }
+    toast("Getting the picture…", "download");
+    QPointer<LibraryPage> self(this);
+    lib.fetchImage(c.images[image].url, this, [self, title = c.title](const QString& path, const QString& error) {
+        if (!self) return;
+        if (path.isEmpty()) { notifyError(error); return; }
+        QString err;
+        const QString pdf = SheetLibrary::instance().imagePdf(path, &err);
+        if (pdf.isEmpty()) { notifyError(err); return; }
+        auto* page = self->window()->findChild<TranscribePage*>();
+        if (!page) { notifyError("The PDF Transcriber isn't available"); return; }
+        navigateTo("transcribe");
+        if (!page->startPdf(pdf, &err)) notifyError(err);
+    });
+    return true;
 }
 
 void LibraryPage::preview(const QString& id) {
-    const CatalogSheet* s = SheetCatalog::instance().find(id);
-    if (!s) return;
+    auto& lib = SheetLibrary::instance();
+    const LibraryEntry* entry = lib.find(id);
+    if (!entry) return;
+    const LibraryContent c = lib.content(id);
+    if (!c.ok) { notifyError(c.error); return; }
+    const LibraryEntry e = *entry;
     QDialog dlg(window());
-    dlg.setWindowTitle(s->title);
-    dlg.setMinimumWidth(560);
+    dlg.setObjectName("libraryPreview");
+    dlg.setWindowTitle(c.title);
+    dlg.setMinimumWidth(640);
+    const QScreen* screen = window() && window()->screen() ? window()->screen() : QGuiApplication::primaryScreen();
+    const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+    dlg.setMaximumSize(std::max(640, std::min(920, int(avail.width() * 0.9))), std::max(420, std::min(840, int(avail.height() * 0.88))));
     auto* v = new QVBoxLayout(&dlg);
     v->setContentsMargins(22, 20, 22, 18);
     v->setSpacing(10);
     auto* head = new QHBoxLayout;
     auto* text = new QVBoxLayout;
     text->setSpacing(2);
-    text->addWidget(makeLabel(s->title, 18, QFont::DemiBold));
-    text->addWidget(makeLabel(s->composer, 13, QFont::Normal, "2"));
+    text->addWidget(makeLabel(c.title, 18, QFont::DemiBold, "1", true));
+    QString by = c.board;
+    if (!c.list.isEmpty()) by += QStringLiteral(" › ") + c.list;
+    text->addWidget(makeLabel(by, 13, QFont::Normal, "2", true));
     head->addLayout(text, 1);
-    head->addWidget(new Tag(s->category, toneFor(s->category), true), 0, Qt::AlignTop);
+    auto* tags = new QHBoxLayout;
+    tags->setSpacing(6);
+    tags->addWidget(new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true));
+    tags->addWidget(new Tag(formatLabel(c.format), formatTone(c.format)));
+    head->addLayout(tags);
+    head->setAlignment(tags, Qt::AlignTop);
     v->addLayout(head);
+    auto* content = new QWidget;
+    content->setObjectName("previewContent");
+    auto* bv = new QVBoxLayout(content);
+    bv->setContentsMargins(0, 0, 6, 0);
+    bv->setSpacing(10);
+
     auto* facts = new QGridLayout;
     facts->setHorizontalSpacing(18);
     facts->setVerticalSpacing(4);
@@ -406,45 +1072,247 @@ void LibraryPage::preview(const QString& id) {
     auto fact = [&](const QString& k, const QString& val) {
         if (val.isEmpty()) return;
         facts->addWidget(makeLabel(k, 12, QFont::Normal, "3"), row / 2, (row % 2) * 2);
-        facts->addWidget(makeLabel(val, 12, QFont::Medium, "1"), row / 2, (row % 2) * 2 + 1);
+        auto* value = makeLabel(val, 12, QFont::Medium, "1", true);
+        facts->addWidget(value, row / 2, (row % 2) * 2 + 1);
         ++row;
     };
-    fact("Difficulty", s->difficulty);
-    fact("Duration", QStringLiteral("about %1").arg(duration(s->durationMs)));
-    fact("Genre", s->genre);
-    fact("Notes", QStringLiteral("%1 (%2 keys)").arg(s->notes).arg(s->keys));
-    fact("Added", s->added.isValid() ? QLocale().toString(s->added, QLocale::ShortFormat) : QString());
-    fact("Source", s->packName);
-    fact("License", s->license);
-    if (!s->tags.isEmpty()) fact("Tags", s->tags.join(", "));
-    v->addLayout(facts);
-    if (!s->description.isEmpty()) v->addWidget(makeLabel(s->description, 12, QFont::Normal, "2", true));
-    auto* notation = new SheetEditor;
-    notation->setViewer(true);
-    notation->setPlainText(s->notation);
-    notation->setMinimumHeight(170);
-    v->addWidget(notation, 1);
+    fact(c.fromPack ? "Composer" : "Board by", c.author);
+    if (c.format == Format::Text || c.format == Format::Problem) fact("Notes", num(c.extracted.notes));
+    fact("Transpose", SheetExtract::transposeText(c.extracted.transpose));
+    if (e.updated > 0) fact("Updated", QDateTime::fromMSecsSinceEpoch(e.updated).toString(QStringLiteral("d MMM yyyy")));
+    if (!c.labels.isEmpty()) fact("Labels", c.labels.join(", "));
+    const QVector<int> copies = lib.copiesOf(id);
+    if (copies.size() > 1) fact("Also on", plural(copies.size() - 1, "other board", "other boards"));
+    facts->setColumnStretch(1, 1);
+    facts->setColumnStretch(3, 1);
+    bv->addLayout(facts);
+
+    QStringList notes;
+    if (c.extracted.transpose != SheetExtract::kNoTranspose && c.extracted.transpose != 0)
+        notes << QStringLiteral("The arranger plays this with the game's transpose at %1. shhh plays the keys as written, so set that in "
+                                "the game first.").arg(SheetExtract::transposeText(c.extracted.transpose).mid(10));
+    if (c.format == Format::Problem)
+        notes << QStringLiteral("This sheet has bracket mistakes, so it can't be played as it is (%1). Add it to your Sheets to fix them.")
+                     .arg(c.extracted.firstError);
+    if (c.extracted.parentheses) notes << QStringLiteral("Chords were written in ( ) on Trello; shhh shows them in [ ].");
+    if (c.format == Format::Image)
+        notes << QStringLiteral("This card holds a picture of a sheet rather than text, so it can't be played directly. If it's sheet music "
+                                "(staves), the PDF Transcriber can read it.");
+    if (c.format == Format::Info) notes << QStringLiteral("This card has no sheet shhh can read — only notes or links. It's kept here so you can find it.");
+    for (const QString& n : std::as_const(notes)) {
+        auto* note = makeLabel(n, 12, QFont::Normal, "2", true);
+        note->setObjectName("previewNote");
+        bv->addWidget(note);
+    }
+    if (!c.extracted.prose.isEmpty()) {
+        QString prose = c.extracted.prose;
+        if (prose.size() > 900) prose = prose.left(899) + QChar(0x2026);
+        auto* about = makeLabel(prose, 12, QFont::Normal, "3", true);
+        about->setObjectName("previewAbout");
+        about->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        bv->addWidget(about);
+    }
+
+    QString imageUrl;
+    if (c.format == Format::Text || c.format == Format::Problem) {
+        auto* notation = new SheetEditor;
+        notation->setObjectName("previewSheet");
+        notation->setViewer(true);
+        notation->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        notation->setPlainText(c.extracted.sheet);
+        auto fit = [notation] {
+            const double lines = notation->document()->documentLayout()->documentSize().height();
+            const int h = int(std::ceil(lines * QFontMetricsF(notation->font()).lineSpacing() + 2 * notation->document()->documentMargin()))
+                        + notation->frameWidth() * 2 + notation->contentsMargins().top() + notation->contentsMargins().bottom() + 24;
+            notation->setFixedHeight(std::max(120, h));
+        };
+        QObject::connect(notation->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, notation, fit);
+        fit();
+        if (c.format == Format::Problem) {
+            QList<QTextEdit::ExtraSelection> marks;
+            for (const Notation::Issue& i : notation->highlighter()->sheet().issues) {
+                if (i.severity != Notation::Issue::Error || i.position >= notation->document()->characterCount() - 1) continue;
+                QTextEdit::ExtraSelection sel;
+                sel.cursor = QTextCursor(notation->document());
+                sel.cursor.setPosition(i.position);
+                sel.cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+                sel.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+                sel.format.setUnderlineColor(Theme::p().danger);
+                sel.format.setBackground(withAlpha(Theme::p().danger, 0.14));
+                sel.format.setToolTip(i.message);
+                marks << sel;
+            }
+            notation->setIssueMarks(marks);
+            if (!marks.isEmpty()) {
+                auto* where = makeLabel(QStringLiteral("%1 marked in red below — hover one to see what's wrong. Fix in Sheets copies the sheet into your "
+                                                       "Sheets with its credit, so the card on Trello stays as it is.")
+                                            .arg(plural(int(marks.size()), "mistake is", "mistakes are")),
+                                        12, QFont::Normal, "2", true);
+                where->setObjectName("previewMistakes");
+                bv->addWidget(where);
+            }
+        }
+        bv->addWidget(notation);
+    } else if (!c.images.isEmpty()) {
+        auto* view = new ImageView;
+        view->setObjectName("previewImage");
+        view->setText("Getting the picture…");
+        bv->addWidget(view, 1);
+        const LibraryImage& img = c.images.first();
+        imageUrl = img.url;
+        QPointer<ImageView> guard(view);
+        lib.fetchImage(img.preview.isEmpty() ? img.url : img.preview, view, [guard](const QString& path, const QString& error) {
+            if (!guard) return;
+            if (path.isEmpty()) guard->setText(error);
+            else guard->setImage(path);
+        });
+    } else if (!c.extracted.links.isEmpty()) {
+        auto* links = new QVBoxLayout;
+        links->setSpacing(4);
+        for (const QString& link : c.extracted.links.mid(0, 6)) {
+            auto* b = new Button(link.left(70), "arrow-up-right", Button::Ghost, true);
+            b->setToolTip(link);
+            QObject::connect(b, &QAbstractButton::clicked, &dlg, [link] { openUrl(link); });
+            auto* r = new QHBoxLayout;
+            r->addWidget(b);
+            r->addStretch();
+            links->addLayout(r);
+        }
+        bv->addLayout(links);
+    }
+
+    auto addRow = [&](const QString& label, const QVector<int>& items, bool board) {
+        if (items.isEmpty()) return;
+        auto* strip = new QWidget;
+        auto* sh = new QHBoxLayout(strip);
+        sh->setContentsMargins(0, 0, 0, 0);
+        sh->setSpacing(8);
+        auto tile = [&](const LibraryEntry& x, bool current) {
+            const LibrarySource* s = lib.sourceOf(x);
+            const QString where = s ? s->shownName() : x.id;
+            auto* t = new PreviewChoice(board ? where : x.title, board ? x.list : where, current);
+            t->setToolTip(current ? QStringLiteral("The sheet shown now") : QStringLiteral("Preview “%1” from “%2”").arg(x.title, where));
+            if (!current)
+                QObject::connect(t, &QAbstractButton::clicked, &dlg, [this, &dlg, xid = x.id] {
+                    dlg.done(2);
+                    QTimer::singleShot(0, this, [this, xid] { preview(xid); });
+                });
+            sh->addWidget(t);
+        };
+        tile(e, true);
+        for (int i : items.mid(0, 24)) tile(lib.entries()[i], false);
+        sh->addStretch();
+        auto* scroll = new QScrollArea;
+        scroll->setObjectName(board ? "previewCopies" : "previewVersions");
+        scroll->setWidget(strip);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setFixedHeight(PreviewChoice::kHeight + 14);
+        scroll->viewport()->setAutoFillBackground(false);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; } QScrollBar:horizontal { height: 8px; margin: 2px 0 0 0; }"));
+        bv->addWidget(makeLabel(label, 12, QFont::Medium, "3"));
+        bv->addWidget(scroll);
+    };
+    QVector<int> others;
+    for (int i : copies)
+        if (lib.entries()[i].id != id) others << i;
+    addRow("The same sheet is also on", others, true);
+    addRow("Other versions with this title", lib.versionsOf(id), false);
+    bv->addStretch(1);
+    auto* scroller = new QScrollArea;
+    scroller->setObjectName("previewScroll");
+    scroller->setWidget(content);
+    scroller->setWidgetResizable(true);
+    scroller->setFrameShape(QFrame::NoFrame);
+    scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroller->viewport()->setAutoFillBackground(false);
+    scroller->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
+    v->addWidget(scroller, 1);
+
     auto* actions = new QHBoxLayout;
     auto* close = new Button("Close", {}, Button::Ghost);
     QObject::connect(close, &QAbstractButton::clicked, &dlg, &QDialog::reject);
     actions->addWidget(close);
+    if (!c.cardUrl.isEmpty()) {
+        auto* trello = new Button("Open on Trello", "arrow-up-right", Button::Ghost);
+        trello->setObjectName("openTrello");
+        QObject::connect(trello, &QAbstractButton::clicked, &dlg, [url = c.cardUrl] { openUrl(url); });
+        actions->addWidget(trello);
+    }
     actions->addStretch();
-    auto* copy = new Button("Copy sheet", "copy", Button::Ghost);
-    QObject::connect(copy, &QAbstractButton::clicked, &dlg, [notation = s->notation, title = s->title] { Library::copyNotation(notation, title); });
-    actions->addWidget(copy);
-    const QString mine = SheetCatalog::instance().mySheetFor(id);
-    auto* add = new Button(mine.isEmpty() ? "Add to my sheets" : "Open in Sheets", mine.isEmpty() ? "plus" : "sheets", Button::Secondary);
-    QObject::connect(add, &QAbstractButton::clicked, &dlg, [this, &dlg, id, mine] {
-        const QString sheet = mine.isEmpty() ? addToMySheets(id) : mine;
-        if (sheet.isEmpty()) return;
-        dlg.accept();
-        navigateTo("sheets");
-        emit Bus::instance().openSheet(sheet);
+    const bool fav = lib.isFavorite(id);
+    auto* star = new Button(fav ? "Favorite" : "Add to favorites", fav ? "star-filled" : "star", Button::Ghost);
+    star->setObjectName("previewFavorite");
+    QObject::connect(star, &QAbstractButton::clicked, &dlg, [star, id] {
+        auto& l = SheetLibrary::instance();
+        l.setFavorite(id, !l.isFavorite(id));
+        const bool on = l.isFavorite(id);
+        star->setText(on ? "Favorite" : "Add to favorites");
+        star->setIconName(on ? "star-filled" : "star");
     });
-    auto* play = new Button("Play now", "play", Button::Primary);
-    QObject::connect(play, &QAbstractButton::clicked, &dlg, [this, &dlg, id] { if (playNow(id)) dlg.accept(); });
-    actions->addWidget(add);
-    actions->addWidget(play);
+    actions->addWidget(star);
+    if (c.format == Format::Text || c.format == Format::Problem) {
+        auto* copy = new Button("Copy sheet", "copy", Button::Ghost);
+        QObject::connect(copy, &QAbstractButton::clicked, &dlg, [sheet = c.extracted.sheet, title = c.title] { Library::copyNotation(sheet, title); });
+        actions->addWidget(copy);
+        const QString mine = lib.mySheetFor(id);
+        auto* add = new Button(mine.isEmpty() ? "Add to my Sheets" : "Open in Sheets", mine.isEmpty() ? "plus" : "sheets", Button::Secondary);
+        add->setObjectName("previewAdd");
+        QObject::connect(add, &QAbstractButton::clicked, &dlg, [this, &dlg, id, mine] {
+            const QString sheet = mine.isEmpty() ? addToMySheets(id) : mine;
+            if (sheet.isEmpty()) return;
+            dlg.accept();
+            navigateTo("sheets");
+            emit Bus::instance().openSheet(sheet);
+        });
+        actions->addWidget(add);
+        if (c.format == Format::Text) {
+            auto* play = new Button("Play now", "play", Button::Primary);
+            play->setObjectName("previewPlay");
+            QObject::connect(play, &QAbstractButton::clicked, &dlg, [this, &dlg, id] { if (playNow(id)) dlg.accept(); });
+            actions->addWidget(play);
+        } else {
+            auto* fix = new Button("Fix in Sheets", "pen", Button::Primary);
+            fix->setObjectName("previewFix");
+            QObject::connect(fix, &QAbstractButton::clicked, &dlg, [this, &dlg, id] { if (fixInSheets(id)) dlg.accept(); });
+            actions->addWidget(fix);
+        }
+    }
+    if (!c.midi.isEmpty()) {
+        auto* midi = new Button(c.midi.size() > 1 ? QStringLiteral("Import MIDI (%1 files)").arg(c.midi.size()) : QStringLiteral("Import MIDI"), "sound",
+                                c.format == Format::Text ? Button::Secondary : Button::Primary);
+        midi->setObjectName("previewImportMidi");
+        midi->setToolTip("Get the card's MIDI file and open it in the MIDI Importer, with its tracks, key count and settings");
+        QObject::connect(midi, &QAbstractButton::clicked, &dlg, [this, &dlg, id, count = int(c.midi.size()), midi] {
+            if (count == 1) {
+                dlg.accept();
+                importMidi(id, 0);
+                return;
+            }
+            Menu m(&dlg);
+            const LibraryContent cc = SheetLibrary::instance().content(id);
+            for (int i = 0; i < cc.midi.size(); ++i)
+                m.add(QUrl::fromPercentEncoding(QUrl(cc.midi[i]).fileName().toUtf8()), "sound", {}, [this, &dlg, id, i] {
+                    dlg.accept();
+                    importMidi(id, i);
+                });
+            m.popupBelow(midi, true);
+        });
+        actions->addWidget(midi);
+    }
+    if (c.format != Format::Text && c.format != Format::Problem && !imageUrl.isEmpty()) {
+        auto* open = new Button("Open picture", "image", Button::Ghost);
+        open->setObjectName("previewOpenImage");
+        QObject::connect(open, &QAbstractButton::clicked, &dlg, [imageUrl] { openUrl(imageUrl); });
+        actions->addWidget(open);
+        auto* read = new Button("Read with PDF Transcriber", "transcribe", c.midi.isEmpty() ? Button::Primary : Button::Secondary);
+        read->setObjectName("previewTranscribe");
+        read->setToolTip("Turn the picture into a one-page PDF and read it in the PDF Transcriber — for sheet music written on staves");
+        QObject::connect(read, &QAbstractButton::clicked, &dlg, [this, &dlg, id] { if (transcribeImage(id)) dlg.accept(); });
+        actions->addWidget(read);
+    }
     v->addLayout(actions);
     applyNativeTitleBar(&dlg);
     dlg.exec();

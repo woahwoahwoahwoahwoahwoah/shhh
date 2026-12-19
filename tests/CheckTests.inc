@@ -1,18 +1,11 @@
-// Version 0.5.0: the logo at every size, YouTube links, listening to the PC, Advanced Auto-Check Notes
-// in both Transcribers. Included by UpdateTests.inc (after AudioTests.inc and TranscribeTests.inc).
 #include "core/audio/NoteCheck.h"
-#include "core/audio/SoundListener.h"
-#include "core/audio/SoundSink.h"
-#include "core/audio/YouTube.h"
 #include "core/transcribe/ScoreCheck.h"
 #include "ui/Icons.h"
-#include "ui/audio/YouTubeCard.h"
 #include "ui/components/DesktopNotice.h"
+#include "ui/shell/HelpContent.h"
 #include "ui/transcribe/CheckPanel.h"
 
-// ==================================================================== the logo
 namespace {
-// Where there's ink: the box of every pixel whose alpha is over `least`.
 QRect inkOf(const QImage& img, int least) {
     QRect r;
     for (int y = 0; y < img.height(); ++y)
@@ -21,7 +14,6 @@ QRect inkOf(const QImage& img, int least) {
     return r;
 }
 
-// The pictures in a Windows .ico, by size (each a PNG, as shhh's is made).
 QMap<int, QImage> picturesIn(const QString& path) {
     QMap<int, QImage> out;
     QFile f(path);
@@ -35,18 +27,16 @@ QMap<int, QImage> picturesIn(const QString& path) {
     }
     return out;
 }
-} // namespace
+}
 
 static void testLogo() {
     section("logo: whole and in place at every size and display scaling, in notifications too");
     const QString shots = qEnvironmentVariable("SHHH_SHOTS");
-    // What the whole mark covers, from a large drawing: as shares of its box.
     QImage big(960, 960, QImage::Format_ARGB32_Premultiplied);
     big.fill(Qt::transparent);
     { QPainter p(&big); Logo::paint(p, QRectF(0, 0, 960, 960), Qt::white); }
     const QRect whole = inkOf(big, 60);
     CHECK(whole.left() > 0 && whole.top() > 0 && whole.right() < 959 && whole.bottom() < 959);
-    // It's the original logo, to the pixel: tests/data/logo/original.ico is the icon in shhh 2.1.0's exe.
     const QMap<int, QImage> original = picturesIn(QStringLiteral(SHHH_SOURCE_DIR "/tests/data/logo/original.ico"));
     CHECK_EQ(int(original.size()), 10);
     const QImage master = Logo::appIcon(256).toImage().convertToFormat(QImage::Format_ARGB32);
@@ -61,9 +51,8 @@ static void testLogo() {
                 pm.fill(Qt::transparent);
                 { QPainter p(&pm); p.setRenderHint(QPainter::Antialiasing); Logo::draw(p, QRectF(at, QSizeF(size, size)), Qt::white); }
                 const QImage img = pm.toImage().convertToFormat(QImage::Format_ARGB32);
-                const QRect ink = inkOf(img, 10);   // (drawn small, its thinnest ends are faint: they're there)
+                const QRect ink = inkOf(img, 10);
                 const double s = size * dpr, x = at.x() * dpr, y = at.y() * dpr;
-                // Every end of it is there (to a pixel and a bit), nothing outside its box.
                 const bool ends = std::abs(ink.left() - (x + L * s)) <= 2 && std::abs(ink.top() - (y + T * s)) <= 2
                                   && std::abs(ink.right() + 1 - (x + R * s)) <= 2 && std::abs(ink.bottom() + 1 - (y + B * s)) <= 2;
                 const bool inside = ink.left() >= std::floor(x) - 1 && ink.top() >= std::floor(y) - 1 && ink.right() <= std::ceil(x + s) && ink.bottom() <= std::ceil(y + s);
@@ -72,12 +61,10 @@ static void testLogo() {
                     std::printf("  FAILINFO %.0f px at %.2f: ink %d,%d–%d,%d; expected %.1f,%.1f–%.1f,%.1f\n", size, dpr, ink.left(), ink.top(), ink.right() + 1, ink.bottom() + 1,
                                 x + L * s, y + T * s, x + R * s, y + B * s);
             }
-    // shhh's windows carry it too.
     {
         SheetWindow w(QString{});
         CHECK(w.windowIcon().pixmap(QSize(256, 256), 1.0).toImage().convertToFormat(QImage::Format_ARGB32) == original.value(256));
     }
-    // Notifications of every height, at every scaling: the mark whole, level with the line beside it.
     const QStringList messages{QStringLiteral("Paused"), QStringLiteral("Playing “Nocturne in E-flat major, Op. 9 No. 2” from the start"),
                                QStringLiteral("Roblox isn't in front, so playback paused. Click the game's window to go on, or turn off Pause when the window isn't in front under Target.")};
     for (const bool streamable : {true, false}) {
@@ -91,7 +78,6 @@ static void testLogo() {
                 pm.fill(Qt::transparent);
                 n.render(&pm);
                 const QImage img = pm.toImage().convertToFormat(QImage::Format_ARGB32);
-                // Around the mark: what differs from the card there is its ink.
                 const int left = n.margin() + 58 - 4, top = n.margin() + 14 - 3;
                 const QImage spot = img.copy(QRect(int(left * dpr), int(top * dpr), int(17 * dpr), int(20 * dpr)));
                 const QColor paper = spot.pixelColor(0, 0);
@@ -102,8 +88,8 @@ static void testLogo() {
                         if (std::abs(c.red() - paper.red()) + std::abs(c.green() - paper.green()) + std::abs(c.blue() - paper.blue()) > 90) ink |= QRect(x, y, 1, 1);
                     }
                 const double w = ink.width() / dpr, h = ink.height() / dpr;
-                CHECK(w > 9.5 && w < 13.5 && h > 10 && h < 14.5);                       // all of it: 0.68 × 0.69 of 16 px
-                CHECK(std::abs((ink.top() + ink.height() / 2.0) / dpr + top - (n.margin() + 14 + 7)) < 1.6);   // level with the line
+                CHECK(w > 9.5 && w < 13.5 && h > 10 && h < 14.5);
+                CHECK(std::abs((ink.top() + ink.height() / 2.0) / dpr + top - (n.margin() + 14 + 7)) < 1.6);
                 if (!(w > 9.5 && w < 13.5 && h > 10 && h < 14.5)) std::printf("  FAILINFO notice %d at %.2f: the mark is %.1f × %.1f\n", m, dpr, w, h);
                 if (!shots.isEmpty()) img.save(QStringLiteral("%1/notice_%2_%3%4.png").arg(shots).arg(m).arg(int(dpr * 100)).arg(streamable ? "" : "_plain"));
             }
@@ -111,97 +97,8 @@ static void testLogo() {
     }
 }
 
-// ==================================================================== YouTube links
-static void testYouTube(const QString& tmp) {
-    section("YouTube links: read, looked up, heard; whatever goes wrong is said");
-    struct Case { const char* text; const char* id; int start; };
-    for (const Case& c : {Case{"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "dQw4w9WgXcQ", 0}, Case{"youtube.com/watch?v=dQw4w9WgXcQ&list=PL123&index=4", "dQw4w9WgXcQ", 0},
-                          Case{"https://youtu.be/dQw4w9WgXcQ?si=abcDEF&t=83", "dQw4w9WgXcQ", 83}, Case{"  https://m.youtube.com/watch?app=desktop&v=a-b_c1D2E3f&t=1h2m3s ", "a-b_c1D2E3f", 3723},
-                          Case{"https://www.youtube.com/shorts/a-b_c1D2E3f", "a-b_c1D2E3f", 0}, Case{"https://www.youtube.com/live/a-b_c1D2E3f?feature=share", "a-b_c1D2E3f", 0},
-                          Case{"https://www.youtube-nocookie.com/embed/a-b_c1D2E3f?start=12", "a-b_c1D2E3f", 12}, Case{"https://music.youtube.com/watch?v=a-b_c1D2E3f", "a-b_c1D2E3f", 0},
-                          Case{"HTTPS://YOUTU.BE/a-b_c1D2E3f", "a-b_c1D2E3f", 0}}) {
-        QString why = "x";
-        const YouTube::Link l = YouTube::parse(QString::fromLatin1(c.text), &why);
-        CHECK(l.isValid() && l.id == QLatin1String(c.id) && l.start == c.start && why.isEmpty());
-        // Nothing else of the link goes on: no playlist, no tracking.
-        CHECK(l.watchUrl().toString() == QStringLiteral("https://www.youtube.com/watch?v=%1%2").arg(QLatin1String(c.id), c.start ? QStringLiteral("&t=%1s").arg(c.start) : QString()));
-    }
-    QStringList reasons;
-    for (const char* bad : {"", "hello", "https://vimeo.com/12345", "https://www.youtube.com/playlist?list=PL123", "https://www.youtube.com/@somebody", "https://www.youtube.com/",
-                            "https://www.youtube.com/watch?list=PL1", "https://youtu.be/short", "ftp://youtube.com/watch?v=dQw4w9WgXcQ", "https://youtube.com.example.org/watch?v=dQw4w9WgXcQ"}) {
-        QString why;
-        CHECK(!YouTube::parse(QString::fromLatin1(bad), &why).isValid() && !why.isEmpty());
-        reasons << why;
-    }
-    CHECK(reasons[2].contains("vimeo.com") && reasons[3].contains("playlist") && reasons[4].contains("channel") && reasons[7].contains("incomplete"));
-    CHECK(YouTube::looksLikeLink("https://youtu.be/dQw4w9WgXcQ") && !YouTube::looksLikeLink("[tu] y p") && !YouTube::looksLikeLink("see https://youtu.be/dQw4w9WgXcQ now"));
-
-    // What YouTube answers, and what's said about it.
-    const YouTube::Link link = YouTube::parse("https://youtu.be/dQw4w9WgXcQ");
-    using Status = YouTube::Info::Status;
-    const YouTube::Info good = YouTube::interpret(link, 200, R"({"title":"A  Song: live?","author_name":"Somebody"})");
-    CHECK(good.found() && good.title == "A Song: live?" && good.channel == "Somebody" && good.problem.isEmpty());
-    for (const auto& [code, status] : {std::pair{404, Status::NotFound}, {400, Status::NotFound}, {401, Status::Private}, {403, Status::Private}, {0, Status::Offline}, {429, Status::Busy}, {503, Status::Busy}}) {
-        const YouTube::Info i = YouTube::interpret(link, code, "Not Found");
-        CHECK(i.status == status && !i.found() && i.problem.size() > 20);
-    }
-    CHECK(!YouTube::interpret(link, 200, "<html>").found());
-
-    // What's heard: the quiet before and after left out, mixed to one channel, a WAV any player opens.
-    {
-        using Audio::SoundSink;
-        const QString path = tmp + "/heard.wav";
-        Audio::SoundFormat f;
-        f.rate = 48000; f.channels = 2; f.bytes = 4; f.real = true;
-        SoundSink sink(path, f, Audio::SoundListener::kThreshold);
-        CHECK(sink.open());
-        auto feed = [&](double seconds, double level) {   // in pieces of 10 ms, as Windows gives it
-            for (int k = 0; k < int(seconds * 100); ++k) {
-                std::vector<float> x(960);
-                for (int i = 0; i < 480; ++i) x[size_t(2 * i)] = x[size_t(2 * i + 1)] = float(level * std::sin(i * 0.05759586531));
-                sink.add(level > 0 ? x.data() : nullptr, 480);
-            }
-        };
-        feed(3.0, 0);
-        CHECK(!sink.started() && sink.seconds() == 0);
-        feed(0.5, 0.0005);                                   // a hiss isn't music
-        CHECK(!sink.started());
-        feed(2.0, 0.3);
-        CHECK(sink.started() && sink.takePeak() > 0.29 && std::abs(sink.heard() - 2.25) < 0.02);
-        feed(4.0, 0);
-        feed(1.0, 0.1);
-        feed(9.0, 0);
-        CHECK(sink.close());
-        qint64 n = 0;
-        double loudest = 0;
-        QString err;
-        std::atomic_bool cancel{false};
-        CHECK(Audio::decode(path, [&](const float* p, qint64 c) { n += c; for (qint64 i = 0; i < c; ++i) loudest = std::max(loudest, double(std::abs(p[i]))); return true; }, &cancel, nullptr, &err));
-        // 0.25 before, 2 + 4 + 1 of music and the rest in it, 0.75 after.
-        CHECK(std::abs(n / double(Audio::kSampleRate) - 8.0) < 0.05 && std::abs(loudest - 0.3) < 0.02);
-        // Started over: what was heard (an ad) is gone.
-        SoundSink again(path, f, Audio::SoundListener::kThreshold);
-        CHECK(again.open());
-        std::vector<float> x(960, 0.2f);
-        for (int i = 0; i < 100; ++i) again.add(x.data(), 480);
-        again.startOver();
-        CHECK(!again.started() && again.seconds() == 0);
-        for (int i = 0; i < 50; ++i) again.add(x.data(), 480);
-        CHECK(again.close() && std::abs(QFileInfo(path).size() - (44 + 24000 * 2)) < 4);
-        // 16- and 24-bit outputs too.
-        for (int bytes : {2, 3}) {
-            Audio::SoundFormat g = f;
-            g.real = false; g.bytes = bytes; g.channels = 1;
-            SoundSink s(path, g, Audio::SoundListener::kThreshold);
-            CHECK(s.open());
-            QByteArray raw(bytes * 480, '\0');
-            for (int i = 0; i < 480; ++i) raw[bytes * i + bytes - 1] = char(0x40);   // half of full scale
-            CHECK(s.add(raw.constData(), 480) && std::abs(s.takePeak() - 0.5) < 0.01 && s.close());
-        }
-        QFile::remove(path);
-    }
-
-    // The card: every way it can go, with a pretended YouTube.
+static void testNoYouTube(const QString& tmp) {
+    section("The Audio Reader reads files only: no YouTube link, card or listening; dropping a recording still works");
     MainWindow window;
     window.askRecover = [](const RecoveryDraft&) { return 1; };
     window.resize(1280, 860);
@@ -209,151 +106,40 @@ static void testYouTube(const QString& tmp) {
     window.go("audio", false);
     wait(200);
     auto* page = window.findChild<AudioReaderPage*>();
-    CHECK(page);
+    CHECK(page && page->isVisible());
     if (!page) return;
-    page->setEngine(Audio::Engine::Legacy);
-    YouTubeCard* card = page->youTube();
-    CHECK(card && card->isVisible());
-    if (!card) return;
-    const auto realFetch = YouTube::fetch;
-    QStringList asked, opened;
-    int answer = 404;
-    std::atomic_bool hold{false};
-    YouTube::fetch = [&](const QString& host, const QString& path, QByteArray* body) {
-        asked << host + path;
-        while (hold) QThread::msleep(5);
-        if (answer == 200) *body = R"({"title":"Clair de lune / Debussy?","author_name":"A pianist"})";
-        return answer;
+    bool named = false, said = false, linkField = false;
+    for (QObject* o : page->findChildren<QObject*>()) {
+        named |= o->objectName().contains("youtube", Qt::CaseInsensitive) || o->objectName().contains("link", Qt::CaseInsensitive);
+        if (auto* l = qobject_cast<QLabel*>(o)) said |= l->text().contains("YouTube", Qt::CaseInsensitive);
+        if (auto* b = qobject_cast<QAbstractButton*>(o)) said |= b->text().contains("YouTube", Qt::CaseInsensitive) || b->toolTip().contains("YouTube", Qt::CaseInsensitive);
+        if (auto* e = qobject_cast<QLineEdit*>(o)) linkField |= e->placeholderText().contains("youtu", Qt::CaseInsensitive) || e->placeholderText().contains("link", Qt::CaseInsensitive);
+    }
+    CHECK(!named && !said && !linkField);
+    shootWidget(page, "audio_reader_no_youtube");
+    auto enter = [&](QMimeData* mime) {
+        QDragEnterEvent ev(page->viewport()->rect().center(), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
+        ev.ignore();
+        QCoreApplication::sendEvent(page->viewport(), &ev);
+        return ev.isAccepted();
     };
-    card->openLink = [&](const QUrl& u) { opened << u.toString(); return true; };
-    auto* edit = card->findChild<QLineEdit*>("youTubeLink");
-    auto* go = card->findChild<Button*>("youTubeGo");
-    CHECK(edit && go);
-    const QString shots = qEnvironmentVariable("SHHH_SHOTS");
-    auto shoot = [&](const char* name) { if (shots.isEmpty()) return; QDir().mkpath(shots); wait(120); window.grab().save(shots + "/" + name + ".png"); };
-    page->ensureWidgetVisible(card);
-    shoot("youtube_start");
-    edit->setText("https://vimeo.com/1");
-    go->click();
-    CHECK(card->message().contains("vimeo.com") && asked.isEmpty() && card->stage() == YouTubeCard::Stage::Entry);
-    // Said by itself a moment after pasting, too.
-    edit->setText("https://www.youtube.com/@somebody");
-    wait(600);
-    CHECK(card->message().contains("channel"));
-    edit->setText("https://youtu.be/dQw4w9WgXcQ?si=tracking");
-    CHECK(card->message().isEmpty());
-    auto answered = [&] { for (int i = 0; i < 100 && card->stage() == YouTubeCard::Stage::LookingUp; ++i) wait(20); };
-    go->click();
-    CHECK(card->stage() == YouTubeCard::Stage::LookingUp && !edit->isEnabled());
-    answered();
-    CHECK(card->stage() == YouTubeCard::Stage::Entry && card->message().contains("no such video") && opened.isEmpty());
-    // Only the video's id went to YouTube.
-    CHECK(asked.size() == 1 && asked.first() == "www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ");
-    shoot("youtube_missing");
-    answer = 0;
-    card->begin();
-    answered();
-    CHECK(card->message().contains("couldn't be reached"));
-    answer = 403;
-    card->begin();
-    answered();
-    CHECK(card->message().contains("private") && card->findChild<Button*>("youTubeAnyway")->isVisible());
-    // Cancelled while it's looking: a late answer changes nothing.
-    answer = 200;
-    hold = true;
-    card->begin();
-    wait(40);
-    card->stop();
-    hold = false;
-    wait(200);
-    CHECK(card->stage() == YouTubeCard::Stage::Entry && opened.isEmpty());
-    // Found: the browser opens the plain video, and shhh listens (or says why it can't).
-    card->begin();
-    answered();
-    if (card->stage() == YouTubeCard::Stage::Listening) {
-        CHECK(opened == QStringList{"https://www.youtube.com/watch?v=dQw4w9WgXcQ"});
-        CHECK(card->findChild<QLabel*>("youTubeTitle")->text() == "Clair de lune / Debussy? — A pianist");
-        wait(300);
-        shoot("youtube_listening");
-        const QString heardTo = card->listener().path();
-        if (card->listener().running()) {
-            CHECK(QFileInfo(heardTo).dir().dirName() == "audio-heard" && QFileInfo(heardTo).fileName() == "Clair de lune Debussy.wav");
-            card->stop();
-            CHECK(card->stage() == YouTubeCard::Stage::Entry && !QFile::exists(heardTo) && !card->listener().running());
-        }
-    }
-    for (int i = 0; i < 100 && card->stage() == YouTubeCard::Stage::Listening; ++i) wait(20);
-    CHECK(card->stage() == YouTubeCard::Stage::Entry);
-    card->stop();
-    // Dropped on the page, a link lands in the card.
-    {
-        QMimeData mime;
-        mime.setText("https://www.youtube.com/shorts/a-b_c1D2E3f");
-        QDragEnterEvent enter(QPoint(60, 60), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(page->viewport(), &enter);
-        CHECK(enter.isAccepted());
-        QDropEvent drop(QPointF(60, 60), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
-        QApplication::sendEvent(page->viewport(), &drop);
-        CHECK(edit->text() == "https://www.youtube.com/shorts/a-b_c1D2E3f");
-        edit->clear();
-    }
-
-    // What was heard goes on as any recording; a video with no piano in it is said to have none.
-    if (Audio::NoteModel::available()) {
-        page->settings().saveMidi = false;
-        const int rate = 44100;
-        const int before = int(Audio::Store::instance().all().size());
-        std::vector<float> hush(size_t(rate * 4), 0.f);
-        for (size_t i = 0; i < hush.size(); ++i) hush[i] = 0.004f * std::sin(float(i) * 0.011f);
-        const QString quiet = YouTubeCard::folder() + "/Talk only.wav";
-        CHECK(writeWav(quiet, hush, rate, 1));
-        emit card->heard(quiet, "Talk only");
-        for (int i = 0; i < 1500 && page->view() != AudioReaderPage::View::Start; ++i) wait(20);
-        CHECK(page->view() == AudioReaderPage::View::Start && card->message().contains("no piano notes"));
-        CHECK(int(Audio::Store::instance().all().size()) == before && !QFile::exists(quiet));
-        std::vector<float> song(size_t(rate * 4), 0.f);
-        for (int i = 0; i < 6; ++i) addTone(song, rate, 0.4 + i * 0.5, 0.4, 60 + 2 * i);
-        const QString tune = YouTubeCard::folder() + "/A tune.wav";
-        CHECK(writeWav(tune, song, rate, 1));
-        emit card->heard(tune, "A tune");
-        for (int i = 0; i < 1500 && page->view() == AudioReaderPage::View::Progress; ++i) wait(20);
-        CHECK(page->view() == AudioReaderPage::View::Review && page->transcription().notes.size() >= 5 && page->record().title == "A tune");
-        const QString id = page->recordId();
-        page->closeReview();
-        // Deleting the reading deletes the sound shhh recorded for it (never a file of yours).
-        CHECK(QFile::exists(tune));
-        Audio::Store::instance().remove(id);
-        for (int i = 0; i < 100 && QFile::exists(tune); ++i) wait(40);       // (the player lets go of it first)
-        CHECK(!QFile::exists(tune));
-    }
-    YouTube::fetch = realFetch;
-
-    // The real thing, when asked for (SHHH_TEST_LISTEN=1): a tone too quiet to notice, played by this
-    // PC, heard back.
-    if (qEnvironmentVariableIsSet("SHHH_TEST_LISTEN")) {
-        const int rate = 48000;
-        std::vector<float> tone(size_t(rate * 3), 0.f);
-        for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.006f * std::sin(float(i) * 0.0576f);
-        const QString src = tmp + "/tone.wav", dst = tmp + "/loop.wav";
-        CHECK(writeWav(src, tone, rate, 2));
-        Audio::SoundListener l;
-        bool done = false, ok = false;
-        QObject::connect(&l, &Audio::SoundListener::finished, &l, [&](bool good) { done = true; ok = good; });
-        CHECK(l.start(dst));
-        wait(500);
-        Audio::Playback player;
-        player.open(src);
-        for (int i = 0; i < 100 && !player.isReady(); ++i) wait(20);
-        player.setVolume(1.0);
-        player.play();
-        double most = 0;
-        for (int i = 0; i < 900 && !done; ++i) { wait(20); most = std::max(most, l.level()); }
-        std::printf("  listening: %s, %.2f s, loudest %.4f%s\n", ok ? "heard" : "not heard", l.seconds(), most, ok ? "" : qPrintable(": " + l.error()));
-        CHECK(done && ok && l.seconds() > 2.5);
-    }
+    QMimeData link;
+    link.setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    link.setUrls({QUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")});
+    CHECK(!enter(&link));
+    std::vector<float> quiet(4410, 0.f);
+    const QString wav = tmp + "/dropped.wav";
+    CHECK(writeWav(wav, quiet, 44100, 1));
+    QMimeData file;
+    file.setUrls({QUrl::fromLocalFile(wav)});
+    CHECK(enter(&file));
+    QDragLeaveEvent leave;
+    QCoreApplication::sendEvent(page->viewport(), &leave);
+    bool helpOffers = false;
+    for (const Guide::Topic& t : Guide::topics()) helpOffers |= t.body.contains("YouTube", Qt::CaseInsensitive);
+    CHECK(!helpOffers);
 }
 
-// ==================================================================== the note check: recordings
 namespace {
 struct Score2 { int found = 0, extra = 0; double f1 = 0; };
 Score2 scoreOf(const QVector<Audio::Note>& notes, const QVector<Expected>& expected, double tolerance = 0.05) {
@@ -369,11 +155,9 @@ QVector<qint16> soundOf(const QString& path) {
     Audio::decode(path, [&](const float* p, qint64 n) { for (qint64 i = 0; i < n; ++i) out << qint16(std::lround(std::clamp(p[i], -1.f, 1.f) * 32767)); return true; }, &cancel, nullptr, &err);
     return out;
 }
-} // namespace
+}
 
 namespace {
-// A tone nearer a piano's than addTone: each overtone dies at its own pace, two strings a hair apart,
-// the overtones stretched by register, a low string's fundamental weak, and the hammer's knock.
 void addPiano(std::vector<float>& buf, int rate, double start, double length, int midi, double amp, std::mt19937& rng) {
     constexpr double pi = 3.14159265358979323846;
     const double f0 = 440.0 * std::pow(2.0, (midi - 69) / 12.0), stretch = 0.00012 * std::exp((midi - 45) * 0.055);
@@ -386,7 +170,7 @@ void addPiano(std::vector<float>& buf, int rate, double start, double length, in
         if (f > rate / 2.0 - 1000) break;
         double g = std::pow(h, -dark) * (0.6 + 0.8 * any());
         if (midi < 45 && h == 1) g *= 0.35;
-        g *= std::abs(std::sin(pi * h * 0.125)) * 0.8 + 0.2;                 // struck an eighth along the string
+        g *= std::abs(std::sin(pi * h * 0.125)) * 0.8 + 0.2;
         const double fast = 1.2 + f / 900.0, slow = 0.25 + f / 6000.0, phase = 2 * pi * any(), apart = 0.15 + 0.35 * any();
         for (qint64 i = 0; i < held + tail && a + i < qint64(buf.size()); ++i) {
             const double t = double(i) / rate;
@@ -402,7 +186,7 @@ void addPiano(std::vector<float>& buf, int rate, double start, double length, in
         buf[size_t(a + i)] += float(0.25 * amp * knock * std::exp(-double(i) / rate / 0.008));
     }
 }
-void addRoom(std::vector<float>& x, int rate) {                               // its echoes
+void addRoom(std::vector<float>& x, int rate) {
     const std::vector<float> dry = x;
     for (double d : {0.0297, 0.0371, 0.0411, 0.0533}) {
         const size_t n = size_t(d * rate);
@@ -411,10 +195,8 @@ void addRoom(std::vector<float>& x, int rate) {                               //
         for (size_t i = 0; i < x.size(); ++i) x[i] += 0.045f * z[i];
     }
 }
-} // namespace
+}
 
-// What the check suggests for recordings with every note known, as they're read and with wrong keys,
-// moved starts and left-out notes put in: nearly all of it right, and the notes better for it.
 static void testAudioCheckPiano(const QString& tmp) {
     using namespace Audio;
     const int rate = 44100;
@@ -425,13 +207,13 @@ static void testAudioCheckPiano(const QString& tmp) {
         std::vector<float> song(size_t(rate * 22), 0.f);
         QVector<Expected> expected;
         auto put = [&](double at, double len, int midi, double amp) {
-            for (const Expected& e : expected) if (e.midi == midi && std::abs(e.start - at) < 0.04) return;   // (one key, once)
+            for (const Expected& e : expected) if (e.midi == midi && std::abs(e.start - at) < 0.04) return;
             addPiano(song, rate, at, len, midi, amp, rng);
             expected << Expected{at, len, midi};
         };
         for (int bar = 0; bar < 10; ++bar) {
             const double t = 0.5 + bar * 2.0;
-            if (octaves) {                                                       // a melody in octaves over broken chords held on
+            if (octaves) {
                 const int r = QVector<int>{45, 41, 48, 43}[bar % 4];
                 const int up[] = {0, 7, 12, 16, 19, 16, 12, 7};
                 for (int k = 0; k < 8; ++k) put(t + k * 0.25, 1.95 - k * 0.22, r + up[k], 0.3 + 0.2 * any());
@@ -440,7 +222,7 @@ static void testAudioCheckPiano(const QString& tmp) {
                     put(t + 0.75 * k, k == 1 ? 0.7 : 0.45, m, 0.8);
                     put(t + 0.75 * k, k == 1 ? 0.7 : 0.45, m - 12, 0.6);
                 }
-            } else {                                                             // octaves in the left hand, quick figures above
+            } else {
                 const int r = QVector<int>{36, 41, 43, 38, 33, 40}[bar % 6];
                 for (int k = 0; k < 2; ++k) { put(t + k, 0.9, r, 0.75); put(t + k, 0.9, r + 12, 0.6); }
                 const int shape[] = {0, 4, 7, 12, 7, 4, 2, 7};
@@ -461,7 +243,7 @@ static void testAudioCheckPiano(const QString& tmp) {
         const Activations act = job.activations();
         for (int round = 0; round < 3; ++round) {
             Settings how = set;
-            if (round == 2) how.detection = 5;                                  // only the clearest starts
+            if (round == 2) how.detection = 5;
             Transcription t = round == 2 ? analyze(act, job.waveform(), how) : job.transcription();
             if (round == 1) {
                 QSet<int> touched;
@@ -507,7 +289,6 @@ static void testAudioCheck(const QString& tmp) {
     using namespace Audio;
     if (!NoteModel::available()) { CHECK(false); return; }
     testAudioCheckPiano(tmp);
-    // A piece with chords, octaves, repeated and quiet notes.
     const int rate = 44100;
     std::vector<float> song(size_t(rate * 26), 0.f);
     QVector<Expected> expected;
@@ -541,7 +322,6 @@ static void testAudioCheck(const QString& tmp) {
         for (const Finding& f : found) if (f.likely() && applyFinding(&t, f)) ++*applied;
         return t;
     };
-    // ---- As read: it leaves good notes alone, and doesn't make things worse.
     {
         QElapsedTimer clock;
         clock.start();
@@ -554,10 +334,9 @@ static void testAudioCheck(const QString& tmp) {
         std::printf("  checked %d notes in %lld ms: %d suggestions, %d applied\n", int(read.notes.size()), ms, int(f.size()), applied);
         for (const Finding& x : f) std::printf("    %.2f %s — %s\n", x.sure, qPrintable(x.title), qPrintable(x.why));
         show("as read, likely ones applied", s, int(expected.size()));
-        CHECK(s.f1 > asRead.f1 + 0.05);                              // better than the model alone made it
+        CHECK(s.f1 > asRead.f1 + 0.05);
         CHECK(last == 1.0);
     }
-    // ---- With things done to it: found and put right.
     {
         Transcription t = read;
         QStringList done;
@@ -576,7 +355,7 @@ static void testAudioCheck(const QString& tmp) {
         for (int i = 0; i < 3; ++i) if (Note* n = pick([&](const Note& x) { return real(x) && x.midi >= 70 && x.midi <= 84; })) { n->midi += i % 2 ? -12 : 12; done << "octave"; }
         for (int i = 0; i < 3; ++i) if (Note* n = pick([&](const Note& x) { return real(x) && x.midi >= 60; })) { n->midi += i % 2 ? 1 : -1; done << "semitone"; }
         for (int i = 0; i < 3; ++i) if (Note* n = pick([&](const Note& x) { return real(x) && x.length() > 0.3; })) { n->start += i % 2 ? 0.08 : -0.07; done << "start"; }
-        for (int i = 0; i < 2; ++i)   // notes of a bass chord drifting apart
+        for (int i = 0; i < 2; ++i)
             for (int m : bass[i + 1]) if (Note* n = pick([&](const Note& x) { return x.midi == m && std::abs(x.start - (2.5 + i * 2.0)) < 0.05; })) n->start += 0.018 * (m % 3);
         QVector<int> removed;
         for (int i = 0; i < 4; ++i) if (Note* n = pick(real)) removed << n->id;
@@ -593,15 +372,12 @@ static void testAudioCheck(const QString& tmp) {
         const Score2 s = scoreOf(fixed.notes, expected);
         show("likely ones applied", s, int(expected.size()));
         CHECK(broken.f1 < asRead.f1 - 0.02);
-        CHECK(s.f1 > broken.f1 + 0.6 * (asRead.f1 - broken.f1));     // most of the damage undone
+        CHECK(s.f1 > broken.f1 + 0.6 * (asRead.f1 - broken.f1));
         CHECK(kinds.value(int(Finding::Kind::Pitch)) >= 4);
-        // (A note written an octave off is one wrong pitch, not a missing note and an extra one.)
         CHECK(kinds.value(int(Finding::Kind::Missing)) >= 2 && kinds.value(int(Finding::Kind::Missing)) + kinds.value(int(Finding::Kind::Pitch)) >= 8);
         CHECK(kinds.value(int(Finding::Kind::Chord)) >= 1);
-        // Nothing but suggestions: the notes are as they were until one is applied.
         CHECK(scoreOf(t.notes, expected).f1 == broken.f1);
         for (const Finding& x : f) CHECK(!x.title.isEmpty() && !x.why.isEmpty() && !x.fix.isEmpty() && !x.changes.isEmpty() && x.sure > 0 && x.sure <= 1);
-        // Applied once, it no longer applies; a note you've touched since is left alone.
         if (!f.isEmpty()) {
             Transcription u = t;
             CHECK(stillApplies(u, f.first()) && applyFinding(&u, f.first()) && !stillApplies(u, f.first()) && !applyFinding(&u, f.first()));
@@ -614,7 +390,6 @@ static void testAudioCheck(const QString& tmp) {
                 }
         }
     }
-    // ---- Quiet notes the model wasn't let to find: heard by measuring the recording.
     {
         Settings shy = set;
         shy.detection = 5;
@@ -628,14 +403,12 @@ static void testAudioCheck(const QString& tmp) {
         CHECK(after.f1 >= before.f1 && after.extra <= before.extra + 2);
         if (before.found < int(expected.size()) - 3) CHECK(after.found > before.found);
     }
-    // Cancelled: nothing comes of it.
     {
         std::atomic_bool cancel{true};
         CHECK(checkNotes(read, act, sound, set, &cancel).isEmpty());
         CHECK(checkNotes(Transcription{}, Activations{}, {}, set).isEmpty());
     }
 
-    // ---- In the page: checked in the background, shown, skipped, applied, undone.
     MainWindow window;
     window.askRecover = [](const RecoveryDraft&) { return 1; };
     window.resize(1280, 900);
@@ -647,7 +420,6 @@ static void testAudioCheck(const QString& tmp) {
     const Record r = job.record();
     CHECK(page->openRecord(r.id, &err));
     CHECK(page->checkPanel()->state() == TranscribeUi::CheckPanel::State::Idle);
-    // A wrong note to find: one that starts by itself (under a chord, an octave can hide among its overtones).
     int wrong = 0;
     for (const Note& n : page->transcription().notes) {
         bool alone = n.midi >= 70 && n.midi <= 80 && n.confidence == Transcribe::Confidence::High;
@@ -666,7 +438,7 @@ static void testAudioCheck(const QString& tmp) {
     CHECK(page->checking() && page->checkPanel()->state() == TranscribeUi::CheckPanel::State::Checking);
     for (int i = 0; i < 3000 && page->checking(); ++i) wait(20);
     CHECK(!page->checking() && page->checkPanel()->state() == TranscribeUi::CheckPanel::State::Results);
-    CHECK(int(page->transcription().notes.size()) == was && page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi);   // nothing changed by itself
+    CHECK(int(page->transcription().notes.size()) == was && page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi);
     int which = 0;
     for (const Finding& f : page->findings()) if (f.notes().contains(wrong)) which = f.id;
     if (!which) {
@@ -689,7 +461,7 @@ static void testAudioCheck(const QString& tmp) {
             wait(200);
             window.grab().save(shots + "/check_audio.png");
         }
-        for (const int width : {900, 1080}) {   // and it fits a small window, navigation open
+        for (const int width : {900, 1080}) {
             window.resize(width, 700);
             wait(250);
             CHECK_EQ(misfits(page, QStringLiteral("a recording's review at %1").arg(width)), 0);
@@ -708,11 +480,10 @@ static void testAudioCheck(const QString& tmp) {
         CHECK(page->applyFindings({which}) && page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi - 12 && page->transcription().find(wrong)->edited);
         CHECK(page->checkPanel()->count() == count - 1 && page->roll()->ghosts().isEmpty());
         page->undo();
-        CHECK(page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi && page->checkPanel()->count() == count);   // and it's offered again
+        CHECK(page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi && page->checkPanel()->count() == count);
         emit page->checkPanel()->skip(which);
         CHECK(page->checkPanel()->count() == count - 1 && page->transcription().find(wrong)->midi == spoiled.find(wrong)->midi);
     }
-    // Cancelled, or closed, while it works.
     checkButton->click();
     CHECK(page->checking());
     page->findChild<Button*>("audioCheckCancel")->click();
@@ -721,9 +492,8 @@ static void testAudioCheck(const QString& tmp) {
     page->closeReview();
     CHECK(!page->checking());
     wait(300);
-    // The recording gone: said.
     bool moved = false;
-    for (int i = 0; i < 100 && !moved; ++i) { moved = QFile::rename(path, path + ".moved"); if (!moved) wait(40); }   // (the player lets go of it first)
+    for (int i = 0; i < 100 && !moved; ++i) { moved = QFile::rename(path, path + ".moved"); if (!moved) wait(40); }
     CHECK(moved && page->openRecord(r.id, &err));
     checkButton->click();
     CHECK(!page->checking() && page->checkPanel()->state() == TranscribeUi::CheckPanel::State::Problem && page->checkPanel()->summary().contains("isn't at"));
@@ -732,7 +502,6 @@ static void testAudioCheck(const QString& tmp) {
     Store::instance().remove(r.id);
 }
 
-// ==================================================================== the note check: pages
 static void testScoreCheck(const QString& tmp) {
     Q_UNUSED(tmp);
     section("Advanced Auto-Check, pages: the engine's own readings against the truth, and mistakes put in");
@@ -774,7 +543,7 @@ static void testScoreCheck(const QString& tmp) {
         for (const Measure& m : s.measures) loose += int(m.loose.size());
         std::printf("  %-20s F1 %.4f → %.4f · %d suggestions, %d applied, %d heads left out, %lld ms\n", qPrintable(name), f1(a), f1(b), int(found.size()), applied, loose, ms);
         for (const Finding& f : found) std::printf("    %.2f %s — %s [%s]\n", f.sure, qPrintable(f.title), qPrintable(f.why), qPrintable(f.fix));
-        CHECK(f1(b) >= f1(a) - 1e-9);                  // what it calls likely never makes it worse
+        CHECK(f1(b) >= f1(a) - 1e-9);
         before += f1(a);
         after += f1(b);
         ++pieces;
@@ -783,11 +552,10 @@ static void testScoreCheck(const QString& tmp) {
     }
     std::printf("  all %d: F1 %.4f → %.4f; %d read without a mistake\n", pieces, before / pieces, after / pieces, int(clean.size()));
     CHECK(clean.size() >= 5);
-    CHECK(after > before + 0.05);                      // and where the engine did go wrong, it's put right
+    CHECK(after > before + 0.05);
 
-    // ---- The mistakes a recognizer makes, put into pages read right: found, and put right.
     struct Mistake { const char* what; std::function<bool(Score*)> make; };
-    auto beside = [](const Score& s, const Note& n, int* count) {   // notes of the same moment on its staff
+    auto beside = [](const Score& s, const Note& n, int* count) {
         *count = 0;
         for (const Note& o : s.notes) *count += o.measure == n.measure && o.offset == n.offset && o.staff == n.staff;
     };
@@ -824,7 +592,6 @@ static void testScoreCheck(const QString& tmp) {
             return false;
         }},
         {"a dot read that isn't there", [&](Score* s) {
-            // One voice of a measure pushed on by half a note.
             for (int i = 0; i < s->notes.size(); ++i) {
                 const Note n = s->notes[i];
                 if (n.measure < 1 || n.measure + 1 >= s->measures.size() || n.page < 0 || n.duration != Frac(1) || n.dots || s->measures[n.measure].length != s->measures[n.measure].expected) continue;
@@ -920,7 +687,6 @@ static void testScoreCheck(const QString& tmp) {
         std::printf("  %-36s put into %d pieces: noticed in %d, put right in %d\n", k.what, made, suggested, righted);
         CHECK(made >= 2 && righted * 10 >= made * 7);
     }
-    // Kept with the transcription: the heads left out come back as they were.
     if (!clean.isEmpty()) {
         Score s = clean.begin().value();
         LooseHead h;
@@ -932,7 +698,6 @@ static void testScoreCheck(const QString& tmp) {
         CHECK(g.staff == 2 && g.step == 'E' && g.octave == 3 && g.kind == 1 && !g.sureStaff && g.page == 0 && std::abs(g.box.x() - 0.1) < 1e-6);
     }
 
-    // ---- In the page.
     MainWindow window;
     window.askRecover = [](const RecoveryDraft&) { return 1; };
     window.resize(1280, 900);
@@ -957,7 +722,7 @@ static void testScoreCheck(const QString& tmp) {
     Score s;
     QString err;
     CHECK(readAgain(r, TranscriptionStore::instance().folderOf(r.id), Settings{}, &s, &err));
-    for (Measure& m : s.measures) m.loose.clear();      // as one kept by an earlier version: read from the book again
+    for (Measure& m : s.measures) m.loose.clear();
     r.notes = int(s.notes.size());
     TranscriptionStore::instance().put(r);
     CHECK(TranscriptionStore::instance().saveScore(r.id, s));
@@ -975,7 +740,7 @@ static void testScoreCheck(const QString& tmp) {
     if (!found.isEmpty()) {
         page->showFinding(found.first().id);
         const QString shots = qEnvironmentVariable("SHHH_SHOTS");
-        for (const int width : {900, 1080}) {   // it fits a small window, navigation open
+        for (const int width : {900, 1080}) {
             window.resize(width, 700);
             wait(250);
             CHECK_EQ(misfits(page, QStringLiteral("a transcription's review at %1").arg(width)), 0);

@@ -1,10 +1,5 @@
-// Each key of a chord or a group for its own length: kept by the import, played, shown and
-// exported; an option (on by default); sheets made before it play exactly as they did.
-// SHHH_TEST_ONLY=update, SHHH_UPDATE_ONLY=chords.
+struct MidiNote { int at, length, pitch; };
 
-struct MidiNote { int at, length, pitch; };   // ms
-
-// A one-track MIDI file where a tick is a millisecond.
 static QByteArray midiOfNotes(const QVector<MidiNote>& notes) {
     auto vlq = [](QByteArray& out, quint32 v) {
         quint8 buf[5];
@@ -20,13 +15,13 @@ static QByteArray midiOfNotes(const QVector<MidiNote>& notes) {
         evs.push_back({n.at + n.length, QByteArray(1, char(0x80)) + char(n.pitch) + char(0)});
     }
     std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
-        return a.tick != b.tick ? a.tick < b.tick : quint8(a.bytes[0]) < quint8(b.bytes[0]);   // a key comes up before it's struck again
+        return a.tick != b.tick ? a.tick < b.tick : quint8(a.bytes[0]) < quint8(b.bytes[0]);
     });
     QByteArray track;
     int last = 0;
     for (const Ev& e : evs) { vlq(track, quint32(e.tick - last)); last = e.tick; track.append(e.bytes); }
     track.append(QByteArray("\x00\xFF\x2F\x00", 4));
-    return midiFile({track}, 500);   // 120 beats a minute, 500 ticks each
+    return midiFile({track}, 500);
 }
 
 static Midi::Conversion importNotes(const QVector<MidiNote>& notes, bool runs = false) {
@@ -38,7 +33,6 @@ static Midi::Conversion importNotes(const QVector<MidiNote>& notes, bool runs = 
     return Midi::convert(f, o, "chords.mid");
 }
 
-// How it plays: in its file's own time (`original`), or with Automatic's own settings.
 static Timing::Plan chordPlan(const QString& text, const QJsonObject& timing, bool own = true, bool original = true, int speed = 100,
                               const AutoProfile* automatic = nullptr) {
     static SheetPlan::Prepared prep;
@@ -63,7 +57,6 @@ static QVector<int> storedLengths(const QJsonObject& timing, int event) {
     return out;
 }
 
-// A version 2 sheet's timing: one length for a chord, as they were saved before.
 static QJsonObject olderTiming(QJsonObject timing) {
     QJsonArray events;
     for (const QJsonValue& v : timing.value("events").toArray()) {
@@ -78,13 +71,12 @@ static QJsonObject olderTiming(QJsonObject timing) {
 
 static void testChordImport() {
     section("chords: each key's own length kept from a MIDI file, in the plan, in note edits and in the file exported again");
-    // C4 E4 G4 together, let go at different times; D4; C4 E4 of the same length.
     const QVector<MidiNote> notes{{0, 1000, 60}, {0, 250, 64}, {0, 600, 67}, {1200, 300, 62}, {1600, 350, 60}, {1600, 350, 64}};
     const Midi::Conversion c = importNotes(notes);
     CHECK_EQ(c.text, QString("[tuo] y [tu]"));
     CHECK_EQ(c.timing.value("version").toInt(), Timing::kKeyLengths);
     CHECK(storedLengths(c.timing, 0) == (QVector<int>{1000, 250, 600}));
-    CHECK(storedLengths(c.timing, 1).isEmpty() && storedLengths(c.timing, 2).isEmpty());   // nothing to tell apart
+    CHECK(storedLengths(c.timing, 1).isEmpty() && storedLengths(c.timing, 2).isEmpty());
     CHECK_EQ(int(c.timing.value("events").toArray().at(0).toObject().value("d").toDouble()), 1000000);
     const Timing::SourceTiming src = Timing::sourceFor(c.timing, c.text, 3);
     CHECK(src.valid && src.keyLengths && src.keyHeldUs.value(0) == (QVector<qint64>{1000000, 250000, 600000}));
@@ -96,37 +88,32 @@ static void testChordImport() {
     CHECK(plan.notes[0].automatic.keyHoldMs == (Lengths{{1000, 250, 600}}));
     CHECK(plan.notes[0].automatic.holdOf(0, 1) == 250 && plan.notes[0].automatic.endMs() == 1000);
     CHECK(plan.notes[2].automatic.keyHoldMs.isEmpty() && plan.notes[2].automatic.holdMs == 350);
-    plan = chordPlan(c.text, c.timing, true, true, 200);   // twice as fast: half as long
+    plan = chordPlan(c.text, c.timing, true, true, 200);
     CHECK(plan.notes[0].automatic.keyHoldMs == (Lengths{{500, 125, 300}}));
-    // Note Configuration with notes as written (the default): the same lengths.
     plan = chordPlan(c.text, c.timing, true, false);
     CHECK(plan.notes[0].keyDurationMs == (Lengths{{1000, 250, 600}}) && plan.notes[0].automatic.holdOf(0, 1) == 250 && plan.notes[0].automatic.holdOf(0, 2) == 600);
-    // Another note length there: one for the chord, as that setting says.
     {
         AutoProfile fixed = HumanizerStore::builtinAuto().first();
         fixed.lengthMode = int(NoteLength::Profile);
         plan = chordPlan(c.text, c.timing, true, false, 100, &fixed);
         CHECK(plan.notes[0].automatic.keyHoldMs.isEmpty());
     }
-    // Switched off: one length for a chord, its longest key's.
     plan = chordPlan(c.text, c.timing, false);
     CHECK(plan.notes[0].keyDurationMs.isEmpty() && plan.notes[0].automatic.keyHoldMs.isEmpty() && plan.notes[0].automatic.holdMs == 1000);
 
-    // The next note plays one of the chord's keys again: only that key comes up for it.
     const Midi::Conversion again = importNotes({{0, 500, 60}, {0, 700, 64}, {500, 300, 60}});
     CHECK_EQ(again.text, QString("[tu] t"));
     CHECK(storedLengths(again.timing, 0) == (QVector<int>{500, 700}));
     plan = chordPlan(again.text, again.timing);
     const int gap = 500 - plan.notes[0].automatic.holdOf(0, 0);
     CHECK(gap > 0 && gap <= 60 && plan.notes[0].automatic.holdOf(0, 1) == 700);
-    const Midi::Conversion shared = importNotes({{0, 700, 64}, {0, 700, 67}, {500, 300, 62}, {600, 100, 64}});   // both as long as each other
+    const Midi::Conversion shared = importNotes({{0, 700, 64}, {0, 700, 67}, {500, 300, 62}, {600, 100, 64}});
     CHECK(storedLengths(shared.timing, 0).isEmpty());
     plan = chordPlan(shared.text, shared.timing);
-    CHECK(plan.notes[0].automatic.holdMs == 700 && plan.notes[0].automatic.keyHoldMs.isEmpty());   // y isn't one of them
+    CHECK(plan.notes[0].automatic.holdMs == 700 && plan.notes[0].automatic.keyHoldMs.isEmpty());
     const Timing::Plan off = chordPlan(again.text, again.timing, false);
-    CHECK(off.notes[0].automatic.keyHoldMs.isEmpty() && off.notes[0].automatic.holdMs < 500);   // as it was: all up before it
+    CHECK(off.notes[0].automatic.keyHoldMs.isEmpty() && off.notes[0].automatic.holdMs < 500);
 
-    // A sheet saved before: exactly what the option switched off gives, whichever way the option is.
     const QJsonObject older = olderTiming(again.timing);
     for (const bool own : {true, false})
         for (const bool original : {true, false}) {
@@ -137,7 +124,6 @@ static void testChordImport() {
                       && was.notes[i].startMs == now.notes[i].startMs && was.notes[i].durationMs == now.notes[i].durationMs);
         }
 
-    // Out to a MIDI file and in again: the same keys, starts and lengths — and a group's.
     const Midi::Conversion run = importNotes({{0, 900, 60}, {40, 300, 64}, {80, 500, 67}, {1200, 200, 62}}, true);
     CHECK_EQ(run.text, QString("{tuo} y"));
     CHECK(storedLengths(run.timing, 0) == (QVector<int>{900, 300, 500}));
@@ -158,10 +144,9 @@ static void testChordImport() {
         }
     }
 
-    // Edits: a key's length stays with the key.
     auto timed = [&](const NoteEdit::Result& r) { CHECK(r.ok); return NoteEdit::remapTiming(c.timing, r); };
     {
-        const auto r = NoteEdit::replace(c.text, 0, 0, "[to]");   // u taken out
+        const auto r = NoteEdit::replace(c.text, 0, 0, "[to]");
         const QJsonObject t = timed(r);
         CHECK(Timing::sourceFor(t, r.text, 3).valid && storedLengths(t, 0) == (QVector<int>{1000, 600}));
     }
@@ -185,14 +170,14 @@ static void testChordImport() {
         const auto r = NoteEdit::split(c.text, 0, 0);
         const QJsonObject t = timed(r);
         CHECK(Timing::sourceFor(t, r.text, int(Notation::parse(r.text).events.size())).valid);
-        for (int i = 0; i < 3; ++i) CHECK(storedLengths(t, i).isEmpty());   // notes of one key each
+        for (int i = 0; i < 3; ++i) CHECK(storedLengths(t, i).isEmpty());
     }
     {
         const auto r = NoteEdit::transposeNotes(c.text, 0, {0}, 2);
         CHECK(storedLengths(timed(r), 0) == (QVector<int>{1000, 250, 600}));
     }
     {
-        const auto r = NoteEdit::remove(c.text, 0, {1});   // another note
+        const auto r = NoteEdit::remove(c.text, 0, {1});
         CHECK(storedLengths(timed(r), 0) == (QVector<int>{1000, 250, 600}));
     }
 }
@@ -203,7 +188,7 @@ static void testChordPlaying() {
     auto& sender = KeySender::instance();
     auto& prefs = Preferences::instance();
     auto& store = SheetStore::instance();
-    CHECK(prefs.chordKeyLengths());   // on, unless you switch it off
+    CHECK(prefs.chordKeyLengths());
     sender.simulate = true;
     ap.allowSelfTarget = true;
     ap.stop();
@@ -242,16 +227,15 @@ static void testChordPlaying() {
     };
     ap.setMode(Autoplayer::Mode::Automatic);
     play(2100);
-    CHECK(sender.sent == (QStringList{"tuo", "y", "i"}));   // one press for the chord
+    CHECK(sender.sent == (QStringList{"tuo", "y", "i"}));
     CHECK(around('t', 800) && around('u', 200) && around('o', 500) && around('y', 300) && around('i', 200));
     CHECK_EQ(sender.keysDown(), 0);
     ap.stop();
 
-    // Off: all of them as long as the longest. The sheet stays as it is, and it's kept for next time.
     prefs.setChordKeyLengths(false);
     CHECK(Paths::settings().value("playback/chordKeyLengths").toBool() == false);
     wait(30);
-    CHECK(ap.plan().notes.value(0).keyDurationMs.isEmpty());   // at once, with the sheet loaded
+    CHECK(ap.plan().notes.value(0).keyDurationMs.isEmpty());
     play(1200);
     CHECK(around('t', 800) && around('u', 800) && around('o', 800));
     ap.stop();
@@ -264,8 +248,6 @@ static void testChordPlaying() {
     CHECK(!prefs.chordKeyLengths());
     prefs.setChordKeyLengths(true);
 
-    // Held with the trigger key: the chord stays until it comes up. With Manual's note length as
-    // written, each key at least its own; and not held, each its own there too.
     ap.setMode(Autoplayer::Mode::Manual);
     prefs.setOriginalTiming(false);
     auto& humanizer = HumanizerStore::instance();
@@ -300,7 +282,7 @@ static void testChordPlaying() {
         wait(1000);
         sender.flush();
         if (written) CHECK(around('t', 800) && around('u', 200) && around('o', 500));
-        else CHECK(heldFor('t') >= 0 && heldFor('t') < 200 && std::abs(heldFor('t') - heldFor('u')) < 20);   // a short press, as Manual's are
+        else CHECK(heldFor('t') >= 0 && heldFor('t') < 200 && std::abs(heldFor('t') - heldFor('u')) < 20);
         ap.stop();
     }
     humanizer.setActiveManual(wasManual);
@@ -310,7 +292,6 @@ static void testChordPlaying() {
     QObject::disconnect(a);
     QObject::disconnect(b);
 
-    // The viewers: blocks as long as their keys.
     ap.seek(0);
     ViewerStyle vs = ViewerStyle::current();
     const ViewerStyle before = vs;
@@ -342,14 +323,12 @@ static void testChordPlaying() {
         shootWidget(&ws, "chord_lengths_notes");
     }
 
-    // What was played leaves the piano when it's over, though in Manual the sheet waits for you:
-    // no half notes left above the keys.
     const Midi::Conversion dense = importNotes({{0, 1000, 60}, {0, 1000, 64}, {300, 900, 62}, {600, 200, 65}});
     CHECK_EQ(dense.text, QString("[tu] y i"));
     const QString id2 = store.create("Waits for you", dense.text, &err);
     CHECK(store.setTiming(id2, dense.timing) && ap.loadSheet(id2, &err));
     prefs.setHoldNote(false);
-    auto empty = [&](QChar key) {   // nothing in a key's column, down to the keys
+    auto empty = [&](QChar key) {
         const QImage img = piano.grab().toImage();
         const int x = int(piano.layout().center(Notation::pitchOf(key))), none = int(piano.layout().center(Notation::pitchOf('2')));
         for (int y = 4; y < int(piano.keysRect().top()) - 4; y += 3)
@@ -362,15 +341,14 @@ static void testChordPlaying() {
     natKeyDown(trigger);
     natKeyUp(trigger);
     wait(500);
-    CHECK(piano.noteRect(0).height() > 4 && !empty('t') && !empty('y'));   // still sounding: still there, and sinking
+    CHECK(piano.noteRect(0).height() > 4 && !empty('t') && !empty('y'));
     const double part = piano.noteRect(0).height();
     wait(200);
     CHECK(piano.noteRect(0).height() < part);
     wait(700);
-    CHECK(piano.noteRect(0).height() < 1 && empty('t') && empty('u'));     // over: gone
-    CHECK(piano.noteRect(1).height() > 10 && !empty('y'));                  // the next one waits on its key
+    CHECK(piano.noteRect(0).height() < 1 && empty('t') && empty('u'));
+    CHECK(piano.noteRect(1).height() > 10 && !empty('y'));
     shootWidget(&piano, "piano_waiting");
-    // Paused in the middle of one, and stopped: nothing is left hanging either.
     natKeyDown(trigger);
     natKeyUp(trigger);
     wait(150);
@@ -382,7 +360,6 @@ static void testChordPlaying() {
     CHECK(!empty('i'));
     ap.stop();
     wait(1000);
-    // Automatic, to the end: the last note goes as well.
     ap.setMode(Autoplayer::Mode::Automatic);
     ap.seek(0);
     CHECK(ap.start(&err));
@@ -404,7 +381,6 @@ static void testChordPlaying() {
     sender.sent.clear();
 }
 
-// Settings › Playback has the option; the command palette finds it.
 static void testChordSetting() {
     section("chords: the option in Settings");
     auto& prefs = Preferences::instance();
@@ -415,16 +391,29 @@ static void testChordSetting() {
     window.go("settings", false);
     wait(200);
     QList<Toggle*> found = window.findChildren<Toggle*>("chordKeyLengths");
-    CHECK_EQ(int(found.size()), 1);   // one place for it
+    CHECK_EQ(int(found.size()), 1);
     if (found.isEmpty()) return;
     Toggle* t = found.first();
-    emit Bus::instance().revealSetting("chordKeyLengths");   // as the command palette does
+    emit Bus::instance().revealSetting("chordKeyLengths");
     wait(500);
-    CHECK(t->isVisible() && window.rect().contains(QRect(t->mapTo(&window, QPoint()), t->size())));
+    const bool shown = t->isVisible() && window.rect().contains(QRect(t->mapTo(&window, QPoint()), t->size()));
+    CHECK(shown);
+    if (!shown) {
+        const QPoint at = t->mapTo(&window, QPoint());
+        std::printf("  FAILINFO toggle visible %d at %d,%d size %dx%d; window %dx%d\n", int(t->isVisible()), at.x(), at.y(), t->width(), t->height(), window.width(), window.height());
+        for (QWidget* w = t; w; w = w->parentWidget())
+            std::printf("    %s %s %dx%d min %dx%d\n", w->metaObject()->className(), qPrintable(w->objectName()), w->width(), w->height(), w->minimumSizeHint().width(), w->minimumSizeHint().height());
+        if (auto* page = window.findChild<QScrollArea*>("settingsPage")) std::printf("    scroll %d of %d\n", page->verticalScrollBar()->value(), page->verticalScrollBar()->maximum());
+        for (QScrollArea* a : window.findChildren<QScrollArea*>())
+            if (a->isAncestorOf(t)) std::printf("    %s %s scroll %d of %d\n", a->metaObject()->className(), qPrintable(a->objectName()), a->verticalScrollBar()->value(), a->verticalScrollBar()->maximum());
+        emit Bus::instance().revealSetting("chordKeyLengths");
+        wait(800);
+        std::printf("    again: at %d,%d visible %d\n", t->mapTo(&window, QPoint()).x(), t->mapTo(&window, QPoint()).y(), int(t->isVisible()));
+    }
     CHECK(t->isChecked() && prefs.chordKeyLengths());
     t->click();
     CHECK(!t->isChecked() && !prefs.chordKeyLengths());
-    prefs.setChordKeyLengths(true);   // from elsewhere (a configuration): shown
+    prefs.setChordKeyLengths(true);
     wait(30);
     CHECK(t->isChecked());
     shootWidget(t->window(), "chord_setting");

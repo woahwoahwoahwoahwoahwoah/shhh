@@ -1,7 +1,7 @@
 #pragma once
 #include "AudioStore.h"
 #include "Transcription.h"
-#include "core/transcribe/Job.h"   // StageState
+#include "core/transcribe/Job.h"
 
 #include <QElapsedTimer>
 #include <QMutex>
@@ -11,16 +11,12 @@
 
 class QThread;
 
-// One recording or video being read, on a thread of its own so shhh stays responsive: its steps,
-// how far it is, what came of it. What's done in each step is the reader's own (Audio::Job,
-// Video::Job). Cancel stops it within a moment, and nothing is kept; a failure is kept in the
-// history with what went wrong.
 namespace Audio {
 
 class Reading : public QObject {
     Q_OBJECT
 public:
-    struct StepInfo { QString title; double weight; };   // its share of the whole time
+    struct StepInfo { QString title; double weight; };
     ~Reading() override;
 
     void cancel();
@@ -31,13 +27,12 @@ public:
     QString title(int step) const { return m_steps.value(step).title; }
     Transcribe::StageState state(int step) const;
     QString detail(int step) const;
-    double progress() const;                 // 0–1
-    QString error() const;                   // "Cancelled" when it was
+    double progress() const;
+    QString error() const;
     qint64 elapsedMs() const { return m_clock.isValid() ? (m_running ? m_clock.elapsed() : m_elapsed) : 0; }
     QString path() const { return m_path; }
-    bool isAgain() const { return m_again; } // reading anew what's in the history already
+    bool isAgain() const { return m_again; }
 
-    // When it succeeded.
     const Record& record() const { return m_record; }
     const Transcription& transcription() const { return m_result; }
     const Activations& activations() const { return m_activations; }
@@ -49,17 +44,13 @@ signals:
 
 protected:
     Reading(Store& store, const QVector<StepInfo>& steps, const QString& threadName, QObject* parent);
-    // Every reader's destructor calls it first: its thread uses the reader's own members.
     void stop();
-    // A record for `path`, and off it goes. `again`: the reading it replaces (kept as it is if this one
-    // doesn't succeed); empty: a new one.
     bool begin(const QString& path, const Settings& settings, QString* error, const QString& again = {});
-    virtual void work() = 0;                 // on the worker thread; returns early when cancelled or after fail()
+    virtual void work() = 0;
     void set(int step, Transcribe::StageState st, const QString& detail = {});
-    void part(int step, double done, const QString& detail);   // how far within a running step (0–1)
+    void part(int step, double done, const QString& detail);
     void fail(int step, const QString& why);
-    void succeed(Transcription&& t);         // the last thing a successful work() does
-    // The MIDI written, read back and kept with the reading (and where Output says). False: failed, and said.
+    void succeed(Transcription&& t);
     bool keep(int step, const Transcription& t);
 
     Store& m_store;
@@ -73,7 +64,7 @@ protected:
 
 private:
     void notify(bool now = false);
-    void complete();                         // back on shhh's thread
+    void complete();
     QVector<StepInfo> m_steps;
     QString m_threadName;
     mutable QMutex m_lock;
@@ -90,8 +81,7 @@ private:
     QElapsedTimer m_lastNotify;
 };
 
-// "90 BPM · 4 beats a bar", or that there's no steady beat.
 QString beatText(const Beats& b);
-QString sizeText(qint64 bytes);              // "3.4 MB"
+QString sizeText(qint64 bytes);
 
-} // namespace Audio
+}

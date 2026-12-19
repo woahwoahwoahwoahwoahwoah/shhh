@@ -13,7 +13,6 @@ namespace at {
 void unavailable(const char* what) { throw std::runtime_error(std::string("Only training needs this, and shhh only reads: ") + what); }
 void failed(const std::string& what) { throw std::runtime_error(what); }
 
-// ------------------------------------------------------------------ the kernels in use
 namespace kernels {
 bool hasAvx2() {
     static const bool has = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
@@ -26,13 +25,10 @@ const Kernels& current() {
     return *k;
 }
 void useAvx2(bool on) { g_use = on && hasAvx2() ? &avx2 : &plain; }
-} // namespace kernels
+}
 bool Session::fast() { return &kernels::current() == &kernels::avx2; }
 void Session::useFast(bool on) { kernels::useAvx2(on); }
 
-// ------------------------------------------------------------------ memory
-// Blocks let go are kept for the next tensor of about that size: getting 50 MB from Windows afresh
-// for each step of the network would cost more than many of the steps.
 namespace {
 struct Memory {
     std::mutex lock;
@@ -83,12 +79,11 @@ struct Memory {
     }
 };
 Memory& memory() { static Memory m; return m; }
-} // namespace
+}
 
 Storage::Storage(size_t bytes) { data = memory().take(bytes, &capacity); }
 Storage::~Storage() { if (own) memory().give(data, capacity); }
 
-// ------------------------------------------------------------------ the cores
 namespace {
 class Workers {
 public:
@@ -161,17 +156,16 @@ private:
     std::exception_ptr m_error;
 };
 
-// One session a thread: what it runs belongs to it alone.
 thread_local Workers* t_workers = nullptr;
 thread_local const std::atomic_bool* t_stop = nullptr;
-} // namespace
+}
 
 void checkStop() { if (t_stop && t_stop->load(std::memory_order_relaxed)) throw Interrupted(); }
 
 void parallel(int64_t tasks, const std::function<void(int64_t)>& fn) {
     checkStop();
     if (tasks > 1 && t_workers && t_workers->count() > 1) {
-        Workers* w = std::exchange(t_workers, nullptr);      // (what a task calls runs on its own thread)
+        Workers* w = std::exchange(t_workers, nullptr);
         struct Back { Workers* w; ~Back() { t_workers = w; } } back{w};
         w->run(tasks, fn);
     } else {
@@ -192,8 +186,6 @@ float* scratch(int which, size_t floats) {
 }
 
 int Session::cores() {
-    // Every thread the processor runs at once: the two of a core get a little more done than one, and
-    // a good deal more while other programs are busy. (They're below shhh's own, so it stays quick.)
     static const int n = std::clamp(int(std::thread::hardware_concurrency()), 1, 32);
     return n;
 }
@@ -217,4 +209,4 @@ Session::~Session() {
     if (last) memory().letGo();
 }
 
-} // namespace at
+}

@@ -15,6 +15,7 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
+#include "ui/components/SessionBox.h"
 #include "ui/library/LibraryWidgets.h"
 #include "ui/Glass.h"
 
@@ -52,13 +53,12 @@
 #endif
 
 namespace {
-constexpr int kMargin = 10;   // room for the shadow
-constexpr int kGrip = 28;     // the title strip
+constexpr int kMargin = 10;
+constexpr int kGrip = 28;
 
 QString key(const QString& id, const char* name) { return QStringLiteral("floaters/%1/%2").arg(id, QString::fromLatin1(name)); }
-} // namespace
+}
 
-// ============================================================ capture exclusion
 namespace CaptureExclusion {
 bool supported() {
 #ifdef Q_OS_WIN
@@ -88,7 +88,6 @@ bool isExcluded(QWidget* window) {
 #endif
 }
 
-// Why Windows refused, in its own words ("Not enough memory resources…" for error 8).
 static QString systemMessage(unsigned long code) {
 #ifdef Q_OS_WIN
     wchar_t* buf = nullptr;
@@ -103,17 +102,12 @@ static QString systemMessage(unsigned long code) {
 #endif
 }
 
-// Windows can't hide a per-pixel-alpha layered window from capture: Qt draws a frameless
-// translucent window with UpdateLayeredWindow, and SetWindowDisplayAffinity then fails with
-// error 8 (ERROR_NOT_ENOUGH_MEMORY). So a window hidden from capture is drawn opaque instead:
-// its native window is made again without the alpha channel (window opacity still works, as
-// it's a different kind of layering), and Windows 11 rounds its corners and gives it a shadow.
 void setOpaque(QWidget* window, bool opaque) {
-    if (!window || window->testAttribute(Qt::WA_TranslucentBackground) != opaque) return;   // already as asked
+    if (!window || window->testAttribute(Qt::WA_TranslucentBackground) != opaque) return;
     window->setAttribute(Qt::WA_TranslucentBackground, !opaque);
     if (opaque) window->setAttribute(Qt::WA_NoSystemBackground, false);
     QWindow* handle = window->windowHandle();
-    if (!handle) return;   // not created yet: it's made the right way when shown
+    if (!handle) return;
     const bool visible = window->isVisible();
     const QRect geometry = window->geometry();
     const double opacity = window->windowOpacity();
@@ -121,11 +115,11 @@ void setOpaque(QWidget* window, bool opaque) {
     QSurfaceFormat format = handle->format();
     format.setAlphaBufferSize(opaque ? -1 : 8);
     handle->setFormat(format);
-    handle->destroy();   // the next show makes a new native window, with the new format
+    handle->destroy();
     if (visible) {
         window->setGeometry(geometry);
         window->show();
-        window->setWindowOpacity(opacity < 1.0 ? 1.0 : 0.99);   // the new native window takes the opacity again
+        window->setWindowOpacity(opacity < 1.0 ? 1.0 : 0.99);
         window->setWindowOpacity(opacity);
     }
 }
@@ -135,8 +129,8 @@ bool isOpaque(const QWidget* window) { return window && !window->testAttribute(Q
 static void roundCorners(QWidget* window, bool round) {
 #ifdef Q_OS_WIN
     if (!window->windowHandle()) return;
-    const DWORD preference = round ? 2 : 0;   // DWMWCP_ROUND / DWMWCP_DEFAULT; ignored before Windows 11
-    DwmSetWindowAttribute(HWND(window->winId()), 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &preference, sizeof preference);
+    const DWORD preference = round ? 2 : 0;
+    DwmSetWindowAttribute(HWND(window->winId()), 33 , &preference, sizeof preference);
 #else
     Q_UNUSED(window);
     Q_UNUSED(round);
@@ -159,7 +153,7 @@ bool apply(QWidget* window, bool exclude, QString* why) {
     }
 #ifdef Q_OS_WIN
     setOpaque(window, true);
-    if (!window->windowHandle()) return false;   // applied when it's shown
+    if (!window->windowHandle()) return false;
     roundCorners(window, true);
     const HWND hwnd = HWND(window->winId());
     if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)) {
@@ -179,11 +173,9 @@ bool apply(QWidget* window, bool exclude, QString* why) {
     return false;
 #endif
 }
-} // namespace CaptureExclusion
+}
 
-// ================================================================== contents
 namespace {
-// A row to click in a floater's list: an icon, a title and a line under it.
 class PickRow : public Interactive {
 public:
     PickRow(const QString& icon, const QString& title, const QString& sub, bool strong = false) : m_icon(icon), m_sub(sub), m_strong(strong) {
@@ -255,7 +247,6 @@ QString sheetLine(const SheetEntry& e) {
     return parts.join(QStringLiteral(" · "));
 }
 
-// ---- Next note: the note the next press (or the next moment) plays, big; the ones after it small.
 class NextNoteView : public QWidget {
 public:
     NextNoteView() {
@@ -292,7 +283,6 @@ protected:
             p.drawText(r, Qt::AlignCenter, ap.total() ? QStringLiteral("Played to the end") : QStringLiteral("No sheet loaded"));
             return;
         }
-        // The next note on the left, as large as the height allows; what follows on the right.
         const QString text = ap.sheet().events[i].display();
         const double big = std::clamp(r.height() * 0.42, 18.0, 96.0);
         QFont f = sheetFont(int(big));
@@ -305,7 +295,6 @@ protected:
         p.setFont(f);
         p.setPen(t.accent);
         p.drawText(main, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(f).elidedText(text, Qt::ElideRight, int(main.width())));
-        // Note names, so a chord reads at a glance.
         QStringList names;
         for (const auto& st : ap.sheet().events[i].steps)
             for (QChar c : st.keys) names << Notation::noteName(Notation::pitchOf(c));
@@ -336,7 +325,10 @@ void buildNextNote(FloaterWindow*, QVBoxLayout* body) {
     body->addWidget(new NextNoteView, 1);
 }
 
-// ---- Transpose and octave: the values, and buttons that change them (for every view at once).
+void buildSession(FloaterWindow* w, QVBoxLayout* body) {
+    body->addWidget(new SessionBox(true, w), 1);
+}
+
 void buildPitch(FloaterWindow* w, QVBoxLayout* body) {
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(6);
@@ -406,7 +398,6 @@ void buildPitch(FloaterWindow* w, QVBoxLayout* body) {
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, sync);
 }
 
-// Files dragged onto a floater: shows `hint` while they're over it, imports them on drop.
 class DropCatcher : public QObject {
 public:
     DropCatcher(QWidget* target, QWidget* hint) : QObject(target), m_target(target), m_hint(hint) {
@@ -449,8 +440,6 @@ private:
     QWidget* m_hint;
 };
 
-// ---- My sheets: every sheet, searchable; a click loads it into the Autoplayer. Files
-// dropped on it (MIDI, text) are imported and loaded.
 void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
     const QString id = w->instanceId();
     auto* search = searchField("Search your sheets", "floaterSheetSearch");
@@ -462,7 +451,7 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
     dropHint->setContentsMargins(6, 6, 6, 6);
     dropHint->hide();
     body->addWidget(dropHint);
-    search->setAcceptDrops(false);   // a dropped file is imported, never typed into the search
+    search->setAcceptDrops(false);
     new DropCatcher(w, dropHint);
     QVBoxLayout* list = nullptr;
     body->addWidget(listArea(&list), 1);
@@ -470,7 +459,6 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
         Library::clearLayout(list);
         const QString q = search->text().trimmed();
         QVector<SheetEntry> all = SheetStore::instance().all();
-        // Most recently used first: what you play is near the top.
         std::stable_sort(all.begin(), all.end(), [](const SheetEntry& a, const SheetEntry& b) {
             const QDateTime x = a.lastOpened.isValid() ? a.lastOpened : a.modified, y = b.lastOpened.isValid() ? b.lastOpened : b.modified;
             return x > y;
@@ -499,8 +487,6 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, rebuild);
 }
 
-// ---- Piano: the notes falling onto a keyboard of all 61 keys. Every Piano window draws the
-// same playback (the shared SoundingKeys and playback time), each at its own size.
 void buildPiano(FloaterWindow* w, QVBoxLayout* body) {
     Q_UNUSED(w);
     auto* piano = new PianoKeyboard;
@@ -509,7 +495,6 @@ void buildPiano(FloaterWindow* w, QVBoxLayout* body) {
     body->addWidget(piano, 1);
 }
 
-// ---- Collections: each collection opens to its sheets; the search looks through both.
 void buildCollections(FloaterWindow* w, QVBoxLayout* body) {
     const QString id = w->instanceId();
     auto* search = searchField("Search collections and sheets", "floaterCollectionSearch");
@@ -531,7 +516,6 @@ void buildCollections(FloaterWindow* w, QVBoxLayout* body) {
                 if (const SheetEntry* e = SheetStore::instance().find(sid); e && (nameMatch || matches(*e, q))) sheets << e;
             if (!nameMatch && sheets.isEmpty()) continue;
             ++shown;
-            // Searching opens every collection that has a match; otherwise they open on a click.
             const bool expanded = !q.isEmpty() || open->contains(c.id);
             auto* head = new PickRow(expanded ? "chevron-down" : "chevron-right", c.name,
                                      QStringLiteral("%1 sheet%2").arg(c.sheetIds.size()).arg(c.sheetIds.size() == 1 ? "" : "s"), true);
@@ -575,12 +559,11 @@ void buildCollections(FloaterWindow* w, QVBoxLayout* body) {
     QObject::connect(&SheetStore::instance(), &SheetStore::changed, w, [rebuild] { (*rebuild)(); });
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, [rebuild] { (*rebuild)(); });
 }
-} // namespace
+}
 
-// ================================================================ the window
 FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId, int number)
     : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint), m_kind(kind), m_id(instanceId), m_number(number) {
-    setProperty("shhhFloater", true);   // dialogs it opens are placed for it (FloaterPopups)
+    setProperty("shhhFloater", true);
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_DeleteOnClose);
@@ -634,7 +617,6 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
     setWindowOpacity(m_opacity);
     m_captureMark->setVisible(false);
     if (!kind.resizable && kind.size.isValid()) {
-        // A designed layout: always its own size, no grip.
         setMinimumSize(kind.size);
         setFixedSize(kind.size);
         m_sizeGrip->hide();
@@ -645,12 +627,12 @@ QString FloaterWindow::title() const { return m_number > 1 ? QStringLiteral("%1 
 
 void FloaterWindow::applyFlags() {
     Qt::WindowFlags f = Qt::Tool | Qt::FramelessWindowHint;
-    if (!m_kind.takesFocus && !m_takesKeyboard) f |= Qt::WindowDoesNotAcceptFocus;   // clicking it never takes the game out of the foreground
+    if (!m_kind.takesFocus && !m_takesKeyboard) f |= Qt::WindowDoesNotAcceptFocus;
     if (m_onTop) f |= Qt::WindowStaysOnTopHint;
     if (windowFlags() == f) return;
     const bool visible = isVisible();
     const QRect g = geometry();
-    setWindowFlags(f);   // a new native window: its capture setting is applied again when shown
+    setWindowFlags(f);
     if (visible) {
         setGeometry(g);
         show();
@@ -697,8 +679,6 @@ void FloaterWindow::saveState() const {
     s.setValue(key(m_id, "hideFromCapture"), m_hideCapture);
 }
 
-// Where a new floater goes: its own place if it had one and it's on a screen, else the top
-// right, stepping down and left past floaters already there so none hides another.
 QRect FloaterWindow::freePlace(const QSize& size) const {
     QScreen* screen = QGuiApplication::primaryScreen();
     const QRect area = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 720);
@@ -725,7 +705,7 @@ void FloaterWindow::present() {
         bool onScreen = false;
         for (QScreen* sc : QGuiApplication::screens()) onScreen |= saved.isValid() && sc->availableGeometry().intersects(saved);
         QRect place = onScreen ? saved : freePlace(m_kind.size.isValid() ? m_kind.size : QSize(320, 220));
-        if (!m_kind.resizable && m_kind.size.isValid()) place.setSize(m_kind.size);   // where it was, at its own size
+        if (!m_kind.resizable && m_kind.size.isValid()) place.setSize(m_kind.size);
         setGeometry(place);
     }
     show();
@@ -742,7 +722,6 @@ void FloaterWindow::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     if (CaptureExclusion::isOpaque(this)) {
-        // Hidden from capture: no transparent margin for a shadow (Windows 11 draws its own).
         Glass::instance().paint(p, this, rect(), 0, t.menu, QColor(), Glass::Layer::Floating);
         p.setPen(t.borderStrong);
         p.setBrush(Qt::NoBrush);
@@ -773,7 +752,6 @@ void FloaterWindow::mouseMoveEvent(QMouseEvent* e) {
 void FloaterWindow::mouseReleaseEvent(QMouseEvent*) {
     if (!m_dragging) return;
     m_dragging = false;
-    // Snaps to the screen's edges, and never ends up where it can't be reached.
     QScreen* screen = QGuiApplication::screenAt(geometry().center());
     if (!screen) screen = QGuiApplication::primaryScreen();
     if (!screen) return;
@@ -821,7 +799,6 @@ void FloaterWindow::showMenu(const QPoint& globalPos) {
         state->setEnabled(false);
     }
     if (m_kind.id == QLatin1String("piano")) {
-        // How its notes move (shared by every Piano floater, as in Settings › Piano keys).
         auto* motion = new Menu(&m);
         motion->setTitle("Notes");
         const ViewerStyle::PianoMotion now = ViewerStyle::current().pianoMotion;
@@ -857,14 +834,11 @@ void FloaterWindow::setTakesKeyboard(bool on) {
 
 void FloaterWindow::closeEvent(QCloseEvent* e) {
     if (canClose && !canClose()) { e->ignore(); return; }
-    // Closed by you: it's gone for good, with its settings. (Quitting shhh doesn't close
-    // floaters this way, so the ones still open come back next time.)
     Paths::settings().remove(QStringLiteral("floaters/%1").arg(m_id));
     emit closed(m_id);
     e->accept();
 }
 
-// ================================================================== manager
 FloaterManager& FloaterManager::instance() {
     static FloaterManager m;
     return m;
@@ -873,7 +847,6 @@ FloaterManager& FloaterManager::instance() {
 namespace {
 constexpr int kHotkeyId = 0x5A11;
 
-// WM_HOTKEY for the floaters' shortcut, wherever the keyboard focus is.
 class HotkeyFilter : public QObject, public QAbstractNativeEventFilter {
 public:
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
@@ -893,7 +866,6 @@ public:
 };
 
 #ifdef Q_OS_WIN
-// The Windows key code for a Qt key, for the keys a shortcut can use (0 = not supported).
 UINT virtualKey(int key) {
     if ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9)) return UINT(key);
     if (key >= Qt::Key_F1 && key <= Qt::Key_F24) return UINT(VK_F1 + (key - Qt::Key_F1));
@@ -911,9 +883,8 @@ UINT virtualKey(int key) {
     }
 }
 #endif
-} // namespace
+}
 
-// ------------------------------------------------------------ popups of floaters
 namespace FloaterPopups {
 namespace {
 class Filter : public QObject {
@@ -926,7 +897,6 @@ protected:
         if (!w->isWindow() || w->windowType() == Qt::Popup || w->windowType() == Qt::ToolTip || !floaterOf(w)) return false;
         if (w->property("shhhFloater").toBool()) return false;
         place(w);
-        // Some dialogs settle their size as they show (message boxes): centered again once they have.
         QPointer<QWidget> guard(w);
         QMetaObject::invokeMethod(w, [guard] { if (guard && guard->isVisible()) place(guard); }, Qt::QueuedConnection);
         return false;
@@ -952,16 +922,14 @@ void place(QWidget* dialog) {
     if (!floater) return;
     QScreen* screen = floater->screen() ? floater->screen() : QGuiApplication::primaryScreen();
     if (screen) {
-        // The whole window, title bar included (move() places its frame).
         QRect g = dialog->frameGeometry();
         g.moveCenter(screen->availableGeometry().center());
-        dialog->move(g.topLeft());   // (marks it placed: Qt doesn't center it over the floater again)
+        dialog->move(g.topLeft());
     }
-    // Above its floater whatever else stays on top (other floaters, the game) — never behind.
     if (floater->windowFlags().testFlag(Qt::WindowStaysOnTopHint))
         if (QWindow* h = dialog->windowHandle()) h->setFlags(h->flags() | Qt::WindowStaysOnTopHint);
 }
-} // namespace FloaterPopups
+}
 
 FloaterManager::FloaterManager() {
     FloaterPopups::install();
@@ -972,6 +940,8 @@ FloaterManager::FloaterManager() {
         {"pitch", "Transpose & octave", "sound", "Transpose and Octave, shown and changed from over your game.", QSize(280, 170), false, buildPitch, false},
         {"piano", "Piano", "piano", "Notes falling onto a piano keyboard, each key lit as it plays.", QSize(560, 300), false, buildPiano},
         {"current-sheet", "Current sheet", "eye", "The loaded sheet as written, following playback; click a note to play from it.", QSize(380, 320), false, buildCurrentSheetFloater},
+        {"session", "Session", "settings", "The Autoplayer's Session box — playing, sound, MIDI, sheet and target — kept in sync with the one in the Autoplayer.",
+         QSize(380, 600), true, buildSession},
         {"recorder", "Recorder", "record", "Record your session — what shhh plays and the keys you play — then keep it or make it a sheet.", QSize(340, 190), false, buildRecorderFloater, false},
     };
     auto* filter = new HotkeyFilter;
@@ -1006,7 +976,6 @@ FloaterWindow* FloaterManager::find(const QString& instanceId) const {
 FloaterWindow* FloaterManager::open(const QString& kindId) {
     const FloaterKind* k = kind(kindId);
     if (!k) return nullptr;
-    // The lowest number not in use: "Next note", "Next note 2", …
     QSet<int> used;
     for (FloaterWindow* w : openFloaters()) if (w->kindId() == kindId) used.insert(w->property("number").toInt());
     int number = 1;
@@ -1064,7 +1033,7 @@ void FloaterManager::restore() {
 
 void FloaterManager::hideAll() {
     for (FloaterWindow* w : openFloaters()) if (w->isVisible()) { w->saveState(); w->hide(); }
-    FloatingViewers::instance().hideAll();   // every Visual Viewer floater too
+    FloatingViewers::instance().hideAll();
     emit changed();
 }
 
@@ -1084,7 +1053,6 @@ void FloaterManager::showAll() {
     const QVector<FloaterWindow*> windows = openFloaters();
     auto& viewers = FloatingViewers::instance();
     if (windows.isEmpty() && viewers.hiddenCount() == 0) {
-        // None open: the set closed last comes back, each kind as a new floater.
         for (const QString& k : Paths::settings().value("floaters/lastSet").toStringList()) open(k);
         return;
     }
@@ -1115,7 +1083,7 @@ QKeySequence FloaterManager::hotkey() const {
 
 bool FloaterManager::setHotkey(const QKeySequence& keys, QString* error) {
     if (!registerHotkey(keys, error)) {
-        registerHotkey(hotkey(), nullptr);   // keep the one that worked
+        registerHotkey(hotkey(), nullptr);
         return false;
     }
     Paths::settings().setValue("floaters/hotkey", keys.toString());
@@ -1134,6 +1102,10 @@ bool FloaterManager::registerHotkey(const QKeySequence& keys, QString* error) {
     if (!vk) { if (error) *error = QStringLiteral("Use a letter, a digit, F1–F24 or a key like Insert or Pause"); return false; }
     if (!(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !(vk >= VK_F1 && vk <= VK_F24)) {
         if (error) *error = QStringLiteral("Add Ctrl or Alt, so the shortcut doesn't take a key the game needs");
+        return false;
+    }
+    if (!(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::ShiftModifier)) && Preferences::instance().isAnyBound(vk)) {
+        if (error) *error = QStringLiteral("%1 is one of your playback keys (Keyboard Shortcuts › Keys)").arg(keys.toString(QKeySequence::NativeText));
         return false;
     }
     UINT m = MOD_NOREPEAT;

@@ -95,21 +95,17 @@ SheetReport analyzeSheet(const Notation::Sheet& sheet, const Timing::Plan& plan)
     r.humanizedShiftMs = n > 1 ? shift / (n - 1) : 0;
     r.notesPerSecond = r.durationMs > 0 ? n * 1000.0 / r.durationMs : 0;
     r.gapHistogram = histogram(r.gapSeries, 12);
-    // Most used keys.
     for (auto it = keyUse.begin(); it != keyUse.end(); ++it) r.topKeys.push_back({QString(it.key()), it.value()});
     std::sort(r.topKeys.begin(), r.topKeys.end(), [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
     if (r.topKeys.size() > 10) r.topKeys.resize(10);
-    // Density: notes starting in each twentieth of the sheet's time.
     constexpr int kSlices = 20;
     r.density.fill(0.0, kSlices);
     const double sliceMs = std::max<double>(1.0, double(r.durationMs) / kSlices);
     for (int i = 0; i < n; ++i) r.density[std::clamp(int(plan.notes[i].startMs / sliceMs), 0, kSlices - 1)] += 1;
     for (double& d : r.density) d = d * 1000.0 / sliceMs;
-    // Unusual stretches: delays far from the median of the notes around them (a window of
-    // 9), pauses at least three times as long, rushes under a third. Neighbours join up.
     if (r.gapSeries.size() >= 6) {
         const int g = int(r.gapSeries.size());
-        QVector<int> flag(g, 0);   // 1 long, -1 short
+        QVector<int> flag(g, 0);
         for (int i = 0; i < g; ++i) {
             QVector<int> window;
             for (int k = std::max(0, i - 4); k <= std::min(g - 1, i + 4); ++k) if (k != i) window << r.gapSeries[k];
@@ -130,7 +126,7 @@ SheetReport analyzeSheet(const Notation::Sheet& sheet, const Timing::Plan& plan)
                 extreme = kind > 0 ? std::max(extreme, r.gapSeries[j]) : std::min(extreme, r.gapSeries[j]);
             }
             UnusualSection u;
-            u.first = i + 1;   // gapSeries[i] is the delay before note i + 1
+            u.first = i + 1;
             u.last = j + 1;
             u.atMs = plan.notes[u.first].startMs;
             const int count = j - i + 1;
@@ -142,7 +138,6 @@ SheetReport analyzeSheet(const Notation::Sheet& sheet, const Timing::Plan& plan)
             i = j + 1;
         }
     }
-    // Repeated phrases.
     r.patterns = Timing::findPatterns(displays);
     for (const auto& p : r.patterns) r.patternNotes += int(p.notes.size() * p.starts.size());
     if (r.patterns.size() > 6) r.patterns.resize(6);
@@ -153,7 +148,7 @@ PlayingReport analyzePlaying(const QVector<PlaybackSession>& sessions, const QSt
     PlayingReport r;
     QVector<int> all;
     bool latest = true;
-    for (const PlaybackSession& s : sessions) {   // newest first
+    for (const PlaybackSession& s : sessions) {
         if (s.intervalsMs.isEmpty()) continue;
         if (!sheetId.isEmpty() && s.sheetId != sheetId) continue;
         if (!mode.isEmpty() && s.mode != mode) continue;
@@ -167,4 +162,4 @@ PlayingReport analyzePlaying(const QVector<PlaybackSession>& sessions, const QSt
     return r;
 }
 
-} // namespace Analysis
+}

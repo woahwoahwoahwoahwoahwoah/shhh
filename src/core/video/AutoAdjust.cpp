@@ -1,5 +1,5 @@
 #include "AutoAdjust.h"
-#include "core/audio/Transcription.h"   // noteName
+#include "core/audio/Transcription.h"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,6 @@
 
 namespace Video {
 
-// ================================================================== pictures
 void addSample(Samples* s, const Picture& p) {
     if (p.isNull()) return;
     if (s->isEmpty()) {
@@ -42,7 +41,7 @@ bool takeSamples(File& video, double from, double to, Samples* out, const std::a
     *out = Samples{};
     const double end = to > 0 && video.seconds() > 0 ? std::min(to, video.seconds()) : to > 0 ? to : video.seconds();
     Picture p;
-    if (!(end > from)) {   // the file doesn't say how long it is: from its start on
+    if (!(end > from)) {
         double next = from;
         while (int(out->rgb.size()) < kSamples && video.next(&p, 0, -1, error)) {
             if (*cancel) return false;
@@ -52,7 +51,6 @@ bool takeSamples(File& video, double from, double to, Samples* out, const std::a
             if (progress) progress(double(out->rgb.size()) / kSamples);
         }
     } else {
-        // Not the very beginning and end, where titles are.
         QString why;
         for (int i = 0; i < kSamples; ++i) {
             if (*cancel) return false;
@@ -69,7 +67,6 @@ bool takeSamples(File& video, double from, double to, Samples* out, const std::a
     return true;
 }
 
-// ==================================================================== colors
 namespace {
 struct Rgb { double r = 0, g = 0, b = 0; };
 double luma(QRgb c) { return 0.299 * qRed(c) + 0.587 * qGreen(c) + 0.114 * qBlue(c); }
@@ -86,7 +83,6 @@ QRgb medianColor(QVector<QRgb> colors) {
     return qRgb(m[0], m[1], m[2]);
 }
 
-// One color, or two when it comes in a lighter and a darker shade (a key that glows as it's struck).
 QVector<QRgb> shades(QVector<QRgb> colors) {
     if (colors.isEmpty()) return {};
     std::sort(colors.begin(), colors.end(), [](QRgb a, QRgb b) { return luma(a) < luma(b); });
@@ -94,7 +90,7 @@ QVector<QRgb> shades(QVector<QRgb> colors) {
     if (n >= 12 && luma(colors[n * 85 / 100]) - luma(colors[n * 15 / 100]) > 60) return {medianColor(colors.mid(0, n / 2)), medianColor(colors.mid(n / 2))};
     return {medianColor(colors)};
 }
-} // namespace
+}
 
 QVector<Light> learnLights(const QVector<Look>& lit, int least) {
     if (lit.isEmpty()) return {};
@@ -106,7 +102,7 @@ QVector<Light> learnLights(const QVector<Look>& lit, int least) {
     for (int i = 0; i < lit.size(); ++i) {
         const QRgb c = lit[i].color;
         const int r = qRed(c), g = qGreen(c), b = qBlue(c), hi = std::max({r, g, b}), d = hi - std::min({r, g, b});
-        if (d < 28) continue;                        // gray: a shadow, a spark, or keys lit in white
+        if (d < 28) continue;
         double h = hi == r ? double(g - b) / d : hi == g ? 2 + double(b - r) / d : 4 + double(r - g) / d;
         if (h < 0) h += 6;
         bin[i] = std::clamp(int(h * 12), 0, 71);
@@ -141,7 +137,7 @@ QVector<Light> learnLights(const QVector<Look>& lit, int least) {
                 double low = peak;
                 for (int o = 1; o <= 6; ++o) {
                     const size_t i = size_t((top + step * o + 144) % 72);
-                    if (taken[i] || smooth[i] < 0.08 * peak || smooth[i] > 1.6 * low) break;   // (rising again: the next color's)
+                    if (taken[i] || smooth[i] < 0.08 * peak || smooth[i] > 1.6 * low) break;
                     low = std::min(low, smooth[i]);
                     mine[i] = true;
                 }
@@ -154,13 +150,12 @@ QVector<Light> learnLights(const QVector<Look>& lit, int least) {
         if (groups.isEmpty()) return {};
     }
     std::sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.pitch / a.n < b.pitch / b.n; });
-    const bool rainbow = groups.size() > 6;          // a color for every pitch: they don't tell hands apart
+    const bool rainbow = groups.size() > 6;
     QVector<Light> out;
     for (int h = 0; h < groups.size(); ++h) {
         const Group& g = groups[h];
         const int hand = rainbow ? 0 : h;
         QVector<QRgb> white = shades(g.white), black = shades(g.black);
-        // Not seen on the other kind of key: what it most likely looks like there.
         if (white.isEmpty()) for (QRgb c : black) white << qRgb(qRed(c) + (255 - qRed(c)) * 3 / 10, qGreen(c) + (255 - qGreen(c)) * 3 / 10, qBlue(c) + (255 - qBlue(c)) * 3 / 10);
         if (black.isEmpty()) for (QRgb c : white) black << qRgb(qRed(c) * 62 / 100, qGreen(c) * 62 / 100, qBlue(c) * 62 / 100);
         for (QRgb c : white) out << Light{c, false, hand, true};
@@ -169,14 +164,12 @@ QVector<Light> learnLights(const QVector<Look>& lit, int least) {
     return out;
 }
 
-// ================================================================== keyboard
 namespace {
-// The video at rest: every pixel's median over the samples, so falling notes and lit keys aren't in it.
 struct Plane {
     int w = 0, h = 0;
     std::vector<std::uint8_t> rgb;
     std::vector<float> light;
-    double tilt = 0;                                  // rows follow it: y grows by this per pixel across
+    double tilt = 0;
     const std::uint8_t* at(int x, int y) const { return rgb.data() + (size_t(y) * size_t(w) + size_t(x)) * 3; }
     float lum(double x, double y) const {
         const int xi = std::clamp(int(std::lround(x)), 0, w - 1), yi = int(std::lround(y + (x - w / 2.0) * tilt));
@@ -201,16 +194,14 @@ Plane atRest(const Samples& s) {
     return p;
 }
 
-// Black keys come in twos and threes: the steps between their centers go short, long, short, short,
-// long, from C sharp on. Nothing else in a picture does that over octaves.
 constexpr bool kLong[5] = {false, true, false, false, true};
 constexpr int kSemitone[5] = {1, 3, 6, 8, 10};
 
 struct Row {
     int y = 0;
-    int phase = 0;                                    // which of the five the first of `centers` is
+    int phase = 0;
     QVector<double> centers, widths;
-    double step = 0, bright = 0, dark = 0;            // the short step; how light white and black are in it
+    double step = 0, bright = 0, dark = 0;
     int n() const { return int(centers.size()); }
 };
 
@@ -239,7 +230,6 @@ Row readRow(const Plane& p, int y) {
         dark = now;
     }
     if (runs.size() < 7) return row;
-    // Black keys are all as wide: the width most of the runs share.
     double width = 0;
     int most = 0;
     for (const Run& r : runs) {
@@ -256,7 +246,6 @@ Row readRow(const Plane& p, int y) {
     for (int i = 1; i < keys.size(); ++i) steps << keys[i].center() - keys[i - 1].center();
     QVector<double> sorted = steps;
     std::sort(sorted.begin(), sorted.end());
-    // Three of five steps are short ones: so is the middle one (and those like it average it out).
     double step = sorted[sorted.size() / 2];
     double sum = 0;
     int near = 0;
@@ -274,7 +263,7 @@ Row readRow(const Plane& p, int y) {
             if (length > best) { best = length; from = i - length + 1; phase = (ph + from) % 5; }
         }
     }
-    if (best < 6) return row;                         // (seven keys: more than an octave of them)
+    if (best < 6) return row;
     row.phase = phase;
     row.step = step;
     for (int i = from; i <= from + best; ++i) { row.centers << keys[i].center(); row.widths << keys[i].width(); }
@@ -286,7 +275,7 @@ struct Band { int first = 0, last = 0; double weight = 0; QVector<Row> rows; };
 Band bestBand(const Plane& p) {
     Band best, now;
     int missed = 0;
-    const auto close = [&] { if (now.rows.size() >= 3 && now.weight >= best.weight) best = now; now = Band{}; missed = 0; };   // (of two alike, the lower one)
+    const auto close = [&] { if (now.rows.size() >= 3 && now.weight >= best.weight) best = now; now = Band{}; missed = 0; };
     for (int y = 0; y < p.h; ++y) {
         const Row r = readRow(p, y);
         const bool same = r.n() && !now.rows.isEmpty() && std::abs(r.step - now.rows.last().step) < 0.1 * r.step;
@@ -305,7 +294,6 @@ Band bestBand(const Plane& p) {
     return best;
 }
 
-// Least squares of up to three unknowns.
 bool solve(double a[3][4], double* out) {
     for (int i = 0; i < 3; ++i) {
         int pivot = i;
@@ -328,8 +316,6 @@ double median(QVector<double> v) {
     return v[v.size() / 2];
 }
 
-// Where in a range of rows the keys' centers differ least from each other (no letter, glow or shadow
-// on them), near where `wanted` of the way down it is.
 double calmRow(const Plane& p, const QVector<double>& centers, double from, double to, double wanted) {
     if (to - from < 2) return (from + to) / 2;
     double best = 1e9, at = (from + to) / 2;
@@ -346,7 +332,7 @@ double calmRow(const Plane& p, const QVector<double>& centers, double from, doub
     }
     return at;
 }
-} // namespace
+}
 
 Adjustment findKeyboard(const Samples& s) {
     Adjustment out;
@@ -355,7 +341,6 @@ Adjustment findKeyboard(const Samples& s) {
     Plane p = atRest(s);
     out.rest = QImage(p.rgb.data(), p.w, p.h, p.w * 3, QImage::Format_RGB888).copy();
     Band band = bestBand(p);
-    // Not level? A little turned, then.
     if (band.weight < 40 || band.rows.size() < 6) {
         Band better = band;
         double tilt = 0;
@@ -373,7 +358,6 @@ Adjustment findKeyboard(const Samples& s) {
     }
     out.found = true;
 
-    // The black keys: each one's middle, over all the rows it's in.
     const Row& longest = *std::max_element(band.rows.begin(), band.rows.end(), [](const Row& a, const Row& b) { return a.n() < b.n(); });
     const int n = longest.n();
     QVector<double> centers, widths;
@@ -384,14 +368,12 @@ Adjustment findKeyboard(const Samples& s) {
         centers << median(c);
         widths << median(w);
     }
-    // Its rows: where most of them are (the ends of the keys can be rounded, or glow).
     int top = band.last, blackEnd = band.first;
     for (const Row& r : band.rows) if (r.n() >= 0.6 * n) { top = std::min(top, r.y); blackEnd = std::max(blackEnd, r.y); }
     const double bright = median([&] { QVector<double> v; for (const Row& r : band.rows) v << r.bright; return v; }());
     const double dark = median([&] { QVector<double> v; for (const Row& r : band.rows) v << r.dark; return v; }());
     const double mid = (bright + dark) / 2;
 
-    // The keys between them: where the first C is, how wide a white key, how far black ones sit to the side.
     static constexpr double kAlong[5] = {0, 2, 3, 4.5, 6}, kSide[5] = {1, -1, 1, 0, -1};
     double m[3][4]{};
     for (int j = 0; j < n; ++j) {
@@ -410,10 +392,9 @@ Adjustment findKeyboard(const Samples& s) {
     for (int j = 0; j < n; ++j) { const double d = std::abs(centers[j] - blackAt(longest.phase + j)); square += d * d; worst = std::max(worst, d); }
     const double off = std::sqrt(square / n) / white;
 
-    // The white keys below them, down to where they end.
     QVector<double> inner;
     const int lastBlack = longest.phase + n - 1;
-    static constexpr int kWhiteLeft[5] = {0, 1, 3, 4, 5};                    // the white key just left of each black one
+    static constexpr int kWhiteLeft[5] = {0, 1, 3, 4, 5};
     int iL = 7 * (longest.phase / 5) + kWhiteLeft[longest.phase % 5], iR = 7 * (lastBlack / 5) + kWhiteLeft[lastBlack % 5] + 1;
     for (int i = iL; i <= iR; ++i) inner << c0 + white * i;
     int bottom = blackEnd, misses = 0;
@@ -426,7 +407,6 @@ Adjustment findKeyboard(const Samples& s) {
     const double whiteTall = bottom - blackEnd;
     const bool noWhites = whiteTall < 4;
 
-    // The lines between white keys, where they can be seen, say best where each one is.
     if (!noWhites) {
         QVector<double> column(p.w);
         const int a = blackEnd + std::max(2, int(0.15 * whiteTall)), b = blackEnd + std::max(3, int(0.75 * whiteTall));
@@ -444,7 +424,6 @@ Adjustment findKeyboard(const Samples& s) {
                 if (d > deepest) { deepest = d; at = x; }
             }
             if (deepest < 4) continue;
-            // (Between pixels: where the dip's middle is.)
             const int x = int(at);
             if (x > 0 && x + 1 < p.w) {
                 const double l = column[x - 1], c = column[x], r = column[x + 1], bend = l - 2 * c + r;
@@ -461,7 +440,6 @@ Adjustment findKeyboard(const Samples& s) {
             if (std::abs(w2 - white) < 0.03 * white && std::abs((c2 + w2 * (iL + iR) / 2) - (c0 + white * (iL + iR) / 2)) < 0.3 * white) {
                 white = w2;
                 c0 = c2;
-                // Where the black ones sit between them, then.
                 double side = 0, k = 0;
                 for (int j = 0; j < n; ++j) {
                     const int i = longest.phase + j;
@@ -475,7 +453,6 @@ Adjustment findKeyboard(const Samples& s) {
     }
     ratio = std::clamp(ratio, 0.05, 0.75);
 
-    // Outward, as long as there are keys: white where a white one would be, dark where a black one would.
     const double blackRow = top + 0.5 * (blackEnd - top), whiteRow = noWhites ? blackEnd - 2 : blackEnd + 0.45 * whiteTall;
     const auto isWhiteThere = [&](int i) {
         const double x = c0 + white * i;
@@ -484,16 +461,15 @@ Adjustment findKeyboard(const Samples& s) {
         for (int o = -2; o <= 2; ++o) sum += p.lum(x + o * 0.1 * white, whiteRow);
         return sum / 5 > dark + 0.65 * (bright - dark);
     };
-    const auto isBlackThere = [&](int i) {           // the i-th black one from C sharp of octave 0
+    const auto isBlackThere = [&](int i) {
         const double x = blackAt(i);
         return x < 0 || x > p.w - 1 || p.lum(x, blackRow) < mid;
     };
-    const auto blackBetween = [](int i) -> int {     // the black one between white i and i + 1 (−1000: E–F and B–C have none)
+    const auto blackBetween = [](int i) -> int {
         const int o = int(std::floor(i / 7.0)), k = i - 7 * o;
         static constexpr int which[7] = {0, 1, -1, 2, 3, 4, -1};
         return which[k] < 0 ? -1000 : 5 * o + which[k];
     };
-    // (blackAt counts from octave 0: for what's before it, octave by octave the other way.)
     const auto blackOk = [&](int i) {
         const int b = blackBetween(i);
         if (b == -1000) return true;
@@ -506,7 +482,6 @@ Adjustment findKeyboard(const Samples& s) {
     while (iR < 120 && isWhiteThere(iR + 1) && blackOk(iR)) ++iR;
     const bool cutLeft = c0 + white * (iL - 0.5) < 0.35 * white, cutRight = c0 + white * (iR + 0.5) > p.w - 1 - 0.35 * white;
 
-    // Which notes they are. The picture says which is C; how many there are says which C, most of the time.
     const int whites = iR - iL + 1, firstStep = ((iL % 7) + 7) % 7, lastStep = ((iR % 7) + 7) % 7;
     static constexpr int kWhiteSemitone[7] = {0, 2, 4, 5, 7, 9, 11};
     int first = -1;
@@ -514,10 +489,9 @@ Adjustment findKeyboard(const Samples& s) {
     struct Piano { int whites, step, midi; };
     for (const Piano& k : {Piano{52, 5, 21}, Piano{45, 2, 28}, Piano{43, 2, 28}, Piano{36, 0, 36}, Piano{29, 0, 36}, Piano{75, 0, 0}})
         if (whites == k.whites && firstStep == k.step) { first = k.midi; sure = k.whites == 29 ? 0.8 : 0.95; }
-    if (first < 0 && firstStep == 5 && whites >= 36 && whites < 52) { first = 21; sure = 0.85; }               // a piano cut off on the right
-    if (first < 0 && lastStep == 0 && whites >= 36 && whites < 52) { first = whiteAt(108, -(whites - 1)); sure = 0.85; }   // on the left
+    if (first < 0 && firstStep == 5 && whites >= 36 && whites < 52) { first = 21; sure = 0.85; }
+    if (first < 0 && lastStep == 0 && whites >= 36 && whites < 52) { first = whiteAt(108, -(whites - 1)); sure = 0.85; }
     if (first < 0) {
-        // The octave that puts the middle of it nearest to the middle of most music.
         double near = 1e9;
         for (int o = 0; o < 10; ++o) {
             const int f = 12 * o + kWhiteSemitone[firstStep], l = whiteAt(f, whites - 1);
@@ -529,11 +503,10 @@ Adjustment findKeyboard(const Samples& s) {
         sure = 0.5;
     }
 
-    // Into the video's own pixels.
     const double k = s.scale, shift = (k - 1) / 2;
     const auto big = [&](double v) { return v * k + shift; };
     const double middle = p.w / 2.0;
-    const auto level = [&](double y, double x) { return y + (x - middle) * p.tilt; };   // a tilted row's height at x
+    const auto level = [&](double y, double x) { return y + (x - middle) * p.tilt; };
     Keyboard& key = out.keyboard;
     key = Keyboard{};
     key.picture = s.picture;
@@ -555,14 +528,12 @@ Adjustment findKeyboard(const Samples& s) {
     const double by = calmRow(p, blackCenters, top + 0.4 * blackTall, blackEnd - std::max(1.0, 0.14 * blackTall), 0.55);
     key.whiteY = big(level(wy, x0));
     key.blackY = big(level(by, x0));
-    // Keys that sit elsewhere than an even keyboard has them.
     for (int j = 0; j < n; ++j) {
         const int i = longest.phase + j, midi = first + 12 * (i / 5) + kSemitone[i % 5] - (12 * int(std::floor(iL / 7.0)) + kWhiteSemitone[firstStep]);
         const double d = centers[j] - (c0 + white * (7.0 * (i / 5) + kAlong[i % 5]) + white * ratio * kSide[i % 5]);
         if (std::abs(d) > 0.1 * white && key.contains(midi)) key.moved.insert(midi, QPointF(d * k, 0));
     }
 
-    // ---- The colors: every key in every sample that isn't as it is at rest.
     QVector<Look> lit;
     int hidden = 0;
     const int rx = std::max(0, int(std::lround(0.14 * white))), ry = std::max(1, int(std::lround(0.1 * white)));
@@ -585,15 +556,13 @@ Adjustment findKeyboard(const Samples& s) {
             const QRgb c = patch(rgb, key.point(midis[i]), isBlack(midis[i]) ? std::max(0, rx - 1) : rx);
             if (apart(c, rest[i]) > 45) now << Look{midis[i], c, rest[i]};
         }
-        if (now.size() > 0.35 * midis.size()) ++hidden;       // a title, a fade: not the keyboard
+        if (now.size() > 0.35 * midis.size()) ++hidden;
         else lit << now;
     }
     key.lights = learnLights(lit, 2);
 
-    // ---- How sure all that is.
     double c = 1;
     out.facts << QStringLiteral("%1 (%2 white keys, %3 pixels wide)").arg(key.rangeText()).arg(whites).arg(key.whiteWidth(), 0, 'f', 1);
-    // (All 88 keys in the picture: there are none beyond.)
     if ((cutLeft || cutRight) && key.last - key.first < 87) out.facts << QStringLiteral("The keyboard goes on past the picture's %1").arg(cutLeft && cutRight ? QStringLiteral("edges") : cutLeft ? QStringLiteral("left edge") : QStringLiteral("right edge"));
     if (std::abs(key.angle) > 0.2) out.facts << QStringLiteral("It's turned by %1°").arg(key.angle, 0, 'f', 1);
     const int hands = key.hands();
@@ -615,4 +584,4 @@ Adjustment findKeyboard(const Samples& s) {
     return out;
 }
 
-} // namespace Video
+}

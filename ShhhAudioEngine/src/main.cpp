@@ -197,7 +197,7 @@ int run(std::vector<string> args) {
     }
     return 0;
 }
-} // namespace
+}
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
 #else

@@ -9,10 +9,6 @@ class QVBoxLayout;
 class SegmentedControl;
 class Toggle;
 
-// Advanced Auto-Check Notes, as it looks in both Transcribers: a button that looks over the notes
-// found, then what it found as a list — what's wrong, why it thinks so, what it would do — each
-// applied, looked at or skipped by you. Nothing changes on its own. What's checked and how is the
-// page's (Audio::checkNotes, Transcribe::checkScore).
 namespace TranscribeUi {
 
 class ProgressLine;
@@ -20,20 +16,19 @@ class ProgressLine;
 struct Suggestion {
     int id = 0;
     bool likely = false;
-    QString kind;                // "Missing note", "Pitch"…
-    QString title, why, fix;     // what's wrong, how that was found, what applying it does
-    QString where;               // "0:41.2", "Page 2"
+    QString kind;
+    QString title, why, fix;
+    QString where;
 };
 
 class CheckPanel : public QWidget {
     Q_OBJECT
 public:
-    // `about`: what it compares the notes with. `name`: for the parts' object names ("audio", "pdf").
     CheckPanel(const QString& name, const QString& about, QWidget* parent = nullptr);
-    void reset();                                        // nothing checked yet
-    void setChecking(double progress);                   // 0–1
-    void setResults(const QVector<Suggestion>& all);     // the list as it is now (the first time, or after a change)
-    void setProblem(const QString& text);                // it couldn't be done: why
+    void reset();
+    void setChecking(double progress);
+    void setResults(const QVector<Suggestion>& all);
+    void setProblem(const QString& text);
     void setAutomatic(bool on);
     bool automatic() const;
     enum class State { Idle, Checking, Results, Problem };
@@ -43,7 +38,7 @@ public:
 signals:
     void check();
     void cancel();
-    void lookAt(int id);                                 // point at it, and play or open it there
+    void lookAt(int id);
     void apply(int id);
     void skip(int id);
     void applyLikely();
@@ -55,7 +50,7 @@ private:
     QString m_name;
     State m_state = State::Idle;
     QVector<Suggestion> m_all;
-    int m_shown = 0;                                     // rows made so far: more as asked
+    int m_shown = 0;
     Button *m_check = nullptr, *m_cancel = nullptr, *m_applyLikely = nullptr, *m_more = nullptr;
     Toggle* m_automatic = nullptr;
     QLabel* m_summary = nullptr;
@@ -65,4 +60,4 @@ private:
     QVBoxLayout* m_rows = nullptr;
 };
 
-} // namespace TranscribeUi
+}

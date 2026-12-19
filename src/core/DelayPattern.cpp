@@ -39,7 +39,7 @@ bool DelayPattern::parse(const QString& text, DelayPattern* out, QString* error,
         return true;
     };
     skipSpace();
-    if (i >= t.size()) { if (out) *out = result; return true; }   // empty: no pattern
+    if (i >= t.size()) { if (out) *out = result; return true; }
     while (true) {
         ++itemNo;
         Item item;
@@ -68,7 +68,7 @@ bool DelayPattern::parse(const QString& text, DelayPattern* out, QString* error,
         if (t[i] != u';') return fail(i, QStringLiteral("Unexpected “%1”: separate delays with ;").arg(t[i]));
         ++i;
         skipSpace();
-        if (i >= t.size()) break;   // a trailing ; is fine
+        if (i >= t.size()) break;
     }
     if (out) *out = result;
     return true;

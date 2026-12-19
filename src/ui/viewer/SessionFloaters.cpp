@@ -12,6 +12,9 @@
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
+#include "ui/viewer/OctaveMarkPaint.h"
+#include "core/MidiDevices.h"
+#include "core/Preferences.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -38,7 +41,6 @@
 #include <array>
 #include <cmath>
 
-// ================================================================ recorder
 namespace {
 QString timerText(qint64 ms) {
     ms = std::max<qint64>(0, ms);
@@ -47,11 +49,10 @@ QString timerText(qint64 ms) {
 
 QFont digits(int px) {
     QFont f = uiFont(px, QFont::DemiBold, true);
-    f.setFeature(QFont::Tag("tnum"), 1);   // figures of one width: the time doesn't jitter
+    f.setFeature(QFont::Tag("tnum"), 1);
     return f;
 }
 
-// The big button: a red dot to record; while recording, a stop square in a softly pulsing ring.
 class RecordButton : public Interactive {
 public:
     RecordButton() {
@@ -77,7 +78,6 @@ protected:
         const auto s = Recorder::instance().state();
         const QPointF c(width() / 2.0, height() / 2.0);
         const QColor red = t.danger;
-        // The ring: a pulse while recording.
         if (s == Recorder::State::Recording) {
             const double k = 0.5 + 0.5 * std::sin(m_phase / 60.0 * 2 * 3.14159265358979);
             p.setPen(Qt::NoPen);
@@ -97,7 +97,6 @@ private:
     int m_phase = 0;
 };
 
-// The time and what the recorder is doing, on an inset display.
 class RecorderDisplay : public QWidget {
 public:
     RecorderDisplay() { setMinimumHeight(64); }
@@ -109,7 +108,6 @@ protected:
         const auto& r = Recorder::instance();
         const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         roundRect(p, box, 10, t.dark ? mix(t.sheet, Qt::black, 0.25) : mix(t.sheet, t.raised, 0.6));
-        // Status: REC (red), PAUSED (amber), READY.
         const bool rec = r.state() == Recorder::State::Recording, paused = r.state() == Recorder::State::Paused;
         const QColor tone = rec ? t.danger : paused ? t.warning : t.text3;
         p.setPen(Qt::NoPen);
@@ -132,8 +130,6 @@ protected:
     }
 };
 
-// A level meter of the notes going in: each note lights the bars by its pitch, low to high,
-// and they fall back — so you see the recording take in what's played.
 class ActivityMeter : public QWidget {
 public:
     ActivityMeter() {
@@ -179,7 +175,7 @@ private:
     std::array<double, 32> m_levels{};
     QTimer m_fall;
 };
-} // namespace
+}
 
 void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     body->setSpacing(8);
@@ -206,8 +202,6 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     auto* list = new Button(QStringLiteral("Recordings"), "list", Button::Ghost, true);
     list->setObjectName("recorderRecordings");
     list->setToolTip(QStringLiteral("Recordings: listen, open, make sheets, delete"));
-    // The latest recording, when it isn't a sheet yet: saving it is one click (where Pause is
-    // while recording) — and the row says so until it's done.
     auto* saveSheet = new Button(QStringLiteral("Save sheet"), "sheets", Button::Primary, true);
     saveSheet->setObjectName("recorderSaveSheet");
     saveSheet->setToolTip(QStringLiteral("Make the latest recording a sheet — you name it"));
@@ -253,7 +247,6 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
         last->setText(r.busy() && !keys->isEmpty() ? *keys : QString());
         last->setToolTip(keys->isEmpty() ? QString() : QStringLiteral("The last keys recorded"));
     };
-    // The time ticks only while it's recording (idle, nothing on the face moves).
     auto* tick = new QTimer(w);
     tick->setInterval(100);
     QObject::connect(tick, &QTimer::timeout, w, [sync] { sync(); });
@@ -270,7 +263,6 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     sync();
 }
 
-// =========================================================== current sheet
 namespace {
 constexpr int kPad = 14;
 double lineHeight(const QFontMetrics& fm) { return std::ceil(fm.height() * 1.6); }
@@ -280,7 +272,7 @@ CurrentSheetView::CurrentSheetView(QWidget* parent) : QWidget(parent) {
     QSizePolicy sp(QSizePolicy::Preferred, QSizePolicy::Preferred);
     sp.setHeightForWidth(true);
     setSizePolicy(sp);
-    setAttribute(Qt::WA_TransparentForMouseEvents);   // viewing: only for reading, nothing here takes a click
+    setAttribute(Qt::WA_TransparentForMouseEvents);
     connect(&Autoplayer::instance(), &Autoplayer::loopChanged, this, [this] { if (m_interactive) update(); });
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::sheetChanged, this, &CurrentSheetView::rebuild);
@@ -292,14 +284,37 @@ CurrentSheetView::CurrentSheetView(QWidget* parent) : QWidget(parent) {
     });
     connect(&ap, &Autoplayer::stateChanged, this, [this] { update(); });
     connect(&Theme::instance(), &Theme::changed, this, [this] { update(); });
+    connect(&Preferences::instance(), &Preferences::changed, this, [this] { rebuildMarks(); });
+    connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] { rebuildMarks(); });
     rebuild();
+}
+
+void CurrentSheetView::rebuildMarks() {
+    QHash<int, int> next;
+    for (const auto& [at, offset] : OctaveMarks::inText(Autoplayer::instance().sheet(), m_text, OctaveMarks::Context::current())) next.insert(at, offset);
+    if (next == m_marks && m_prefix.size() == m_text.size() + 1) return;
+    m_marks = next;
+    const QFontMetrics fm(sheetFont(14));
+    const double cw = std::max(1, fm.horizontalAdvance(QLatin1Char('M')));
+    m_prefix.resize(m_text.size() + 1);
+    m_prefix[0] = 0;
+    for (int i = 0; i < m_text.size(); ++i)
+        m_prefix[i + 1] = m_prefix[i] + cw + OctaveMarks::superscriptWidth(m_marks.value(i), 14);
+    m_laidOutWidth = -1;
+    updateGeometry();
+    update();
+}
+
+double CurrentSheetView::xAt(int rowStart, int index) const {
+    const int a = std::clamp(rowStart, 0, int(m_prefix.size()) - 1), b = std::clamp(index, 0, int(m_prefix.size()) - 1);
+    return kPad + (m_prefix.isEmpty() ? 0.0 : m_prefix[b] - m_prefix[a]);
 }
 
 void CurrentSheetView::rebuild() {
     const auto& ap = Autoplayer::instance();
     const QString before = m_text;
     m_text = ap.displayText();
-    if (m_text != before && !m_selected.isEmpty()) {   // other notes now: the selection no longer applies
+    if (m_text != before && !m_selected.isEmpty()) {
         m_selected.clear();
         m_anchor = -1;
         emit selectionChanged();
@@ -308,10 +323,11 @@ void CurrentSheetView::rebuild() {
     for (Notation::Syntax s : Notation::parse(m_text).syntax) m_syntax << int(s);
     m_spans.clear();
     for (const Notation::Event& e : ap.sheet().events) {
-        // The note's characters in the text shown (kept inside it).
         const int start = std::clamp(e.start, 0, int(m_text.size()));
         m_spans << qMakePair(start, std::clamp(e.length, 0, int(m_text.size()) - start));
     }
+    m_prefix.clear();
+    rebuildMarks();
     m_laidOutWidth = -1;
     updateGeometry();
     update();
@@ -321,22 +337,23 @@ void CurrentSheetView::layoutFor(int width) const {
     const QFontMetrics fm(sheetFont(14));
     const double cw = std::max(1, fm.horizontalAdvance(QLatin1Char('M')));
     m_cols = std::max(8, int((width - 2 * kPad) / cw));
+    const double room = m_cols * cw;
     m_rows.clear();
-    // The sheet's own lines, each wrapped at a space when it's wider than the view.
     int lineStart = 0;
     while (lineStart <= m_text.size()) {
         int lineEnd = int(m_text.indexOf(QLatin1Char('\n'), lineStart));
         if (lineEnd < 0) lineEnd = int(m_text.size());
         int at = lineStart;
         do {
-            int len = std::min(m_cols, lineEnd - at);
+            int len = 0;
+            while (at + len < lineEnd && (len == 0 || xAt(at, at + len + 1) - kPad <= room)) ++len;
             if (at + len < lineEnd) {
                 const int space = int(m_text.lastIndexOf(QLatin1Char(' '), at + len));
                 if (space > at) len = space - at;
             }
             m_rows << Row{at, len};
             at += len;
-            if (at < lineEnd && m_text[at] == QLatin1Char(' ')) ++at;   // the space wrapped at
+            if (at < lineEnd && m_text[at] == QLatin1Char(' ')) ++at;
         } while (at < lineEnd);
         lineStart = lineEnd + 1;
         if (lineEnd >= m_text.size()) break;
@@ -363,11 +380,11 @@ void CurrentSheetView::resizeEvent(QResizeEvent*) { layoutFor(std::max(120, widt
 QPointF CurrentSheetView::charPos(int index) const {
     if (m_laidOutWidth != width()) layoutFor(std::max(120, width()));
     const QFontMetrics fm(sheetFont(14));
-    const double cw = fm.horizontalAdvance(QLatin1Char('M')), lh = lineHeight(fm);
+    const double lh = lineHeight(fm);
     for (int r = 0; r < m_rows.size(); ++r) {
         const Row& row = m_rows[r];
         if (index >= row.start && index < row.start + std::max(1, row.length))
-            return QPointF(kPad + (index - row.start) * cw, kPad + r * lh);
+            return QPointF(xAt(row.start, index), kPad + r * lh);
     }
     return QPointF(-1, -1);
 }
@@ -377,7 +394,8 @@ QRectF CurrentSheetView::noteRect(int index) const {
     const QPointF at = charPos(m_spans[index].first);
     if (at.x() < 0) return {};
     const QFontMetrics fm(sheetFont(14));
-    return QRectF(at, QSizeF(std::max(1, m_spans[index].second) * fm.horizontalAdvance(QLatin1Char('M')), lineHeight(fm)));
+    const int from = m_spans[index].first;
+    return QRectF(at, QSizeF(std::max(1.0, xAt(from, from + std::max(1, m_spans[index].second)) - kPad), lineHeight(fm)));
 }
 
 void CurrentSheetView::setInteractive(bool on) {
@@ -415,14 +433,15 @@ int CurrentSheetView::noteAt(const QPointF& pos) const {
     if (m_text.isEmpty()) return -1;
     if (m_laidOutWidth != width()) layoutFor(std::max(120, width()));
     const QFontMetrics fm(sheetFont(14));
-    const double cw = std::max(1, fm.horizontalAdvance(QLatin1Char('M'))), lh = lineHeight(fm);
+    const double lh = lineHeight(fm);
     const int r = int(std::floor((pos.y() - kPad) / lh));
     if (r < 0 || r >= m_rows.size()) return -1;
-    const int col = int(std::floor((pos.x() - kPad) / cw));
     const Row& row = m_rows[r];
-    if (col < 0 || col >= row.length) return -1;
+    if (pos.x() < kPad) return -1;
+    int col = 0;
+    while (col < row.length && xAt(row.start, row.start + col + 1) <= pos.x()) ++col;
+    if (col >= row.length) return -1;
     const int at = row.start + col;
-    // The note whose characters include it (notes in order of where they start).
     auto it = std::upper_bound(m_spans.begin(), m_spans.end(), at, [](int pos, const QPair<int, int>& span) { return pos < span.first; });
     if (it == m_spans.begin()) return -1;
     --it;
@@ -441,7 +460,6 @@ void CurrentSheetView::setHover(int index) {
         if (index < ap.sheet().events.size())
             for (const auto& st : ap.sheet().events[index].steps)
                 for (const QChar c : st.keys) names << Notation::noteName(Notation::pitchOf(c));
-        // (All at once: a note like %1 — two keys — must never be taken for a placeholder.)
         setToolTip(QStringLiteral("Note %1 · %2%3\nClick: select (Shift: a run, Ctrl: add) · Double-click: play from here · Right-click: more")
                        .arg(QString::number(index + 1), index < ap.sheet().events.size() ? ap.sheet().events[index].display() : QString(),
                             names.isEmpty() ? QString() : QStringLiteral(" (") + names.join(QLatin1Char(' ')) + QStringLiteral(")")));
@@ -463,7 +481,7 @@ void CurrentSheetView::leaveEvent(QEvent* e) {
 void CurrentSheetView::mousePressEvent(QMouseEvent* e) {
     if (!m_interactive || e->button() != Qt::LeftButton) { QWidget::mousePressEvent(e); return; }
     const int i = noteAt(e->position());
-    if (i < 0) {   // a click beside the notes: nothing selected
+    if (i < 0) {
         if (!(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))) setSelection({});
         return;
     }
@@ -514,16 +532,13 @@ void CurrentSheetView::paintEvent(QPaintEvent* e) {
     const double cw = fm.horizontalAdvance(QLatin1Char('M')), lh = lineHeight(fm);
     const bool done = ap.state() == Autoplayer::State::Finished;
     const int pos = ap.position();
-    // What's played (before the note coming up) is dimmed; the note coming up softly marked.
     const int playedUpTo = done ? int(m_text.size()) : pos < m_spans.size() ? m_spans[pos].first : int(m_text.size());
     const int curStart = !done && pos < m_spans.size() ? m_spans[pos].first : -1;
     const int curEnd = curStart >= 0 ? curStart + m_spans[pos].second : -1;
-    // Interactive: the loop's notes on a faint band, the note under the pointer outlined.
     const bool loopShown = m_interactive && ap.hasLoop() && ap.loopLast() < m_spans.size();
     const int loopStart = loopShown ? m_spans[ap.loopFirst()].first : -1;
     const int loopEnd = loopShown ? m_spans[ap.loopLast()].first + m_spans[ap.loopLast()].second : -1;
     const int hoverStart = m_interactive && m_hover >= 0 && m_hover < m_spans.size() ? m_spans[m_hover].first : -1;
-    // The notes selected: an accent fill (each note's characters, row by row).
     if (m_interactive && !m_selected.isEmpty()) {
         p.setPen(Qt::NoPen);
         p.setBrush(withAlpha(t.accent, t.dark ? 0.26 : 0.2));
@@ -534,7 +549,7 @@ void CurrentSheetView::paintEvent(QPaintEvent* e) {
                 const Row& row = m_rows[r];
                 const int a = std::max(s0, row.start), b = std::min(s1, row.start + row.length);
                 if (a >= b) continue;
-                p.drawRoundedRect(QRectF(kPad + (a - row.start) * cw - 3, kPad + r * lh + 3, (b - a) * cw + 6, lh - 6), 5, 5);
+                p.drawRoundedRect(QRectF(xAt(row.start, a) - 3, kPad + r * lh + 3, xAt(a, b) - kPad + 6, lh - 6), 5, 5);
             }
         }
     }
@@ -548,23 +563,22 @@ void CurrentSheetView::paintEvent(QPaintEvent* e) {
             if (a < b) {
                 p.setPen(Qt::NoPen);
                 p.setBrush(withAlpha(t.accent, ap.loopEnabled() ? 0.07 : 0.035));
-                p.drawRect(QRectF(kPad + (a - row.start) * cw - 2, y + 2, (b - a) * cw + 4, lh - 4));
+                p.drawRect(QRectF(xAt(row.start, a) - 2, y + 2, xAt(a, b) - kPad + 4, lh - 4));
             }
         }
         if (hoverStart >= 0) {
             const int a = std::max(hoverStart, row.start), b = std::min(hoverEnd, row.start + row.length);
             if (a < b) {
-                const QRectF mark(kPad + (a - row.start) * cw - 3, y + 3, (b - a) * cw + 6, lh - 6);
+                const QRectF mark(xAt(row.start, a) - 3, y + 3, xAt(a, b) - kPad + 6, lh - 6);
                 p.setPen(QPen(withAlpha(t.text, 0.55), 1.2));
                 p.setBrush(withAlpha(t.text, t.dark ? 0.07 : 0.05));
                 p.drawRoundedRect(mark, 5, 5);
             }
         }
-        // The mark under the note coming up: no outline, a soft fill and a line beneath.
         if (curStart >= 0) {
             const int a = std::max(curStart, row.start), b = std::min(curEnd, row.start + row.length);
             if (a < b) {
-                const QRectF mark(kPad + (a - row.start) * cw - 3, y + 3, (b - a) * cw + 6, lh - 6);
+                const QRectF mark(xAt(row.start, a) - 3, y + 3, xAt(a, b) - kPad + 6, lh - 6);
                 p.setPen(Qt::NoPen);
                 p.setBrush(withAlpha(t.accent, t.dark ? 0.16 : 0.12));
                 p.drawRoundedRect(mark, 5, 5);
@@ -572,8 +586,6 @@ void CurrentSheetView::paintEvent(QPaintEvent* e) {
                 p.drawRoundedRect(QRectF(mark.left() + 3, mark.bottom() - 2, mark.width() - 6, 2), 1, 1);
             }
         }
-        // Runs of characters in one color drawn together (the font is monospaced, so each
-        // character still lands in its own column) — a long sheet draws in a fraction of the calls.
         int i = 0;
         while (i < row.length) {
             const int at = row.start + i;
@@ -585,9 +597,12 @@ void CurrentSheetView::paintEvent(QPaintEvent* e) {
             };
             const QColor col = colorAt(at);
             int j = i + 1;
-            while (j < row.length && !m_text[row.start + j].isSpace() && colorAt(row.start + j) == col) ++j;
+            while (j < row.length && !m_marks.contains(row.start + j - 1) && !m_text[row.start + j].isSpace() && colorAt(row.start + j) == col) ++j;
             p.setPen(col);
-            p.drawText(QRectF(kPad + i * cw, y, (j - i) * cw + 2, lh), Qt::AlignLeft | Qt::AlignVCenter, m_text.mid(at, j - i));
+            const double x = xAt(row.start, at);
+            p.drawText(QRectF(x, y, xAt(at, row.start + j) - kPad + 2, lh), Qt::AlignLeft | Qt::AlignVCenter, m_text.mid(at, j - i));
+            if (const int mark = m_marks.value(row.start + j - 1))
+                OctaveMarks::superscript(p, x + (j - i) * cw, y + lh / 2 + (fm.ascent() - fm.descent()) / 2.0, mark, 14, col);
             i = j;
         }
     }
@@ -612,20 +627,17 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     auto* where = makeLabel({}, 11, QFont::Medium, "3");
     where->setObjectName("currentSheetPosition");
     head->addWidget(name, 1);
-    // Which mode it's in, said plainly: a badge while Interactive.
     auto* modeTag = new Tag(QStringLiteral("Interactive"), Tag::Accent);
     modeTag->setObjectName("currentSheetModeTag");
     modeTag->setToolTip(QStringLiteral("Interactive mode: notes can be selected and played from. Click the pointer button to go back to viewing."));
     modeTag->hide();
     head->addWidget(modeTag);
     head->addWidget(where);
-    // Interactive mode, on or off for this floater (it remembers): the notes take clicks.
     auto* interactive = new IconButton("cursor", {}, 24, 14);
     interactive->setObjectName("currentSheetInteractive");
     interactive->setCheckable(true);
     interactive->setFocusPolicy(Qt::NoFocus);
     head->addWidget(interactive);
-    // Edit mode: the sheet's text, to change right here.
     auto* editToggle = new IconButton("pen", {}, 24, 14);
     editToggle->setObjectName("currentSheetEdit");
     editToggle->setCheckable(true);
@@ -633,7 +645,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     editToggle->setToolTip(QStringLiteral("Edit mode: change the sheet's notes here — Save writes them into the loaded sheet"));
     head->addWidget(editToggle);
     body->addLayout(head);
-    // How far along: a hairline under the title.
     auto* progress = new QWidget;
     progress->setFixedHeight(3);
     progress->setObjectName("currentSheetProgress");
@@ -657,7 +668,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     };
     new Bar(progress);
     body->addWidget(progress);
-    // The sheet itself, on a page of its own, scrolling.
     auto* page = new QFrame;
     page->setObjectName("currentSheetPage");
     struct PageBg : QObject {
@@ -668,8 +678,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
             QPainter p(w);
             p.setRenderHint(QPainter::Antialiasing);
             const Palette& t = Theme::p();
-            // Interactive: edged in the accent color, so the mode shows at a glance.
-            // Editing: edged in the warning color (what's typed isn't saved until Save).
             const bool live = w->property("interactive").toBool(), editing = w->property("editing").toBool();
             roundRect(p, QRectF(w->rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, t.dark ? mix(t.sheet, Qt::black, 0.18) : mix(t.sheet, t.raised, 0.5),
                       editing ? withAlpha(t.warning, 0.6) : live ? withAlpha(t.accent, 0.55) : QColor());
@@ -690,15 +698,14 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     view->setObjectName("currentSheetView");
     scroll->setWidget(view);
     pv->addWidget(scroll);
-    // Edit mode's editor, on the same page (the notes' syntax colored as everywhere else).
     auto* editor = new SheetEditor;
     editor->setObjectName("currentSheetEditor");
+    editor->followOctaveMarks([editor] { return OctaveMarks::forStored(editor->toPlainText(), SheetDocument::live().state().timing, OctaveMarks::Context::current()); });
     editor->setPlaceholderText(QStringLiteral("The sheet's notes, e.g.  [tu] u i o | o i u y"));
     editor->setStyleSheet(QStringLiteral("QPlainTextEdit, QPlainTextEdit:hover, QPlainTextEdit:focus { background: transparent; border: none; padding: 6px 8px; }"));
     editor->hide();
     pv->addWidget(editor);
     body->addWidget(page, 1);
-    // Under it while editing: whether there's anything to save, Discard and Save.
     auto* editBar = new QWidget;
     editBar->setObjectName("currentSheetEditBar");
     auto* eb = new QHBoxLayout(editBar);
@@ -719,7 +726,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     eb->addWidget(save);
     editBar->hide();
     body->addWidget(editBar);
-    // Shown while text or a file is dragged over the floater.
     auto* dropHint = makeLabel(QStringLiteral("Drop to load it: text is read for a sheet, MIDI and .txt files are imported"), 12, QFont::Medium, "1", true);
     dropHint->setObjectName("currentSheetDropHint");
     dropHint->setAlignment(Qt::AlignCenter);
@@ -744,18 +750,14 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         Paths::settings().setValue(settingKey, on);
         applyInteractive(on);
     });
-    // ---- Edit mode. The text edited is the loaded sheet's, as written; Save writes it into that
-    // sheet itself — the library's (through a working copy, as the Sheet Editor saves: its note
-    // settings and history kept) or the unsaved sheet in the Autoplayer — never a copy. Keys
-    // typed here reach only the editor: with shhh in front, the playback keys pass by.
     struct EditState {
         bool on = false;
-        QString sheetId, name, base;   // the sheet being edited, and its text as saved
-        bool draft = false;            // the Autoplayer's unsaved sheet rather than a library one
+        QString sheetId, name, base;
+        bool draft = false;
     };
     auto es = std::make_shared<EditState>();
     const QString recoveryKey = QStringLiteral("floater-%1").arg(w->instanceId());
-    auto stash = new QTimer(w);   // unsaved edits, kept in case shhh closes before they're saved
+    auto stash = new QTimer(w);
     stash->setSingleShot(true);
     stash->setInterval(700);
     QObject::connect(stash, &QTimer::timeout, w, [es, editor, recoveryKey] {
@@ -783,7 +785,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         discard->setEnabled(d);
     };
     QObject::connect(editor, &QPlainTextEdit::textChanged, w, [updateEdit, stash] { updateEdit(); stash->start(); });
-    // Into the sheet: true once it's saved.
     auto saveEdits = [w, es, editor, updateEdit, recoveryKey]() -> bool {
         const QString text = editor->toPlainText();
         if (text.trimmed().isEmpty()) {
@@ -820,7 +821,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         toast(QStringLiteral("Saved “%1”").arg(es->name), "save");
         return true;
     };
-    // Leaving with edits not saved: save, discard or keep editing (false: keep editing).
     auto settleEdits = [w, es, editor, dirty, saveEdits]() -> bool {
         if (!dirty()) return true;
         const int answer = askFloaterEdits ? askFloaterEdits(es->name)
@@ -848,7 +848,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         modeTag->setVisible(on || view->interactive());
         editToggle->setToolTip(on ? QStringLiteral("Edit mode is on: click to go back to viewing (unsaved edits are asked about first)")
                                   : QStringLiteral("Edit mode: change the sheet's notes here — Save writes them into the loaded sheet"));
-        w->setTakesKeyboard(on);   // typing needs the keyboard; viewing never takes it from the game
+        w->setTakesKeyboard(on);
         if (!on) {
             editor->setProperty("dirty", false);
             Recovery::instance().drop(recoveryKey);
@@ -856,7 +856,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         updateEdit();
         if (on) editor->setFocus();
     };
-    // The sheet loaded now (and its text, as saved), into the editor.
     auto takeSheet = [es, editor] {
         const auto& ap = Autoplayer::instance();
         es->sheetId = ap.sheetId();
@@ -881,21 +880,17 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     });
     QObject::connect(save, &QAbstractButton::clicked, w, [saveEdits] { saveEdits(); });
     QObject::connect(discard, &QAbstractButton::clicked, w, [es, editor] { editor->setPlainText(es->base); });
-    // Another sheet loaded (or this one changed elsewhere) while editing: with nothing unsaved
-    // the editor follows it; unsaved edits are kept, still for the sheet they were made to.
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, [es, dirty, takeSheet, updateEdit] {
         if (!es->on) return;
         if (!dirty() && !Autoplayer::instance().text().trimmed().isEmpty()) takeSheet();
         updateEdit();
     });
-    w->canClose = settleEdits;   // closing it with edits not saved asks first
+    w->canClose = settleEdits;
 
-    // What a note does in Interactive mode: a click selects it (playback carries on untouched);
-    // playing from a note is a double-click or the menu — the playback position is the Autoplayer's.
     auto playFrom = [](int i) {
         auto& ap = Autoplayer::instance();
         if (!ap.seek(i)) return;
-        if (ap.inSession()) return;   // already playing: it carries on from there
+        if (ap.inSession()) return;
         QString err;
         if (!ap.start(&err)) notifyInfo(err);
     };
@@ -903,7 +898,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     QObject::connect(view, &CurrentSheetView::noteMenuRequested, w, [view, playFrom](int i, const QPoint& g) {
         auto& ap = Autoplayer::instance();
         Menu m(view);
-        // Right-clicking a note outside the selection selects it, as in the other sheet views.
         if (i >= 0 && !view->selection().contains(i)) view->setSelection({i});
         const QList<int> sel = view->selection();
         if (sel.size() > 1) {
@@ -938,7 +932,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         m.exec(g);
     });
 
-    // Dropped text (from another app or from shhh) or files: loaded as the sheet.
     struct Drops : QObject {
         QWidget* target;
         QLabel* hint;
@@ -981,7 +974,6 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         }
     };
     new Drops(w, dropHint);
-    // Follows playback: the note coming up stays in sight (a third of the way down).
     QObject::connect(view, &CurrentSheetView::currentMoved, scroll, [scroll](const QRect& r) {
         scroll->ensureVisible(r.center().x(), r.center().y(), 20, std::max(30, scroll->viewport()->height() / 3));
     });

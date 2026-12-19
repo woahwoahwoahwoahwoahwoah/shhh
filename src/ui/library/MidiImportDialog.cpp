@@ -3,6 +3,7 @@
 #include "LibraryWidgets.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
+#include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
@@ -11,14 +12,17 @@
 #include "ui/components/Controls.h"
 
 #include <QFileInfo>
+#include <QGridLayout>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPointer>
 #include <QScrollArea>
 #include <QSpinBox>
 
 namespace {
-// A checkable track row.
 class TrackRow : public Interactive {
 public:
     TrackRow(const Midi::Track& t, bool on) : m_track(t) {
@@ -58,9 +62,8 @@ protected:
 private:
     Midi::Track m_track;
 };
-} // namespace
+}
 
-// ================================================================ the view
 MidiImportView::MidiImportView(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
@@ -74,8 +77,6 @@ void MidiImportView::clear() {
     m_loadAfter = false;
     m_file = Midi::File{};
     m_conversion = Midi::Conversion{};
-    // Out of the view at once (nothing finds it any more), deleted once the click that may have
-    // led here — Import, inside it — has finished.
     if (m_inner) { m_inner->hide(); m_inner->setParent(nullptr); m_inner->deleteLater(); }
     m_inner = nullptr;
     m_tracks = nullptr;
@@ -99,11 +100,11 @@ bool MidiImportView::load(const QString& path, QString* error) {
     QSettings& s = Paths::settings();
     m_options = Midi::Options{};
     m_options.skipPercussion = s.value("midi/skipPercussion", true).toBool();
-    // The chord window was 30 ms, which merged fast notes into chords; it's 10 now. A window you
-    // chose yourself (anything but the old default) is kept.
     const int oldWindow = s.value("midi/chordToleranceMs", 30).toInt();
     m_options.chordToleranceMs = s.value("midi/chordWindowMs", oldWindow != 30 ? oldWindow : Midi::Options{}.chordToleranceMs).toInt();
     m_options.foldOutOfRange = s.value("midi/fold", true).toBool();
+    m_options.keys = s.value("midi/keys", 61).toInt();
+    if (!Midi::Options::keyChoices().contains(m_options.keys)) m_options.keys = 61;
     m_options.lineBreakPerBar = s.value("midi/lineBreakPerBar", true).toBool();
     m_options.brackets = Midi::Brackets::load(QStringLiteral("midi"));
     for (const auto& t : m_file.tracks)
@@ -138,10 +139,11 @@ void MidiImportView::build() {
     m_summary->setObjectName("midiFileSummary");
     v->addWidget(m_summary);
 
+    v->setSpacing(10);
     auto* row = new QHBoxLayout;
     row->setSpacing(16);
     auto* left = new QVBoxLayout;
-    left->setSpacing(8);
+    left->setSpacing(6);
     left->addWidget(new SectionLabel("Tracks"));
     auto* scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -151,15 +153,21 @@ void MidiImportView::build() {
     m_tracks->setContentsMargins(0, 0, 0, 0);
     m_tracks->setSpacing(1);
     scroll->setWidget(trackHost);
-    scroll->setMinimumWidth(260);
-    scroll->setMinimumHeight(180);
+    scroll->setMinimumWidth(240);
+    scroll->setMinimumHeight(120);
     left->addWidget(scroll, 1);
-    left->addWidget(new SectionLabel("Options"));
+    row->addLayout(left, 2);
+    auto* optionsRow = new QHBoxLayout;
+    optionsRow->setSpacing(24);
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(12);
+    grid->setVerticalSpacing(4);
+    grid->setColumnStretch(0, 1);
+    int gridRow = 0;
     auto option = [&](const QString& label, QWidget* control) {
-        auto* line = new QHBoxLayout;
-        line->addWidget(makeLabel(label, 12, QFont::Medium, "2"), 1);
-        line->addWidget(control);
-        left->addLayout(line);
+        grid->addWidget(makeLabel(label, 12, QFont::Medium, "2"), gridRow, 0);
+        grid->addWidget(control, gridRow, 1, Qt::AlignRight);
+        ++gridRow;
     };
     auto* drums = new Toggle(m_options.skipPercussion);
     drums->setObjectName("midiSkipDrums");
@@ -176,9 +184,13 @@ void MidiImportView::build() {
                           "time from the file. Keep it small for fast music; a key struck again always starts a new note.");
     connect(tolerance, &QSpinBox::valueChanged, this, [this](int value) { m_options.chordToleranceMs = value; reconvert(); });
     option("Chord window", tolerance);
+    auto* keys = KeyRange::make(m_options.keys);
+    keys->setToolTip(KeyRange::help());
+    connect(keys, &Dropdown::changed, this, [this, keys] { m_options.keys = KeyRange::chosen(keys); reconvert(); });
+    option("Keys to import", keys);
     auto* range = new SegmentedControl({"Move by octaves", "Leave out"}, m_options.foldOutOfRange ? 0 : 1);
     range->setObjectName("midiOutOfRange");
-    range->setToolTip("Notes outside the 61 keys (C2–C7)");
+    range->setToolTip("Notes outside the keys imported");
     connect(range, &SegmentedControl::changed, this, [this](int i) { m_options.foldOutOfRange = i == 0; reconvert(); });
     option("Notes out of range", range);
     auto* transpose = new QSpinBox;
@@ -201,16 +213,20 @@ void MidiImportView::build() {
         reconvert();
     });
     tolerance->setEnabled(m_options.brackets.chords);
-    left->addWidget(brackets);
-    row->addLayout(left, 2);
+    optionsRow->addLayout(grid, 3);
+    optionsRow->addWidget(brackets, 2, Qt::AlignTop);
 
     auto* right = new QVBoxLayout;
-    right->setSpacing(8);
+    right->setSpacing(6);
     right->addWidget(new SectionLabel("Preview"));
     m_preview = new SheetEditor;
     m_preview->setObjectName("midiPreview");
     m_preview->setViewer(true);
-    m_preview->setMinimumHeight(260);
+    m_preview->followOctaveMarks([guard = QPointer<MidiImportView>(this), preview = m_preview] {
+        if (!guard || guard->m_preview != preview) return QVector<QPair<int, int>>{};
+        return OctaveMarks::forStored(preview->toPlainText(), guard->m_conversion.timing, OctaveMarks::Context::current());
+    });
+    m_preview->setMinimumHeight(160);
     right->addWidget(m_preview, 1);
     m_stats = makeLabel("", 12, QFont::Medium, "2", true);
     m_stats->setObjectName("midiStats");
@@ -220,6 +236,8 @@ void MidiImportView::build() {
     right->addWidget(m_warnings);
     row->addLayout(right, 3);
     v->addLayout(row, 1);
+    v->addWidget(new SectionLabel("Options"));
+    v->addLayout(optionsRow);
 
     auto* nameRow = new QHBoxLayout;
     nameRow->addWidget(makeLabel("Name", 12, QFont::Medium, "2"));
@@ -263,7 +281,7 @@ void MidiImportView::rebuildTracks() {
         row->setEnabled(t.notes > 0);
         connect(row, &QAbstractButton::toggled, this, [this, i = t.index](bool on) {
             if (on) m_options.tracks.insert(i); else m_options.tracks.remove(i);
-            if (m_options.tracks.isEmpty()) m_options.tracks.insert(-1);   // nothing chosen: convert nothing
+            if (m_options.tracks.isEmpty()) m_options.tracks.insert(-1);
             else m_options.tracks.remove(-1);
             reconvert();
         });
@@ -288,9 +306,14 @@ void MidiImportView::reconvert() {
     s.setValue("midi/skipPercussion", m_options.skipPercussion);
     s.setValue("midi/chordWindowMs", m_options.chordToleranceMs);
     s.setValue("midi/fold", m_options.foldOutOfRange);
+    s.setValue("midi/keys", m_options.keys);
     s.setValue("midi/lineBreakPerBar", m_options.lineBreakPerBar);
     m_options.brackets.save(QStringLiteral("midi"));
     emit converted();
+}
+
+void MidiImportView::setName(const QString& name) {
+    if (m_name && !name.simplified().isEmpty()) m_name->setText(SheetStore::instance().uniqueName(name.simplified().left(80)));
 }
 
 QString MidiImportView::importSheet(const QString& wanted) {
@@ -302,16 +325,19 @@ QString MidiImportView::importSheet(const QString& wanted) {
     const QString id = store.create(name, m_conversion.text, &err);
     if (id.isEmpty()) { notifyError(err); return {}; }
     store.setTiming(id, m_conversion.timing);
+    if (m_options.keys == 88) store.setKeys88(id, true);
     store.markImported(id);
     m_importedId = id;
     toast(QStringLiteral("Imported “%1” from MIDI").arg(name), "upload");
     return id;
 }
 
-// ============================================================== the dialog
 MidiImportDialog::MidiImportDialog(const QString& path, QWidget* parent) : QDialog(parent) {
     setWindowTitle("Import MIDI");
-    resize(860, 640);
+    const QScreen* screen = parent && parent->screen() ? parent->screen() : QGuiApplication::primaryScreen();
+    const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+    setMinimumSize(std::min(720, avail.width() - 40), std::min(520, avail.height() - 40));
+    resize(std::min(900, int(avail.width() * 0.9)), std::min(680, int(avail.height() * 0.88)));
     applyNativeTitleBar(this);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(22, 18, 22, 18);

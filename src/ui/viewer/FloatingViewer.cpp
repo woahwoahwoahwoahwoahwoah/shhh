@@ -9,6 +9,7 @@
 #include "core/Paths.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
+#include "ui/viewer/OctaveMarkPaint.h"
 #include "ui/Theme.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -25,19 +26,16 @@
 #include <QToolTip>
 #include <algorithm>
 
-// ------------------------------------------------------------ settings
 namespace {
-// Where a viewer's own settings live: the first one's where they always were.
 QString viewerKey(const QString& viewer, const char* name) {
     return viewer == QLatin1String("main") ? QStringLiteral("floating/%1").arg(QLatin1String(name))
                                            : QStringLiteral("floating/viewers/%1/%2").arg(viewer, QLatin1String(name));
 }
-} // namespace
+}
 
 FloatingSettings FloatingSettings::load(const QString& viewer) {
     QSettings& s = Paths::settings();
     FloatingSettings f;
-    // A new viewer starts with the first one's layout.
     f.layout = Layout(std::clamp(s.value(viewerKey(viewer, "layout"), s.value("floating/layout", int(Mini))).toInt(), 0, 2));
     f.opacity = std::clamp(s.value("floating/opacity", 1.0).toDouble(), 0.3, 1.0);
     f.showPrevious = s.value("floating/showPrevious", true).toBool();
@@ -80,7 +78,6 @@ namespace {
 constexpr int kGrip = 28;
 constexpr int kMargin = 6;
 
-// Chips for the notes around the current one: previous ones dim, the next one bright.
 class CompactStrip : public QWidget {
 public:
     CompactStrip(const FloatingSettings* s, bool big) : m_settings(s), m_big(big) {
@@ -115,8 +112,17 @@ protected:
         const double h = std::min(double(height()) - 4, m_big ? 32.0 : 24.0);
         const double y = (height() - h) / 2;
         const double gap = 6 - density * 1.5, pad = 14 - density * 3;
-        auto chipW = [&](int i) { return std::min<qsizetype>(ev[i].display().size(), 12) * cw + pad; };
-        // The current note sits a little left of center: previous notes before it, upcoming after.
+        const OctaveMarks::Context octave = OctaveMarks::Context::current();
+        auto raisedW = [&](int i) {
+            const QString all = ev[i].display();
+            const QString text = all.size() > 12 ? all.left(11) : all;
+            const QVector<int> marks = OctaveMarks::perKey(ev[i], octave);
+            double extra = 0;
+            for (int c = 0, key = 0; c < text.size(); ++c)
+                if (Notation::isNote(text[c])) extra += OctaveMarks::superscriptWidth(marks.value(key++), fontPx);
+            return extra;
+        };
+        auto chipW = [&](int i) { return std::min<qsizetype>(ev[i].display().size(), 12) * cw + raisedW(i) + pad; };
         double x = 4;
         int from = pos;
         if (m_settings->showPrevious) {
@@ -130,7 +136,6 @@ protected:
             const bool played = i < pos, current = i == pos;
             const QRectF chip(x + 0.5, y + 0.5, w - 1, h - 1);
             m_hits.push_back({chip, i});
-            // Natural: how each note went, as Visual Feedback says.
             QColor mark;
             if (ap.natural()) {
                 const NaturalMode& nm = Preferences::instance().naturalMode();
@@ -148,13 +153,22 @@ protected:
             QString text = ev[i].display();
             if (text.size() > 12) text = text.left(11) + QStringLiteral("…");
             const Notation::Sheet parsed = Notation::parse(ev[i].display());
+            const QVector<int> marks = OctaveMarks::perKey(ev[i], octave);
+            const double baseline = chip.center().y() + (fm.ascent() - fm.descent()) / 2.0;
             double cx = chip.left() + pad / 2;
-            for (int c = 0; c < text.size(); ++c) {
+            for (int c = 0, key = 0; c < text.size(); ++c) {
                 QColor col = syntaxColor(parsed.syntax.value(c, Notation::Syntax::Note));
                 if (played) col = withAlpha(col, 0.4);
                 p.setPen(col);
                 p.drawText(QRectF(cx, chip.top(), cw, chip.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
                 cx += cw;
+                if (Notation::isNote(text[c])) {
+                    if (const int o = marks.value(key)) {
+                        OctaveMarks::superscript(p, cx - 1, baseline, o, fontPx, col);
+                        cx += OctaveMarks::superscriptWidth(o, fontPx);
+                    }
+                    ++key;
+                }
             }
             x += w + gap;
         }
@@ -191,23 +205,21 @@ protected:
         if (v > 0) roundRect(p, QRectF(0, 0, width() * v, height()), 2, t.accent);
     }
 };
-} // namespace
+}
 
-// ------------------------------------------------------------- the window
 FloatingViewer::FloatingViewer(const QString& instanceId, int number, QWidget* parent)
     : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint), m_id(instanceId), m_number(std::max(1, number)) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setWindowTitle(QStringLiteral("shhh — %1").arg(title()));
     setObjectName("floatingViewer");
-    setProperty("shhhFloater", true);   // dialogs it opens are placed for it (FloaterPopups)
+    setProperty("shhhFloater", true);
     FloaterPopups::install();
     setMinimumSize(220, 60);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(kMargin + 4, kMargin, kMargin + 4, kMargin + 4);
     v->setSpacing(4);
 
-    // Title strip: the drag handle, with the window's few controls.
     m_grip = new QWidget;
     m_grip->setFixedHeight(kGrip);
     m_grip->setCursor(Qt::SizeAllCursor);
@@ -292,7 +304,6 @@ void FloatingViewer::setLayoutMode(FloatingSettings::Layout l) {
     m_settings.layout = l;
     m_settings.save(m_id);
     rebuildBody();
-    // Each layout has its own natural height; keep the width the user chose.
     const int h = l == FloatingSettings::Bar ? 96 : l == FloatingSettings::Mini ? 150 : 300;
     resize(width(), std::max(minimumHeight(), h));
 }
@@ -315,7 +326,6 @@ void FloatingViewer::rebuildBody() {
         m_strip = new CompactStrip(&m_settings, layout == FloatingSettings::Mini);
         m_body->addWidget(m_strip, layout == FloatingSettings::Mini ? 1 : 0);
     }
-    // The piano along the side of the notes (the Expanded layout's note view).
     if (auto* roll = qobject_cast<RollView*>(m_strip)) roll->setKeyboard(m_settings.keyboard);
     if (layout != FloatingSettings::Bar) {
         if (m_settings.showTimeline) {
@@ -360,7 +370,6 @@ void FloatingViewer::rebuildBody() {
         add("chevron-right", ap.natural() ? "Skip this note" : "Next note", [] {
             auto& a = Autoplayer::instance();
             QString err;
-            // Natural, while listening: passes over the note (marked skipped), as the trigger key does.
             if (a.natural() && a.active()) { if (!a.skip(&err) && !err.isEmpty()) notifyError(err); return; }
             if (a.total()) a.seek(std::min(a.position() + 1, a.total() - 1));
         });
@@ -369,7 +378,6 @@ void FloatingViewer::rebuildBody() {
         m_controls = play;
     }
     if (layout == FloatingSettings::Bar) {
-        // One line: notes and controls side by side.
         auto* line = new QHBoxLayout;
         line->setSpacing(8);
         m_body->removeWidget(m_strip);
@@ -395,7 +403,6 @@ void FloatingViewer::refresh() {
     if (ap.speedPercent() != 100) state += QStringLiteral(" · %1%").arg(ap.speedPercent());
     if (m_status)
         m_status->setText(ap.total() ? QStringLiteral("%1 · %2/%3").arg(state).arg(std::min(ap.position() + 1, ap.total())).arg(ap.total()) : state);
-    // The play button's icon follows the state.
     if (m_shownState != int(ap.state()) && m_controls) {
         m_shownState = int(ap.state());
         QTimer::singleShot(0, this, &FloatingViewer::rebuildBody);
@@ -411,8 +418,8 @@ void FloatingViewer::placeInitially() {
         return;
     }
     const QSize size(360, m_settings.layout == FloatingSettings::Bar ? 96 : m_settings.layout == FloatingSettings::Mini ? 150 : 300);
-    const int m = 16 + (m_number - 1) * 30;   // another viewer: a step further in, so none hides another
-    QPoint at(area.right() - size.width() - m, area.top() + m);   // top right
+    const int m = 16 + (m_number - 1) * 30;
+    QPoint at(area.right() - size.width() - m, area.top() + m);
     if (m_settings.corner == "top-left") at = QPoint(area.left() + m, area.top() + m);
     else if (m_settings.corner == "bottom-right") at = QPoint(area.right() - size.width() - m, area.bottom() - size.height() - m);
     else if (m_settings.corner == "bottom-left") at = QPoint(area.left() + m, area.bottom() - size.height() - m);
@@ -445,7 +452,6 @@ void FloatingViewer::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     if (CaptureExclusion::isOpaque(this)) {
-        // Hidden from capture: no transparent margin for a shadow (Windows 11 draws its own).
         Glass::instance().paint(p, this, rect(), 0, t.menu, QColor(), Glass::Layer::Floating);
         p.setPen(t.borderStrong);
         p.setBrush(Qt::NoBrush);
@@ -507,7 +513,7 @@ void FloatingViewer::showMenu(const QPoint& globalPos) {
         m.add(text, m_settings.*field ? "check" : QString(), {}, [this, field, done] {
             m_settings.*field = !(m_settings.*field);
             m_settings.save(m_id);
-            emit Bus::instance().floatingSettingsChanged();   // shared by every Visual Viewer floater
+            emit Bus::instance().floatingSettingsChanged();
             if (!done.isEmpty()) notifyInfo(done, "window");
         }, false, true);
     };
@@ -542,7 +548,6 @@ void FloatingViewer::showMenu(const QPoint& globalPos) {
     m.exec(globalPos);
 }
 
-// A new native window (flags changed, shown again) needs the capture setting applied again.
 void FloatingViewer::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     applyCapture();
@@ -552,7 +557,6 @@ void FloatingViewer::applyCapture() {
     if (!windowHandle()) return;
     QString why;
     const bool ok = CaptureExclusion::apply(this, m_settings.hideFromCapture, &why);
-    // Said once for each new reason, not on every refresh.
     if (m_settings.hideFromCapture && !ok && !why.isEmpty() && why != m_captureWhy)
         notifyInfo(QStringLiteral("The floating viewer can't be hidden from capture: %1").arg(why), "shield");
     m_captureWhy = ok || !m_settings.hideFromCapture ? QString() : why;
@@ -562,11 +566,10 @@ void FloatingViewer::closeEvent(QCloseEvent* e) {
     m_settings.geometry = geometry();
     m_settings.save(m_id);
     if (m_id == QLatin1String("main")) Paths::settings().setValue("floating/open", false);
-    emit closed();   // FloatingViewers forgets it and says whether any is left
+    emit closed();
     e->accept();
 }
 
-// ============================================================ FloatingViewers
 FloatingViewers& FloatingViewers::instance() {
     static FloatingViewers v;
     return v;
@@ -587,7 +590,7 @@ FloatingViewer* FloatingViewers::first() const {
 FloatingViewer* FloatingViewers::make(const QString& id) {
     for (FloatingViewer* v : viewers()) if (v->instanceId() == id) return v;
     const int number = id == QLatin1String("main") ? 1 : std::max(2, id.mid(1).toInt());
-    auto* v = new FloatingViewer(id, number);   // a window of its own: no parent, so hiding shhh's window leaves it up
+    auto* v = new FloatingViewer(id, number);
     v->setAttribute(Qt::WA_DeleteOnClose);
     connect(v, &FloatingViewer::closed, this, [this, v] {
         m_viewers.removeIf([v](const QPointer<FloatingViewer>& p) { return !p || p == v; });
@@ -632,7 +635,7 @@ void FloatingViewers::closeAll() {
 }
 
 void FloatingViewers::shutdown() {
-    remember();   // what's open now comes back next time
+    remember();
     m_shuttingDown = true;
     for (FloatingViewer* v : viewers()) { v->hide(); delete v; }
     m_viewers.clear();
@@ -647,7 +650,6 @@ void FloatingViewers::remember() const {
 }
 
 void FloatingViewers::restore() {
-    // Read both first: opening one records what's open, which would overwrite the list.
     const bool main = Paths::settings().value("floating/open", false).toBool();
     const QStringList others = Paths::settings().value("floating/viewers/open").toStringList();
     if (main) make(QStringLiteral("main"));

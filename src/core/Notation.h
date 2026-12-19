@@ -3,19 +3,6 @@
 #include <QString>
 #include <QVector>
 
-// Virtual piano sheet notation, parsed into trigger-sized events.
-//
-//   a        one note                     (one event)
-//   [asd]    keys pressed together        (one event)
-//   {asd}    a run: notes/chords played automatically, kRunSpacingMs apart (one event)
-//   | -      bar lines and dashes are visual only, as are spaces and line breaks
-//
-// Keys come from the 61-key layout below (C2..C7, chromatic). Uppercase letters
-// and the shifted digit symbols are the black keys and are sent with Shift.
-//
-// The parser is the single source of truth for what every character means: it
-// produces the playable events, the problems it found, and a syntax kind for
-// each character (used for coloring and for cleaning out unsupported text).
 namespace Notation {
 
 inline const QString& layout() {
@@ -23,39 +10,58 @@ inline const QString& layout() {
     return l;
 }
 inline int keyCount() { return int(layout().size()); }
-inline int pitchOf(QChar c) { return int(layout().indexOf(c)); }   // -1 if not a note key
+inline int pitchOf(QChar c) { return int(layout().indexOf(c)); }
 inline bool isNote(QChar c) { return pitchOf(c) >= 0; }
+constexpr int kMidiOffset = 36;
+constexpr int kPianoLowest = 21, kPianoHighest = 108;
+inline int foldMidi(int note, int lowest, int highest) {
+    while (note < lowest) note += 12;
+    while (note > highest) note -= 12;
+    return note;
+}
 inline QChar keyAt(int pitch) { return pitch >= 0 && pitch < keyCount() ? layout().at(pitch) : QChar(); }
-// Musical name of a layout position: 0 -> "C2", 1 -> "C#2", 60 -> "C7".
+inline int outputNote(int truePitch, int keyNote, bool fullKeyboard, bool smart) {
+    const int lowest = fullKeyboard ? kPianoLowest : kMidiOffset;
+    const int highest = fullKeyboard ? kPianoHighest : kMidiOffset + keyCount() - 1;
+    if (truePitch < 0 || truePitch > 127) return keyNote;
+    if (truePitch >= lowest && truePitch <= highest) return truePitch;
+    return smart && fullKeyboard ? foldMidi(truePitch, lowest, highest) : keyNote;
+}
+inline int octaveOffset(int truePitch, int keyNote) {
+    if (truePitch < 0 || keyNote < 0) return 0;
+    const int d = truePitch - keyNote;
+    return d >= 0 ? (d + 6) / 12 : -((-d + 6) / 12);
+}
 QString noteName(int pitch);
+QString midiName(int note);
 inline bool isSharp(int pitch) { const int n = ((pitch % 12) + 12) % 12; return n == 1 || n == 3 || n == 6 || n == 8 || n == 10; }
 inline bool needsShift(QChar c) { return c.isUpper() || QStringLiteral("!@$%^*(").contains(c); }
 inline bool isDelimiter(QChar c) { return c == u'[' || c == u']' || c == u'{' || c == u'}' || c == u'-' || c == u'|'; }
-// Characters a sheet may contain. Everything else is unregistered and gets removed.
 inline bool isRegistered(QChar c) { return isNote(c) || isDelimiter(c) || c.isSpace(); }
 
-constexpr int kRunSpacingMs = 100; // spacing of notes inside {...}
+constexpr int kRunSpacingMs = 100;
 
-// What each character of a sheet is. Dash/Bar carry their run length (1–5, capped).
 enum class Syntax : quint8 {
     Space, Note,
-    SquareDelim, SquareNote,   // [ ]  and the keys inside
-    CurlyDelim, CurlyNote,     // { }  and the keys inside
+    SquareDelim, SquareNote,
+    CurlyDelim, CurlyNote,
     Dash1, Dash2, Dash3, Dash4, Dash5,
     Bar1, Bar2, Bar3, Bar4, Bar5,
-    Unknown,                   // unregistered: removed by sanitize()
-    Invalid,                   // a registered bracket used wrongly (unmatched / unclosed)
+    Unknown,
+    Invalid,
 };
 
 struct Step {
-    int index = 0;  // position inside a run (delay = index * kRunSpacingMs)
-    QString keys;   // keys pressed together
+    int index = 0;
+    QString keys;
+    QVector<int> midi;
 };
+inline int midiOf(const Step& s, int k);
 
 struct Event {
     QVector<Step> steps;
     bool run = false;
-    int start = 0;   // source span, for highlighting
+    int start = 0;
     int length = 0;
     QString display() const;
 };
@@ -72,7 +78,7 @@ struct Issue {
 struct Sheet {
     QVector<Event> events;
     QVector<Issue> issues;
-    QVector<Syntax> syntax;   // one entry per character of the source text
+    QVector<Syntax> syntax;
     int noteCount = 0;
     int errorCount() const;
     int warningCount() const { return int(issues.size()) - errorCount(); }
@@ -81,36 +87,24 @@ struct Sheet {
 
 Sheet parse(const QString& text);
 
-// Removes unregistered characters (and legacy "# …" comment lines) while keeping
-// every note, delimiter, space and line break exactly where it was.
 QString sanitize(const QString& text, int* removed = nullptr);
 
-// Shifts every note by `semitones`. A note that leaves the 61-key range is moved by whole
-// octaves back into it with keepInRange (counted in `folded`; a chord key that lands on one
-// already in the chord is played once), else it's dropped (counted in `dropped`) and events
-// left empty are removed. Notes in range are never affected; the order never changes.
 Sheet transpose(const Sheet& sheet, int semitones, int* dropped = nullptr, bool keepInRange = false, int* folded = nullptr);
-// The pitch moved by octaves into 0..keyCount()-1.
 int foldIntoRange(int pitch);
 
-// The text as it will actually be played: every note shifted by `semitones`, one
-// character for one (so event spans and syntax still line up). A note pushed past
-// either end of the 61-key range becomes kOutOfRange.
-constexpr char16_t kOutOfRange = 0x00B7;   // '·' (middle dot)
+constexpr char16_t kOutOfRange = 0x00B7;
 QString transposeText(const QString& text, const Sheet& parsed, int semitones, bool keepInRange = false);
 
-// The whole sheet moved by `semitones` (Transpose and Octave in the editors): every note key
-// changes, one character for one, so brackets, runs, spacing, dashes, bar lines and line breaks
-// stay exactly as they were. A note pushed past either end of the 61 keys moves by octaves back
-// into range with keepInRange (counted in `folded`; a key that then lands on one its [chord]
-// already has is played once — left out, counted in `merged`). Without keepInRange nothing
-// changes: the text is returned as it was and `error` names the first note that won't fit.
 QString shiftText(const QString& text, int semitones, bool keepInRange, int* folded = nullptr, int* merged = nullptr,
                   QString* error = nullptr);
-// How far the sheet can move with every note staying on the keyboard: the most semitones down
-// (≤ 0) and up (≥ 0). (0, 0) when it has no notes, or when a note is at both ends.
 QPair<int, int> shiftRange(const QString& text);
 
-QString describe(const Issue& issue); // "Line 3, column 7: …"
+QString describe(const Issue& issue);
 
-} // namespace Notation
+inline int midiOf(const Step& s, int k) {
+    if (k >= 0 && k < s.midi.size()) return s.midi[k];
+    const int p = k >= 0 && k < s.keys.size() ? pitchOf(s.keys[k]) : -1;
+    return p < 0 ? -1 : kMidiOffset + p;
+}
+
+}

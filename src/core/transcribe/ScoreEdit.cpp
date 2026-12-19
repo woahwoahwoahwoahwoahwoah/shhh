@@ -6,8 +6,6 @@
 namespace Transcribe {
 
 namespace {
-// The alteration a note of this letter and octave would have at `offset` in the measure, with no
-// sign of its own: the last sign before it on the staff, else the key signature.
 int contextAlter(const Score& s, const Note& n, int ignoreId) {
     const int fifths = s.measures.value(n.measure).fifths;
     int alter = keyAlter(n.step, fifths);
@@ -36,7 +34,7 @@ void respell(Score& s, Note& n, int midi) {
     n.midi = midi;
     n.accidental = alter == contextAlter(s, n, n.id) ? kNoAccidental : alter;
 }
-} // namespace
+}
 
 bool setPitch(Score* score, int noteId, int midi) {
     if (!score || midi < 21 || midi > 108) return false;
@@ -72,7 +70,6 @@ bool setAlteration(Score* score, int noteId, int alter) {
     n->accidental = alter;
     n->midi = midi;
     touched(*n);
-    // The sign holds for the same letter and octave later in the measure, until another sign.
     const Note at = *n;
     QVector<int> later;
     for (int i = 0; i < score->notes.size(); ++i) {
@@ -116,8 +113,8 @@ bool setStart(Score* score, int noteId, int measure, const Frac& offset) {
     const bool newMeasure = n->measure != measure;
     n->measure = measure;
     n->offset = offset;
-    if (newMeasure) respell(*score, *n, n->midi);   // the key there may differ
-    n->page = newMeasure ? -1 : n->page;            // no longer where it was printed
+    if (newMeasure) respell(*score, *n, n->midi);
+    n->page = newMeasure ? -1 : n->page;
     touched(*n);
     score->sort();
     return true;
@@ -167,7 +164,6 @@ int addNote(Score* score, int measure, const Frac& offset, int midi, const Frac&
     n.hand = handForStaff(staff);
     n.added = true;
     n.engineScore = -1;
-    // As loud as the notes around it.
     int sum = 0, count = 0;
     for (const Note& o : score->notes) if (o.measure == measure && o.staff == staff) { sum += o.velocity; ++count; }
     n.velocity = count ? sum / count : 80;
@@ -185,7 +181,6 @@ bool setTempo(Score* score, int measure, double bpm) {
     for (Tempo& t : score->tempos)
         if (t.measure == measure && t.offset == Frac()) { t.bpm = bpm; t.source = QStringLiteral("you"); return true; }
     if (score->tempos.isEmpty() || measure == 0) {
-        // The first tempo applies from the start.
         if (!score->tempos.isEmpty() && score->tempos.first().measure == 0 && score->tempos.first().offset == Frac()) return false;
         score->tempos.prepend(Tempo{0, Frac(), bpm, QStringLiteral("you")});
         return true;
@@ -203,4 +198,4 @@ bool removeTempo(Score* score, int index) {
     return true;
 }
 
-} // namespace Transcribe
+}

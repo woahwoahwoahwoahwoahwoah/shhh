@@ -19,12 +19,10 @@ namespace Audio {
 
 namespace {
 constexpr const char* kInput = "serving_default_input_2:0";
-constexpr const char* kNoteOutput = "StatefulPartitionedCall:1";    // how strongly each key sounds
-constexpr const char* kOnsetOutput = "StatefulPartitionedCall:2";   // how strongly each key starts
+constexpr const char* kNoteOutput = "StatefulPartitionedCall:1";
+constexpr const char* kOnsetOutput = "StatefulPartitionedCall:2";
 constexpr int kKeys = 88;
 
-// The runtime, loaded once and kept for as long as shhh runs (it isn't unloaded: its threads
-// may outlive a session by a moment).
 struct Runtime {
     const OrtApi* api = nullptr;
     QString version;
@@ -85,7 +83,6 @@ const OrtApi* loadRuntime(const QString& path, QString* error) {
 #endif
 }
 
-// The newest third_party/<prefix>-<version>/<file> of a development checkout.
 QString inCheckout(const QString& prefix, const QString& file) {
     QDir dir(QCoreApplication::applicationDirPath());
     for (int up = 0; up < 5; ++up) {
@@ -104,7 +101,7 @@ QString inCheckout(const QString& prefix, const QString& file) {
     }
     return {};
 }
-} // namespace
+}
 
 struct NoteModel::Api {
     const OrtApi* api = nullptr;
@@ -160,10 +157,9 @@ bool NoteModel::load(QString* error) {
     };
     OrtEnv* env = nullptr;
     if (failed(api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "shhh", &env), QStringLiteral("The note runtime couldn't start"))) return false;
-    if (OrtStatus* st = api->DisableTelemetryEvents(env)) api->ReleaseStatus(st);   // nothing is sent anywhere
+    if (OrtStatus* st = api->DisableTelemetryEvents(env)) api->ReleaseStatus(st);
     OrtSessionOptions* options = nullptr;
     if (failed(api->CreateSessionOptions(&options), QStringLiteral("The note runtime couldn't start"))) { api->ReleaseEnv(env); return false; }
-    // Every core but one (shhh's window keeps one), and the graph optimized for them.
     const int threads = std::max(1, QThread::idealThreadCount() - 1);
     OrtStatus* st = api->SetIntraOpNumThreads(options, threads);
     if (!st) st = api->SetInterOpNumThreads(options, 1);
@@ -174,7 +170,6 @@ bool NoteModel::load(QString* error) {
                             QStringLiteral("The note model couldn't be read"));
     api->ReleaseSessionOptions(options);
     if (bad) { api->ReleaseEnv(env); return false; }
-    // The model is the one expected: one input, its outputs by name.
     OrtAllocator* allocator = nullptr;
     size_t inputs = 0, outputs = 0;
     bool fits = !api->GetAllocatorWithDefaultOptions(&allocator) && !api->SessionGetInputCount(session, &inputs)
@@ -263,4 +258,4 @@ void NoteModel::release() {
     m_api = nullptr;
 }
 
-} // namespace Audio
+}

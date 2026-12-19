@@ -30,7 +30,7 @@ QColor confidenceColor(const Note& n, const Palette& t) {
     if (n.edited || n.added || n.confidence == Confidence::High) return t.accent;
     return n.confidence == Confidence::Medium ? t.warning : t.danger;
 }
-} // namespace
+}
 
 AudioRoll::AudioRoll(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
@@ -66,7 +66,6 @@ void AudioRoll::setData(const Transcription* t, const Waveform* w, const Activat
     refresh();
     fitRows();
     fit();
-    // Laid out again at its real size once it's shown (it may not have one yet).
     m_fitPending = !isVisible() || height() < minimumHeight();
 }
 
@@ -81,7 +80,6 @@ void AudioRoll::refresh() {
     update();
 }
 
-// ------------------------------------------------------------------ geometry
 QRect AudioRoll::rulerRect() const { return QRect(kGutter, 0, std::max(1, width() - kGutter - (m_vbar->isVisible() ? kBar : 0)), kRuler); }
 QRect AudioRoll::waveformRect() const { return QRect(kGutter, kRuler, rulerRect().width(), kWave); }
 QRect AudioRoll::rollRect() const {
@@ -115,7 +113,6 @@ QRectF AudioRoll::noteRect(int id) const {
 QPointF AudioRoll::pointFor(double s, int midi) const { return QPointF(xOf(s), yOf(midi) + m_rowHeight / 2); }
 
 void AudioRoll::fitRows() {
-    // The keys the notes use (and a few either side) fill the roll; more scroll.
     int lo = 48, hi = 84;
     if (m_t && !m_t->notes.isEmpty()) {
         lo = 127;
@@ -225,7 +222,6 @@ void AudioRoll::setSelection(const QList<int>& ids, bool show) {
     if (show && !keep.isEmpty()) {
         const Note* n = m_t->find(keep.last());
         reveal(n->start);
-        // And its key into view.
         const double y = yOf(n->midi);
         const QRect roll = rollRect();
         if (y < roll.top() || y + m_rowHeight > roll.bottom()) {
@@ -275,7 +271,7 @@ int AudioRoll::noteAt(const QPointF& p, int* edge) const {
     if (!m_t || !rollRect().contains(p.toPoint())) return 0;
     const int midi = midiAt(p.y());
     const double t = timeAt(p.x());
-    const double slack = 4 / m_pps;   // a few pixels around short notes
+    const double slack = 4 / m_pps;
     int found = 0;
     for (int i = int(m_t->notes.size()) - 1; i >= 0; --i) {
         const Note& n = m_t->notes[i];
@@ -290,7 +286,6 @@ int AudioRoll::noteAt(const QPointF& p, int* edge) const {
     return found;
 }
 
-// ------------------------------------------------------------------ painting
 void AudioRoll::paintEvent(QPaintEvent*) {
     QPainter p(this);
     const Palette& t = Theme::p();
@@ -299,7 +294,6 @@ void AudioRoll::paintEvent(QPaintEvent*) {
     paintWaveform(p);
     paintRoll(p);
     paintGutter(p);
-    // The section and the playhead over all three lanes.
     const QRect lanes(kGutter, 0, rulerRect().width(), rollRect().bottom() + 1);
     p.save();
     p.setClipRect(lanes);
@@ -350,7 +344,6 @@ void AudioRoll::paintGrid(QPainter& p, const QRect& area, bool labels) {
     const Beats& b = m_t->beats;
     const double t0 = timeAt(area.left()), t1 = timeAt(area.right());
     if (b.isEmpty() && b.bpm <= 0) {
-        // No beat: seconds.
         const double step = m_pps >= 60 ? 1 : m_pps >= 12 ? 5 : m_pps >= 3 ? 15 : 60;
         for (double s = std::floor(t0 / step) * step; s <= t1; s += step) {
             const double x = std::round(xOf(s)) + 0.5;
@@ -367,7 +360,6 @@ void AudioRoll::paintGrid(QPainter& p, const QRect& area, bool labels) {
     const double beatPx = std::abs(xOf(b.timeOfBeat(b.beatAt(t0) + 1)) - xOf(b.timeOfBeat(b.beatAt(t0))));
     const double barPx = beatPx * per;
     const int first = int(std::floor(b.beatAt(t0))) - 1, last = int(std::ceil(b.beatAt(t1))) + 1;
-    // Subdivisions of the grid, when there's room.
     if (m_grid > 1 && beatPx / m_grid >= 7) {
         p.setPen(QPen(withAlpha(t.text, 0.035), 1));
         for (int k = first; k <= last; ++k)
@@ -475,7 +467,6 @@ void AudioRoll::paintRoll(QPainter& p) {
     const QRect r = rollRect();
     p.save();
     p.setClipRect(r);
-    // Rows: black keys a little darker, a line under each C.
     const int topMidi = std::min(kHighestMidi, midiAt(r.top()) + 1), bottomMidi = std::max(kLowestMidi, midiAt(r.bottom()) - 1);
     for (int m = bottomMidi; m <= topMidi; ++m) {
         const QRectF row(r.left(), yOf(m), r.width(), m_rowHeight);
@@ -486,7 +477,6 @@ void AudioRoll::paintRoll(QPainter& p) {
         }
     }
     paintGrid(p, r, false);
-    // What the model heard, behind the notes.
     if (m_showHeard) {
         rebuildHeard();
         if (!m_heard.isNull()) {
@@ -511,7 +501,6 @@ void AudioRoll::paintRoll(QPainter& p) {
         const double strength = 0.55 + 0.45 * std::clamp((n.velocity - 20) / 107.0, 0.0, 1.0);
         const bool unsure = !(n.edited || n.added) && n.confidence != Confidence::High;
         if (moving && selected) {
-            // Where it was: faint; where it goes: drawn after.
             p.setPen(Qt::NoPen);
             p.setBrush(withAlpha(c, 0.18));
             p.drawRoundedRect(box, 2, 2);
@@ -564,14 +553,12 @@ void AudioRoll::paintRoll(QPainter& p) {
 
 void AudioRoll::paintGutter(QPainter& p) {
     const Palette& t = Theme::p();
-    // Beside the ruler and the waveform: what they are.
     p.fillRect(QRect(0, 0, kGutter, kRuler + kWave), t.sheet);
     p.setPen(t.text3);
     p.setFont(uiFont(10, QFont::Medium));
     p.drawText(QRect(0, 0, kGutter - 8, kRuler), Qt::AlignVCenter | Qt::AlignRight,
                m_t && (!m_t->beats.isEmpty() || m_t->beats.bpm > 0) ? QStringLiteral("Bar") : QStringLiteral("Time"));
     p.drawText(QRect(0, kRuler, kGutter - 8, kWave), Qt::AlignVCenter | Qt::AlignRight, QStringLiteral("Audio"));
-    // The keyboard.
     const QRect g = gutterRect();
     p.save();
     p.setClipRect(g);
@@ -601,7 +588,6 @@ void AudioRoll::paintGutter(QPainter& p) {
     p.restore();
 }
 
-// ------------------------------------------------------------------ input
 void AudioRoll::resizeEvent(QResizeEvent*) {
     if (m_fitPending && isVisible() && height() >= minimumHeight()) {
         m_fitPending = false;
@@ -629,7 +615,7 @@ void AudioRoll::mousePressEvent(QMouseEvent* e) {
     m_pressMidi = midiAt(pos.y());
     m_dragSeconds = 0;
     m_dragSemitones = 0;
-    if (e->button() == Qt::RightButton) return;   // the context menu
+    if (e->button() == Qt::RightButton) return;
     if (e->button() != Qt::LeftButton) return;
     const QPoint pt = pos.toPoint();
     if (gutterRect().contains(pt)) {
@@ -642,7 +628,6 @@ void AudioRoll::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (pos.y() < kRuler + kWave && pos.x() >= kGutter) {
-        // The ruler and the waveform: click to place the playhead, drag to mark a section.
         m_drag = Drag::Section;
         return;
     }
@@ -663,7 +648,6 @@ void AudioRoll::mousePressEvent(QMouseEvent* e) {
         } else if (!m_selection.contains(id) || edge != 0) {
             setSelection({id}, false);
         } else {
-            // Clicked one of several selected: it's the one shown.
             QList<int> s = m_selection;
             s.removeAll(id);
             s << id;
@@ -793,7 +777,6 @@ void AudioRoll::mouseReleaseEvent(QMouseEvent* e) {
 void AudioRoll::mouseDoubleClickEvent(QMouseEvent* e) {
     const QPointF pos = e->position();
     if (pos.y() < kRuler + kWave && pos.x() >= kGutter) {
-        // The bar around the point becomes the section (or the section goes).
         if (hasSection()) {
             setSection(0, -1);
         } else if (m_t && (!m_t->beats.isEmpty() || m_t->beats.bpm > 0)) {

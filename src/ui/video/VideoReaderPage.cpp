@@ -48,14 +48,12 @@ int whiteOf(const QString& name) {
     for (int m = 0; m <= 127; ++m) if (!Video::isBlack(m) && noteName(m) == name) return m;
     return -1;
 }
-// A moment, to a tenth: "1:04.3".
 QString moment(double s) {
     s = std::max(0.0, s);
     const int tenths = int(std::floor(s * 10 + 1e-6));
     return QStringLiteral("%1:%2.%3").arg(tenths / 600).arg((tenths / 10) % 60, 2, 10, QLatin1Char('0')).arg(tenths % 10);
 }
 
-// The colors keys light up in, side by side: on white keys, on black keys.
 class Swatch : public QWidget {
 public:
     Swatch(const QVector<QRgb>& white, const QVector<QRgb>& black, bool on) : m_white(white), m_black(black), m_on(on) {
@@ -86,9 +84,8 @@ private:
     QVector<QRgb> m_white, m_black;
     bool m_on;
 };
-} // namespace
+}
 
-// ================================================================== scrubbing
 ScrubBar::ScrubBar(QWidget* parent) : QWidget(parent) {
     setFixedHeight(28);
     setMinimumWidth(120);
@@ -112,7 +109,6 @@ void ScrubBar::paintEvent(QPaintEvent*) {
     const double y = height() / 2.0;
     p.setBrush(t.borderStrong);
     p.drawRoundedRect(QRectF(8, y - 2, width() - 16, 4), 2, 2);
-    // What will be read; what was passed.
     QColor part = t.accent;
     part.setAlpha(80);
     const double a = xOf(m_from), b = m_to > 0 ? xOf(m_to) : width() - 8.0;
@@ -154,7 +150,6 @@ void ScrubBar::keyPressEvent(QKeyEvent* e) {
     emit sought(m_at);
 }
 
-// =================================================================== the page
 VideoReaderPage::VideoReaderPage()
     : ReaderPage({QStringLiteral("video"), QStringLiteral("Synthesia Video Reader"),
                   QStringLiteral("A video of a piano keyboard lighting up, read key by key into MIDI and a shhh sheet. Everything is seen and heard on this computer."),
@@ -169,7 +164,6 @@ void VideoReaderPage::hideEvent(QHideEvent* e) {
     ReaderPage::hideEvent(e);
 }
 
-// =============================================================== start view
 QWidget* VideoReaderPage::buildStart() {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
@@ -300,7 +294,6 @@ void VideoReaderPage::setEngine(Engine e) {
     refreshSetup();
 }
 
-// ============================================================ the keyboard's view
 QWidget* VideoReaderPage::buildSetup() {
     auto* w = new QWidget;
     w->setObjectName("videoSetup");
@@ -340,7 +333,7 @@ QWidget* VideoReaderPage::buildSetup() {
     panel->setMaximumWidth(row->horizontal() ? 340 : QWIDGETSIZE_MAX);
     v->addWidget(row);
 
-    m_setupSlot = new QVBoxLayout;                    // who listens to its sound
+    m_setupSlot = new QVBoxLayout;
     m_setupSlot->setContentsMargins(0, 0, 0, 0);
     v->addLayout(m_setupSlot);
 
@@ -397,7 +390,6 @@ QWidget* VideoReaderPage::buildStage() {
     m_canvas = new KeyboardView(true);
     m_canvas->setObjectName("videoCanvas");
     m_canvas->setMinimumHeight(340);
-    // (While it's dragged only the picture shows it; let go, it's one step to undo.)
     connect(m_canvas, &KeyboardView::editing, this, &VideoReaderPage::refreshLit);
     connect(m_canvas, &KeyboardView::edited, this, [this] { setKeyboard(m_canvas->keyboard()); });
     connect(m_canvas, &KeyboardView::colorPicked, this, &VideoReaderPage::pickColor);
@@ -475,7 +467,6 @@ QWidget* VideoReaderPage::buildPanel() {
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(14);
 
-    // Auto Adjustment, and how sure it is.
     auto* state = new Card(QMargins(18, 16, 18, 16), false, 10);
     state->setObjectName("videoStateCard");
     {
@@ -527,7 +518,6 @@ QWidget* VideoReaderPage::buildPanel() {
     }
     v->addWidget(state);
 
-    // Which keys, and where the odd ones are.
     auto* keys = new ::Panel("piano", QStringLiteral("Keys"), QStringLiteral("Which notes the keyboard in the picture has"));
     keys->setObjectName("videoKeys");
     {
@@ -557,7 +547,6 @@ QWidget* VideoReaderPage::buildPanel() {
         ph->addWidget(m_last);
         ph->addStretch(1);
         connect(m_first, &Dropdown::changed, this, [this](const QString& name) {
-            // The lowest key is another note: so are all the others (as many keys as before, while they fit).
             Keyboard k = m_keyboard;
             const int whites = k.whites();
             k.first = whiteOf(name);
@@ -629,7 +618,6 @@ QWidget* VideoReaderPage::buildPanel() {
     }
     v->addWidget(keys);
 
-    // What they light up in.
     auto* colors = new ::Panel("appearance", QStringLiteral("Colors"), QStringLiteral("What keys light up in, and whose notes those are"));
     colors->setObjectName("videoColors");
     {
@@ -657,7 +645,6 @@ QWidget* VideoReaderPage::buildPanel() {
     v->addWidget(colors);
     colors->setExpanded(true, false);
 
-    // Only a part of it.
     auto* part = new ::Panel("scissors", QStringLiteral("Part of the video"), QStringLiteral("Skip an intro, a talk or an outro"));
     part->setObjectName("videoPart");
     {
@@ -695,7 +682,6 @@ QWidget* VideoReaderPage::buildPanel() {
     return w;
 }
 
-// ---- Opening it, and finding the keyboard.
 void VideoReaderPage::chooseFile() {
     const QString start = Paths::settings().value("videoReader/lastFolder", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).toString();
     const QString path = QFileDialog::getOpenFileName(window(), QStringLiteral("Choose a piano video"), start,
@@ -757,7 +743,7 @@ void VideoReaderPage::onOpened(bool ok, const QString& error) {
     m_setupMeta->setText(QStringLiteral("%1 × %2 · %3 pictures a second%4").arg(size.width()).arg(size.height()).arg(std::round(m_viewer->fps() * 100) / 100)
                              .arg(seconds > 0 ? QStringLiteral(" · %1").arg(clockText(seconds)) : QString()));
     m_scrub->setLength(seconds > 0 ? seconds : 600);
-    const bool known = !m_keyboard.picture.isEmpty();   // (adjusting what was read before)
+    const bool known = !m_keyboard.picture.isEmpty();
     m_keyboard = known ? m_keyboard.scaledTo(size) : Keyboard::guess(size);
     m_canvas->setKeyboard(m_keyboard);
     m_canvas->setMessage(QStringLiteral("One moment…"));
@@ -787,7 +773,7 @@ void VideoReaderPage::onAdjusted(const Video::Adjustment& a, const QString& erro
     }
     const bool first = m_past.isEmpty() && m_future.isEmpty();
     Keyboard k = a.keyboard;
-    k.from = m_keyboard.from;                         // (what part to read is yours)
+    k.from = m_keyboard.from;
     k.to = m_keyboard.to;
     if (k.lights.isEmpty()) k.lights = m_keyboard.lights;
     m_canvas->setRest(a.rest);
@@ -866,7 +852,6 @@ void VideoReaderPage::refreshSetup() {
                                                               : QStringLiteral("Read from %1 to %2.").arg(moment(m_keyboard.from), m_keyboard.to > 0 ? moment(m_keyboard.to) : QStringLiteral("the end")));
     refreshColors();
 
-    // How it stands.
     const bool finding = m_looking == Looking::Finding || m_looking == Looking::Opening;
     m_findLine->setVisible(m_looking == Looking::Finding);
     QStringList facts = m_found.facts;
@@ -923,7 +908,6 @@ void VideoReaderPage::refreshSetup() {
 void VideoReaderPage::refreshColors() {
     while (QLayoutItem* i = m_colorRows->takeAt(0)) { if (i->widget()) i->widget()->deleteLater(); delete i; }
     const int hands = m_keyboard.hands();
-    // A row for every hand, and for each color that's off.
     struct RowOf { int hand; bool on; QVector<QRgb> white, black; };
     QVector<RowOf> rows;
     for (const Video::Light& l : m_keyboard.lights) {
@@ -952,7 +936,7 @@ void VideoReaderPage::refreshColors() {
                 if (l.on) l.hand = to;
             }
             k.lightsByYou = true;
-            QTimer::singleShot(0, this, [this, k] { setKeyboard(k); });   // (the row goes as it's rebuilt)
+            QTimer::singleShot(0, this, [this, k] { setKeyboard(k); });
         });
         h->addWidget(pick);
         auto* remove = new IconButton("x", QStringLiteral("Remove this color"), 28, 13);
@@ -975,7 +959,6 @@ void VideoReaderPage::pickColor(int midi, const QColor& color) {
     int hand = -1;
     for (const Video::Light& l : k.lights) {
         if (l.black == black && Video::apart(l.color, color.rgb()) < 30) { toast(QStringLiteral("That color is there already"), "info"); return; }
-        // A shade of a hand's color is that hand's.
         const QColor c(l.color);
         const int d = std::abs(c.hslHue() - color.hslHue());
         if (l.on && c.hslHue() >= 0 && color.hslHue() >= 0 && std::min(d, 360 - d) < 18) hand = l.hand;
@@ -984,7 +967,6 @@ void VideoReaderPage::pickColor(int midi, const QColor& color) {
     if (fresh) hand = std::min(5, k.hands());
     k.lights << Video::Light{color.rgb(), black, hand, true};
     if (fresh) {
-        // The same on the other kind of key, as far as can be told: darker on black ones.
         const QRgb c = color.rgb();
         k.lights << Video::Light{black ? qRgb(qRed(c) + (255 - qRed(c)) * 3 / 10, qGreen(c) + (255 - qGreen(c)) * 3 / 10, qBlue(c) + (255 - qBlue(c)) * 3 / 10)
                                        : qRgb(qRed(c) * 62 / 100, qGreen(c) * 62 / 100, qBlue(c) * 62 / 100), !black, hand, true};
@@ -1016,7 +998,6 @@ void VideoReaderPage::leaveSetup() {
     m_again.clear();
 }
 
-// ================================================================= reading
 bool VideoReaderPage::read(QString* error) {
     if (QString why; !canRead(&why)) { if (error) *error = why; return false; }
     if (const QString why = busy(); !why.isEmpty()) { if (error) *error = why; return false; }
@@ -1047,7 +1028,6 @@ bool VideoReaderPage::finishedEmpty() {
     if (job()->sound() == Engine::Advanced && !job()->heardBefore() && job()->elapsedMs() > 0) m_engines->refresh();
     Paths::settings().setValue(QStringLiteral("videoReader/lastKeyboard"), QJsonDocument(m_keyboard.toJson()).toJson(QJsonDocument::Compact));
     if (!job()->transcription().isEmpty()) {
-        // Read: the setup has done its work.
         m_sound->close();
         m_viewer->close();
         m_fromSetup = false;
@@ -1055,7 +1035,6 @@ bool VideoReaderPage::finishedEmpty() {
         return false;
     }
     if (job()->isAgain() || !m_fromSetup || !m_viewer->isOpen()) { m_fromSetup = false; return false; }
-    // Not one note: back to the points, rather than an empty transcription to look at.
     const QStringList limits = job()->transcription().limits;
     Store::video().remove(job()->record().id);
     reading()->deleteLater();
@@ -1099,7 +1078,6 @@ bool VideoReaderPage::readAgain(QString* error) {
     return begin(recordId(), error);
 }
 
-// ================================================================== review
 QWidget* VideoReaderPage::buildAside() {
     auto* card = new Card(QMargins(14, 14, 18, 14), false, 10);
     card->setObjectName("videoAside");
@@ -1208,7 +1186,6 @@ void VideoReaderPage::refreshAside() {
 void VideoReaderPage::moved(double seconds) {
     if (m_view != View::Review || !m_besideViewer) return;
     if (m_besideViewer->isOpen()) m_besideViewer->show(seconds);
-    // The notes there, on the keys in the picture (which shows them as much earlier as the sound is later).
     QHash<int, int> sounding;
     for (const Note& n : m_t.notes) {
         if (n.start > seconds + 1e-3) break;

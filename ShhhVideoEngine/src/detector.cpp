@@ -126,7 +126,6 @@ std::vector<Note> Tracker::finish(int nextFrame) {
     for (int i = 0; i < active.size(); ++i)
         if (active[i].channel >= 0)
             release(i, nextFrame);
-    // Order simultaneous notes by pitch regardless of which key was released first.
     std::sort(notes.begin(), notes.end(), [](const Note &a, const Note &b) {
         return a.start == b.start ? a.key < b.key : a.start < b.start;
     });
@@ -146,4 +145,4 @@ bool splitNote(std::vector<Note> &notes, int index, double time) {
     notes.push_back(tail);
     return true;
 }
-} // namespace shhh
+}

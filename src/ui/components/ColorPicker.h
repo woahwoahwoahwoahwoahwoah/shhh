@@ -6,7 +6,6 @@
 
 class QLineEdit;
 
-// Small rounded color button; clicking opens a ColorPopover below it.
 class ColorSwatch : public Interactive {
     Q_OBJECT
 public:
@@ -24,7 +23,6 @@ private:
     QColor m_color, m_default;
 };
 
-// Preset grid, hex field, "More colors…" (full picker) and "Use default".
 class ColorPopover : public QWidget {
     Q_OBJECT
 public:

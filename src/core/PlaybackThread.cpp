@@ -20,14 +20,13 @@
 #endif
 
 struct PlaybackThread::Private {
-    std::mutex mutex;                              // guards `posted` only, for the moment it takes
+    std::mutex mutex;
     std::deque<std::function<void()>> posted;
     std::atomic<std::thread::id> id{};
     std::atomic<bool> highRes{false};
 
-    // The thread's own.
     struct Job { Tag tag; std::function<void()> work; };
-    std::map<std::pair<qint64, quint64>, Job> due;  // by when, then by when asked for
+    std::map<std::pair<qint64, quint64>, Job> due;
     quint64 order = 0;
 
 #ifdef Q_OS_WIN
@@ -64,7 +63,6 @@ qint64 PlaybackThread::nowUs() {
 }
 
 PlaybackThread& PlaybackThread::instance() {
-    // Never destroyed: it ends with the process, so nothing that runs while shhh closes finds it gone.
     static PlaybackThread* t = new PlaybackThread;
     return *t;
 }
@@ -82,7 +80,7 @@ PlaybackThread::PlaybackThread() : d(new Private) {
         d->id = std::this_thread::get_id();
 #ifdef Q_OS_WIN
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-        MSG msg;   // gives the thread its message queue (the keyboard is heard through it)
+        MSG msg;
         PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 #endif
         started.release();
@@ -103,7 +101,7 @@ void PlaybackThread::Private::loop() {
             if (wait <= 0) timeout = 0;
             else {
                 LARGE_INTEGER t;
-                t.QuadPart = -(wait * 10);   // relative, in 100 ns
+                t.QuadPart = -(wait * 10);
                 if (!SetWaitableTimerEx(timer, &t, 0, nullptr, nullptr, nullptr, 0)) timeout = DWORD(std::max<qint64>(1, wait / 1000));
             }
         } else {
@@ -111,7 +109,7 @@ void PlaybackThread::Private::loop() {
         }
         const HANDLE handles[] = {wake, timer};
         MsgWaitForMultipleObjectsEx(2, handles, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        MSG msg;   // the keyboard hook is called from in here
+        MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -159,11 +157,9 @@ void PlaybackThread::setPlaying(bool on) {
     post([this, on] {
         if (d->playing == on) return;
         d->playing = on;
-        // Windows 11 makes timers coarse and the processor slow for an app whose windows are
-        // hidden: not while notes are playing. (Older Windows doesn't know this and ignores it.)
-        struct { ULONG Version, ControlMask, StateMask; } state{1, 0x1 | 0x4, 0};   // execution speed, timer resolution: both kept
-        if (!on) state.ControlMask = 0;                                             // back to Windows' own choice
-        SetProcessInformation(GetCurrentProcess(), PROCESS_INFORMATION_CLASS(4) /* ProcessPowerThrottling */, &state, sizeof state);
+        struct { ULONG Version, ControlMask, StateMask; } state{1, 0x1 | 0x4, 0};
+        if (!on) state.ControlMask = 0;
+        SetProcessInformation(GetCurrentProcess(), PROCESS_INFORMATION_CLASS(4) , &state, sizeof state);
         if (!d->highRes) { if (on) timeBeginPeriod(1); else timeEndPeriod(1); }
     });
 #else

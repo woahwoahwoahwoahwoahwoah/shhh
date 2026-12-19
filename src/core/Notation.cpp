@@ -14,7 +14,6 @@ class Parser {
 public:
     explicit Parser(const QString& text) : t(text) {
         out.syntax.fill(Syntax::Unknown, text.size());
-        // Precompute line starts for line/column lookup.
         lineStarts.push_back(0);
         for (int i = 0; i < t.size(); ++i)
             if (t[i] == u'\n') lineStarts.push_back(i + 1);
@@ -25,7 +24,6 @@ public:
         const int n = int(t.size());
         while (i < n) {
             const QChar c = t[i];
-            // Legacy "# …" comment lines are unregistered text (removed by sanitize()).
             if (atLineStart(i) && c == u'#') { i = endOfLine(i); continue; }
             if (isFiller(c)) { filler(i); ++i; continue; }
             if (c == u'[') {
@@ -63,12 +61,10 @@ public:
 
 private:
     void mark(int i, Syntax k) { out.syntax[i] = k; }
-    // Whitespace, dashes and bars. Dash/bar intensity is assigned afterwards by runLevels().
     void filler(int i) {
         const QChar c = t[i];
         mark(i, c == u'-' ? Syntax::Dash1 : c == u'|' ? Syntax::Bar1 : Syntax::Space);
     }
-    // Only immediately consecutive '-' (or '|') form a run; "- - -" is three runs of one.
     void runLevels() {
         const int n = int(t.size());
         for (int i = 0; i < n;) {
@@ -82,7 +78,6 @@ private:
             i = j;
         }
     }
-    // True when only whitespace precedes position i on its line.
     bool atLineStart(int i) const {
         for (int j = i - 1; j >= 0 && t[j] != u'\n'; --j)
             if (!t[j].isSpace()) return false;
@@ -107,11 +102,6 @@ private:
         issue(Issue::Warning, pos, QStringLiteral("'%1' isn't a piano key and was skipped").arg(shown));
     }
 
-    // Parses "[...]" starting at `open`. Appends a chord event, or (when `into` is set)
-    // stores the keys there for use inside a run. Returns the index after the group,
-    // or -1 when the group is malformed (the error is already reported).
-    // Whitespace (including line breaks) inside a chord is ignored.
-    // On failure the caller re-reads the following text, overwriting these marks.
     int chord(int open, QString* into) {
         QString keys;
         int i = open + 1;
@@ -150,7 +140,6 @@ private:
         return i + 1;
     }
 
-    // Parses "{...}": a run of notes and chords played automatically, one trigger.
     int runGroup(int open) {
         Event e;
         e.run = true;
@@ -176,7 +165,7 @@ private:
             if (c == u'[') {
                 QString keys;
                 const int next = chord(i, &keys);
-                if (next < 0) { mark(i, Syntax::Invalid); ++i; continue; } // error reported; keep parsing the run
+                if (next < 0) { mark(i, Syntax::Invalid); ++i; continue; }
                 if (!keys.isEmpty()) {
                     e.steps.push_back({int(e.steps.size()), keys});
                     notes += int(keys.size());
@@ -216,12 +205,18 @@ private:
     Sheet out;
     int overflow = 0;
 };
-} // namespace
+}
 
 QString noteName(int pitch) {
     static const char* names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     if (pitch < 0 || pitch >= keyCount()) return {};
     return QString::fromLatin1(names[pitch % 12]) + QString::number(2 + pitch / 12);
+}
+
+QString midiName(int note) {
+    static const char* names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    if (note < 0 || note > 127) return {};
+    return QString::fromLatin1(names[note % 12]) + QString::number(note / 12 - 1);
 }
 
 QString Event::display() const {
@@ -270,16 +265,20 @@ Sheet transpose(const Sheet& sheet, int semitones, int* dropped, bool keepInRang
         moved.steps.clear();
         for (const Step& s : e.steps) {
             QString keys;
-            for (QChar k : s.keys) {
+            QVector<int> midi;
+            for (int i = 0; i < s.keys.size(); ++i) {
+                const QChar k = s.keys[i];
                 QChar m = keyAt(pitchOf(k) + semitones);
                 if (m.isNull() && keepInRange) {
                     m = keyAt(foldIntoRange(pitchOf(k) + semitones));
                     if (!m.isNull()) ++inRange;
                 }
                 if (m.isNull()) { ++lost; continue; }
-                if (!keys.contains(m)) keys += m;
+                if (keys.contains(m)) continue;
+                keys += m;
+                midi << midiOf(s, i) + semitones;
             }
-            if (!keys.isEmpty()) moved.steps.push_back({s.index, keys});
+            if (!keys.isEmpty()) moved.steps.push_back({s.index, keys, midi});
         }
         if (moved.steps.isEmpty()) continue;
         for (const Step& s : moved.steps) out.noteCount += int(s.keys.size());
@@ -313,7 +312,7 @@ QString shiftText(const QString& text, int semitones, bool keepInRange, int* fol
     QString out;
     out.reserve(text.size());
     int foldedCount = 0, mergedCount = 0;
-    QString chord;          // keys of the [chord] being read (after the shift)
+    QString chord;
     bool inChord = false;
     for (int i = 0; i < text.size(); ++i) {
         const QChar c = text[i];
@@ -348,7 +347,7 @@ QString shiftText(const QString& text, int semitones, bool keepInRange, int* fol
         }
         const QChar moved = keyAt(pitch);
         if (inChord && k == Syntax::SquareNote) {
-            if (chord.contains(moved)) { ++mergedCount; continue; }   // the chord has it already
+            if (chord.contains(moved)) { ++mergedCount; continue; }
             chord += moved;
         }
         out += moved;
@@ -377,4 +376,4 @@ QString describe(const Issue& issue) {
     return QStringLiteral("Line %1, column %2: %3").arg(issue.line).arg(issue.column).arg(issue.message);
 }
 
-} // namespace Notation
+}

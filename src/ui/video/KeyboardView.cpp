@@ -1,5 +1,5 @@
 #include "KeyboardView.h"
-#include "core/audio/Transcription.h"   // noteName
+#include "core/audio/Transcription.h"
 #include "ui/Theme.h"
 
 #include <QKeyEvent>
@@ -77,7 +77,6 @@ void KeyboardView::look() {
     if (!same) emit litChanged();
 }
 
-// ==================================================================== where
 QRectF KeyboardView::target() const {
     const QRectF all = QRectF(rect()).adjusted(1, 1, -1, -1);
     if (m_part.isEmpty()) return all;
@@ -86,7 +85,6 @@ QRectF KeyboardView::target() const {
     return {all.center().x() - size.width() / 2, all.center().y() - size.height() / 2, size.width(), size.height()};
 }
 
-// (A pixel's middle is its whole number: pixel 3 is drawn from 3 to 4, its middle at 3.5.)
 QPointF KeyboardView::toWidget(const QPointF& v) const {
     const QRectF t = target();
     const double s = m_part.width() > 0 ? t.width() / m_part.width() : 1;
@@ -135,7 +133,6 @@ void KeyboardView::zoomBy(double factor, const QPointF& around) {
     const double smallest = std::max(24.0, 6 * m_keyboard.whiteWidth());
     const double w = std::clamp(m_part.width() / factor, std::min<double>(smallest, m_keyboard.picture.width()), double(m_keyboard.picture.width()));
     const double f = m_part.width() / w;
-    // The shown part keeps the widget's shape once it's closer than the whole picture.
     double h = m_part.height() / f;
     if (w < m_keyboard.picture.width() - 0.5 && width() > 0) h = std::min<double>(m_keyboard.picture.height(), w * height() / width());
     else if (w >= m_keyboard.picture.width() - 0.5) h = m_keyboard.picture.height();
@@ -150,7 +147,6 @@ void KeyboardView::resizeEvent(QResizeEvent* e) {
     if (m_fitKeyboard) showKeyboard();
 }
 
-// =================================================================== drawing
 QLineF KeyboardView::line(double y) const {
     const double a = std::tan(m_keyboard.angle * 3.14159265358979 / 180), x0 = m_keyboard.left + 0.5 * m_keyboard.whiteWidth();
     return {toWidget({m_keyboard.left, y + (m_keyboard.left - x0) * a}), toWidget({m_keyboard.right, y + (m_keyboard.right - x0) * a})};
@@ -176,7 +172,7 @@ void KeyboardView::paintEvent(QPaintEvent*) {
     const QRectF to = target();
     const QSize whole = m_keyboard.picture.isEmpty() ? m_image.size() : m_keyboard.picture;
     const double sx = double(m_image.width()) / whole.width(), sy = double(m_image.height()) / whole.height();
-    p.setRenderHint(QPainter::SmoothPixmapTransform, to.width() / m_part.width() < 4);   // (far in, pixels are what's of interest)
+    p.setRenderHint(QPainter::SmoothPixmapTransform, to.width() / m_part.width() < 4);
     p.drawImage(to, m_image, QRectF(m_part.left() * sx, m_part.top() * sy, m_part.width() * sx, m_part.height() * sy));
 
     const bool keys = m_showKeys && m_keyboard.isValid();
@@ -186,7 +182,6 @@ void KeyboardView::paintEvent(QPaintEvent*) {
         const double s = to.width() / m_part.width(), white = m_keyboard.whiteWidth() * s;
         const double a = m_keyboard.angle;
         const QPointF pivot = toWidget({m_keyboard.left + 0.5 * m_keyboard.whiteWidth(), m_keyboard.whiteY});
-        // Outlines: white keys first, black ones over them.
         p.save();
         p.translate(pivot);
         p.rotate(a);
@@ -215,7 +210,6 @@ void KeyboardView::paintEvent(QPaintEvent*) {
                 p.setBrush(Qt::NoBrush);
                 p.drawRect(r);
             }
-        // Which C is which, above the keys (every octave's, where there's room).
         p.setFont(uiFont(10, QFont::DemiBold));
         const QFontMetrics fm(p.font());
         for (int midi = m_keyboard.first; midi <= m_keyboard.last; ++midi) {
@@ -234,7 +228,6 @@ void KeyboardView::paintEvent(QPaintEvent*) {
         }
         p.restore();
         if (m_editable) {
-            // The heights they're looked at, with a grip at the right, and the ends.
             const auto grip = [&](const QPointF& at, const QColor& c, bool hot, bool upright) {
                 QRectF g(0, 0, upright ? 8 : 22, upright ? 22 : 8);
                 g.moveCenter(at);
@@ -262,7 +255,6 @@ void KeyboardView::paintEvent(QPaintEvent*) {
                 p.drawLine(a1, b1);
                 grip(QPointF((a1 + b1) / 2) + QPointF(t01 == 0 ? 4 : -4, 0), bright, hot(g), true);
             }
-            // The points.
             const double r = std::clamp(white * 0.16, 2.0, 6.0);
             for (int midi = m_keyboard.first; midi <= m_keyboard.last; ++midi) {
                 const QPointF at = toWidget(m_keyboard.point(midi));
@@ -292,10 +284,8 @@ void KeyboardView::paintEvent(QPaintEvent*) {
     p.drawPath(frame);
 }
 
-// =================================================================== dragging
 int KeyboardView::keyAt(const QPointF& v) const {
     if (!m_keyboard.isValid()) return -1;
-    // (As if it weren't turned.)
     const QPointF c(m_keyboard.left + 0.5 * m_keyboard.whiteWidth(), m_keyboard.whiteY);
     const double a = -m_keyboard.angle * 3.14159265358979 / 180;
     const QPointF d = v - c, q(c.x() + d.x() * std::cos(a) - d.y() * std::sin(a) + 0.5, c.y() + d.x() * std::sin(a) + d.y() * std::cos(a) + 0.5);
@@ -307,7 +297,6 @@ int KeyboardView::keyAt(const QPointF& v) const {
 KeyboardView::Hit KeyboardView::at(const QPointF& w) const {
     if (m_image.isNull() || m_part.isEmpty()) return {};
     if (!m_editable || !m_showKeys || !m_keyboard.isValid()) return {zoom() > 1.01 ? Grip::Pan : Grip::None, -1};
-    // The grips first: they're small.
     const auto near = [&](const QPointF& at, double x, double y) { return std::abs(w.x() - at.x()) <= x && std::abs(w.y() - at.y()) <= y; };
     const QLineF whites = line(m_keyboard.whiteY), blacks = line(m_keyboard.blackY), tops = line(m_keyboard.top), bottoms = line(m_keyboard.bottom);
     if (near(whites.pointAt(0.985), 14, 8) || near(whites.pointAt(0.015), 14, 8)) return {Grip::White, -1};
@@ -321,7 +310,6 @@ KeyboardView::Hit KeyboardView::at(const QPointF& w) const {
     for (int midi = m_keyboard.first; midi <= m_keyboard.last; ++midi)
         if (const double d = QLineF(toWidget(m_keyboard.point(midi)), w).length(); d < nearest) { nearest = d; best = midi; }
     if (best >= 0) return {Grip::Point, best};
-    // Anywhere along the ends.
     if (w.y() > tops.pointAt(0).y() - 4 && w.y() < bottoms.pointAt(0).y() + 4 && std::abs(w.x() - tops.pointAt(0).x()) < 5) return {Grip::Left, -1};
     if (w.y() > tops.pointAt(1).y() - 4 && w.y() < bottoms.pointAt(1).y() + 4 && std::abs(w.x() - tops.pointAt(1).x()) < 5) return {Grip::Right, -1};
     if (const int key = keyAt(toVideo(w)); key >= 0) return {Grip::Whole, key};
@@ -375,7 +363,7 @@ void KeyboardView::drag(const QPointF& w) {
         return;
     }
     const QPointF d = toVideo(w) - m_from;
-    if (!m_moved && QLineF(toWidget(m_from), w).length() < 3) return;   // (a click, not a drag)
+    if (!m_moved && QLineF(toWidget(m_from), w).length() < 3) return;
     m_moved = true;
     Keyboard k = m_before;
     const double h = k.picture.height() - 1, least = 2.6 * k.whites();
@@ -387,7 +375,6 @@ void KeyboardView::drag(const QPointF& w) {
     case Grip::Black: k.blackY = y(k.blackY + d.y()); break;
     case Grip::Top:
     case Grip::Bottom: {
-        // The heights between keep their share.
         const double top = m_grip.grip == Grip::Top ? std::clamp(k.top + d.y(), 0.0, k.bottom - 6) : k.top;
         const double bottom = m_grip.grip == Grip::Bottom ? std::clamp(k.bottom + d.y(), k.top + 6, h + 1) : k.bottom;
         const double f = (bottom - top) / std::max(1.0, k.bottom - k.top), from = k.top;
@@ -435,7 +422,7 @@ void KeyboardView::leaveEvent(QEvent*) {
 }
 
 void KeyboardView::wheelEvent(QWheelEvent* e) {
-    if (!(e->modifiers() & Qt::ControlModifier)) { e->ignore(); return; }   // (the page scrolls)
+    if (!(e->modifiers() & Qt::ControlModifier)) { e->ignore(); return; }
     zoomBy(std::pow(1.0015, e->angleDelta().y()), e->position());
     e->accept();
 }
@@ -450,7 +437,6 @@ void KeyboardView::keyPressEvent(QKeyEvent* e) {
     else if (e->key() == Qt::Key_Escape && (m_picking || m_selected >= 0)) { if (m_picking) setPicking(false); else select(-1); return; }
     else if (e->key() == Qt::Key_Delete && m_keyboard.moved.contains(m_selected)) { m_keyboard.moved.remove(m_selected); look(); update(); emit edited(); return; }
     if (d.isNull() || !m_editable || m_image.isNull()) { QWidget::keyPressEvent(e); return; }
-    // The key picked out, or the whole keyboard, by a pixel (Shift: five; Ctrl: a quarter).
     if (m_selected >= 0) m_keyboard.moved[m_selected] += d;
     else {
         m_keyboard.left += d.x();

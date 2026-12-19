@@ -1,7 +1,3 @@
-// Synthesia Video Reader: finding the keyboard by itself, watching it, combining picture and sound,
-// and its page. Included by ReaderTests.inc. Every video is made here (VideoMaker.inc), so what was
-// played is known to the note; ShhhVideoEngine's own Test.mp4 is read as well, if it's there.
-#include "VideoMaker.inc"
 #include "core/video/Fusion.h"
 #include "core/video/VideoJob.h"
 #include "core/video/Viewer.h"
@@ -11,7 +7,6 @@
 
 namespace {
 struct Score { int wanted = 0, hit = 0, ends = 0, hands = 0, extra = 0; QStringList missed; };
-// What was found against what was played (`by`: semitones the keys were taken to be off).
 Score score(const QVector<Audio::Note>& found, const QVector<VideoMaker::Key>& played, double startWithin, double endWithin, double later = 0, int by = 0) {
     Score s;
     QVector<bool> used(found.size(), false);
@@ -41,7 +36,6 @@ bool findIn(const QString& path, Video::Adjustment* a, QString* err, double* sec
     return true;
 }
 
-// Files the parts share: made once.
 QString layoutVideo(const QString& dir, const VideoMaker::Layout& l, QVector<VideoMaker::Key>* played) {
     QDir().mkpath(dir);
     const QString path = dir + "/" + QLatin1String(l.name) + ".mp4";
@@ -50,8 +44,6 @@ QString layoutVideo(const QString& dir, const VideoMaker::Layout& l, QVector<Vid
     return path;
 }
 
-// A transcription's sheet, where you'd use it: read as notation, shown in Sheets, and played by the
-// Autoplayer at the moments the notes were.
 void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcription& t, const QString& shot) {
     const SheetEntry* sheet = SheetStore::instance().find(sheetId);
     CHECK(sheet && !sheet->text.isEmpty());
@@ -59,7 +51,6 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
     const Notation::Sheet parsed = Notation::parse(sheet->text);
     CHECK(parsed.playable() && parsed.errorCount() == 0);
     CHECK(Timing::sourceFor(sheet->timing, sheet->text, int(parsed.events.size())).valid);
-    // Sheets shows it.
     window.go("sheets", false);
     emit Bus::instance().openSheet(sheetId);
     wait(250);
@@ -67,7 +58,6 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
     for (SheetEditor* e : window.findChildren<SheetEditor*>()) shown |= e->isVisible() && e->toPlainText() == sheet->text;
     CHECK(shown);
     if (!shot.isEmpty()) shootPage(window, shot + "_editor");
-    // The Autoplayer's plan: each note when it was.
     auto& ap = Autoplayer::instance();
     const auto mode = ap.mode();
     QString err;
@@ -84,7 +74,7 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
     std::sort(played.begin(), played.end());
     int close = 0;
     for (double p : played) {
-        const double want = p - played.first() + planned.value(0);   // (the plan counts from the file's start: a bar line)
+        const double want = p - played.first() + planned.value(0);
         const auto it = std::lower_bound(planned.begin(), planned.end(), want);
         double d = 1e9;
         if (it != planned.end()) d = std::min(d, *it - want);
@@ -94,7 +84,6 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
     }
     std::printf("    sheet: %d events; %d of %d notes planned within 45 ms of when they were\n", int(s.events.size()), close, int(played.size()));
     CHECK(close >= 0.97 * played.size());
-    // …and each key for as long as it was held, the keys of a chord too.
     if (!t.notes.isEmpty()) {
         double first = 1e9;
         for (const Audio::Note& n : t.notes) first = std::min(first, n.start);
@@ -107,7 +96,7 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
                 if (from < want - 1.0) continue;
                 for (int j = 0; j < s.events[i].steps.size(); ++j)
                     for (int k = 0; k < s.events[i].steps[j].keys.size(); ++k) {
-                        if ((Notation::pitchOf(s.events[i].steps[j].keys[k]) + 36 - n.midi) % 12) continue;   // (moved by octaves into range)
+                        if ((Notation::pitchOf(s.events[i].steps[j].keys[k]) + 36 - n.midi) % 12) continue;
                         const double at = from + (plan.notes[i].automatic.stepOffsetMs.value(j) + plan.notes[i].automatic.keyOffsetMs.value(j).value(k)) / 1000.0;
                         if (std::abs(at - want) > 0.045) continue;
                         const int own = plan.notes[i].keyDurationMs.value(j).value(k, plan.notes[i].durationMs);
@@ -120,7 +109,6 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
         std::printf("    %d of %d keys planned for their own length (%d chords or groups whose keys differ)\n", same, int(t.notes.size()), inChords);
         CHECK(same >= 0.95 * t.notes.size());
     }
-    // The Visual Viewer, and playing it (nothing is really typed).
     window.go("viewer", false);
     wait(400);
     if (!shot.isEmpty()) shootPage(window, shot + "_viewer");
@@ -138,13 +126,11 @@ void checkSheet(MainWindow& window, const QString& sheetId, const Audio::Transcr
     sender.sent.clear();
     ap.setMode(mode);
 }
-} // namespace
+}
 
-// The keyboard, the keys, the notes: no window.
 static void testVideoCore(const QString& tmp) {
     using namespace Video;
     section("Synthesia Video Reader: the keyboard found by itself, keys watched, notes, fusion");
-    // ---- Keys and places.
     {
         CHECK(whitesBetween(21, 108) == 51 && whiteAt(60, 7) == 72 && whiteAt(60, -1) == 59 && isBlack(61) && !isBlack(64));
         Keyboard k = Keyboard::guess(QSize(1280, 720));
@@ -156,12 +142,11 @@ static void testVideoCore(const QString& tmp) {
         CHECK(back.first == k.first && std::abs(back.left - k.left) < 0.01 && back.moved.value(60) == QPointF(2, -3) && back.lights.size() == 2 && !back.lights[1].on && back.from == 1.5);
         const Keyboard half = k.scaledTo(QSize(640, 360));
         CHECK(std::abs(half.point(60).x() * 2 - k.point(60).x()) < 0.01 && std::abs(half.whiteWidth() * 2 - k.whiteWidth()) < 0.01);
-        // The engine is asked for the same places.
         const shhh::Settings e = k.engine();
         for (int m : {21, 59, 60, 61, 108}) {
             const shhh::Point at = e.point(m - e.base);
             if (QLineF(QPointF(at.x, at.y), k.point(m)).length() > 0.75) std::printf("  FAILINFO key %d: engine %.2f %.2f, shown %.2f %.2f\n", m, double(at.x), double(at.y), k.point(m).x(), k.point(m).y());
-            CHECK(QLineF(QPointF(at.x, at.y), k.point(m)).length() <= 0.75);   // (the engine's are whole pixels)
+            CHECK(QLineF(QPointF(at.x, at.y), k.point(m)).length() <= 0.75);
         }
         Keyboard none;
         CHECK(!none.isValid() && !none.problem().isEmpty());
@@ -169,7 +154,6 @@ static void testVideoCore(const QString& tmp) {
         CHECK(!k.isValid());
     }
 
-    // ---- Every layout: found by itself, then read by picture alone.
     for (const VideoMaker::Layout& l : VideoMaker::layouts()) {
         QVector<VideoMaker::Key> played;
         const QString path = layoutVideo(tmp + "/videos", l, &played);
@@ -185,11 +169,9 @@ static void testVideoCore(const QString& tmp) {
         const int by = k.first - l.style.first;
         CHECK(a.found && k.keys() == l.style.last - l.style.first + 1 && by % 12 == 0);
         if (!a.found || by % 12 != 0) { std::printf("  FAILINFO %s: %d–%d, meant %d–%d\n", l.name, k.first, k.last, l.style.first, l.style.last); continue; }
-        // Sure only when it can be: with the edges cut off, or on a short keyboard, which octave it is can't be seen — and that's said.
         const bool told = QLatin1String(l.name) != "zoomed" && QLatin1String(l.name) != "upright";
         CHECK(a.certain() == told && (told ? by == 0 : a.doubts.join(' ').contains("octave")));
         CHECK(!a.rest.isNull());
-        // Every point on its key.
         QTransform level;
         level.translate(l.style.keys.left(), l.style.keys.top());
         level.rotate(-l.style.angle);
@@ -210,7 +192,6 @@ static void testVideoCore(const QString& tmp) {
         if (l.style.light[0] != l.style.light[1]) CHECK(s.hands >= 0.97 * s.wanted && Keyboard{k}.hands() == 2);
         CHECK(w.bars == l.style.falling);
         if (l.style.title > 0) CHECK(w.hiddenSeconds > 1 && w.hiddenSeconds < 2);
-        // What's lit in a single picture (the preview): the keys played then.
         Picture p;
         const double at = played[played.size() / 2].start + 0.1;
         CHECK(f.at(at, &p, &err));
@@ -222,7 +203,6 @@ static void testVideoCore(const QString& tmp) {
         CHECK(now == want);
     }
 
-    // ---- No keyboard in it: said, with what to do; never a made-up one that looks sure.
     {
         const QString path = tmp + "/videos/nokeys.mp4";
         QDir().mkpath(tmp + "/videos");
@@ -235,7 +215,6 @@ static void testVideoCore(const QString& tmp) {
         QString err;
         CHECK(findIn(path, &a, &err) && !a.certain() && !a.doubts.isEmpty());
         std::printf("  without a keyboard: %s\n", a.doubts.isEmpty() ? "" : a.doubts.first().toUtf8().constData());
-        // Not a video at all; a file that isn't there.
         QFile bad(tmp + "/videos/bad.mp4");
         CHECK(bad.open(QIODevice::WriteOnly) && bad.write(QByteArray(20000, 'x')) == 20000);
         bad.close();
@@ -245,7 +224,6 @@ static void testVideoCore(const QString& tmp) {
         CHECK(!f.open(tmp + "/videos/none.mp4", &err) && !err.isEmpty());
     }
 
-    // ---- Picture and sound: the surest of both. (What's heard is made up here, from what was played.)
     {
         const VideoMaker::Layout l = VideoMaker::layouts().first();
         QVector<VideoMaker::Key> played;
@@ -269,7 +247,7 @@ static void testVideoCore(const QString& tmp) {
                 n.velocity = 60 + int(rng() % 40);
                 n.attack = n.strength = 0.95;
                 out << n;
-                if (rng() % 8 == 0) { n.midi += 12; n.attack = 0.6; out << n; }   // an octave above that wasn't played
+                if (rng() % 8 == 0) { n.midi += 12; n.attack = 0.6; out << n; }
             }
             return out;
         };
@@ -277,24 +255,26 @@ static void testVideoCore(const QString& tmp) {
         Score s = score(b.notes, played, 0.03, 0.08, 0.25);
         std::printf("  picture + sound: later %.3f s, %d both, %d seen, %d heard, %d unseen; %d of %d, %d extra\n", b.later, b.both, b.seenOnly, b.heardOnly, b.unseen, s.hit, s.wanted, s.extra);
         CHECK(b.together && std::abs(b.later - 0.25) < 0.015 && b.octaves == 0);
-        CHECK(s.hit >= 0.97 * s.wanted && s.extra <= 1 && s.hands >= 0.97 * s.wanted);       // the octaves above: heard, but their keys weren't lit
-        CHECK(b.unseen >= 3 && b.seenOnly >= 3);                                              // and what the sound missed was seen
+        CHECK(s.hit >= 0.97 * s.wanted && s.extra <= 1 && s.hands >= 0.97 * s.wanted);
+        CHECK(b.unseen >= 3 && b.seenOnly >= 3);
         CHECK(std::any_of(b.notes.cbegin(), b.notes.cend(), [](const Audio::Note& n) { return n.seen > 0.5 && n.attack > 0.5; }));
-        // The octave the keys are in: told by the sound.
+        {
+            QSet<int> loudness;
+            bool heardRange = true;
+            for (const Audio::Note& n : b.notes) { loudness << n.velocity; heardRange &= n.velocity >= 60 && n.velocity <= 99; }
+            CHECK(loudness.size() >= 8 && heardRange);
+        }
         b = blend(w, strip, hear(0, 1, 0.1), true);
         CHECK(b.together && b.octaves == 1 && score(b.notes, played, 0.03, 0.1, 0, 12).hit >= 0.97 * played.size());
-        // Other music under it: not mixed in, and said.
         QVector<Audio::Note> other;
         for (const VideoMaker::Key& k : VideoMaker::piece(21, 108, 14, 99, 0.37)) { Audio::Note n; n.midi = k.midi + int(rng() % 9) - 4; n.start = k.start + (rng() % 900) / 1000.0; n.end = n.start + k.length; n.attack = 0.95; other << n; }
         b = blend(w, strip, other, true);
         CHECK(!b.together && b.notes.size() == w.notes.size());
-        // Nothing heard: the picture alone.
         b = blend(w, strip, {}, true);
         CHECK(!b.together && b.notes.size() == w.notes.size());
     }
 }
 
-// Whole readings: files in, MIDI and sheets out.
 static void testVideoReading(const QString& tmp) {
     using namespace Video;
     using Audio::Engine;
@@ -306,7 +286,6 @@ static void testVideoReading(const QString& tmp) {
     settings.shortestSureMs = 20;
     const QVector<VideoMaker::Layout> all = VideoMaker::layouts();
 
-    // ---- The zoomed-in one, whose octave the picture can't tell, with its sound 0.2 s late.
     {
         VideoMaker::Layout l = all[4];
         l.name = "upright_sound";
@@ -331,19 +310,16 @@ static void testVideoReading(const QString& tmp) {
                         s.ends, s.hands, clock.elapsed() / 1000.0, d.both, d.seenOnly, d.heardOnly, d.unseen, t.beats.bpm, qPrintable(job.detail(Step::Combine)));
             CHECK(t.source == (heard ? "video+sound" : "video") && t.fromVideo());
             CHECK(s.hit >= 0.97 * s.wanted && s.extra <= 2 && s.hands >= 0.97 * s.wanted);
-            CHECK(job.keyboard().first == (heard ? 53 : 41));                                  // the sound said which octave
+            CHECK(job.keyboard().first == (heard ? 53 : 41));
             CHECK(d.sound == (heard ? Audio::engineTitle(engine) : QString()) && d.soundProblem.isEmpty() && d.keyboard.isValid());
             CHECK(std::abs(t.beats.bpm - 120) < 3 || std::abs(t.beats.bpm - 60) < 2 || std::abs(t.beats.bpm - 240) < 5);
             CHECK(t.count(Audio::Confidence::High) > 0.8 * t.notes.size());
-            // MIDI: every note, at its time.
             const QByteArray midi = Audio::toMidi(t, Audio::MidiOptions{});
             Midi::File f;
             CHECK(Midi::parse(midi, &f, &err) && f.notes.size() == t.notes.size());
-            // Kept, and found again as it was.
             Audio::Transcription back;
             CHECK(Audio::Store::video().loadTranscription(job.record().id, &back) && back.notes.size() == t.notes.size() && back.source == t.source && back.notes.first().hand == t.notes.first().hand);
             if (engine != Engine::Advanced) continue;
-            // Read again with a changed keyboard: its sound isn't listened to a second time.
             Keyboard k = job.keyboard();
             k.right = k.key(k.last - 12).right();
             k.last -= 12;
@@ -354,7 +330,6 @@ static void testVideoReading(const QString& tmp) {
             std::printf("  read again with fewer keys in %.1f s: %d notes\n", clock.elapsed() / 1000.0, int(again.transcription().notes.size()));
             CHECK(again.transcription().notes.size() > 10);
         }
-        // Only a part of it.
         Keyboard part = a.keyboard;
         part.from = 4;
         part.to = 8;
@@ -364,7 +339,6 @@ static void testVideoReading(const QString& tmp) {
         CHECK(!n.isEmpty() && n.first().start >= 3.9 && n.last().start <= 8.05);
     }
 
-    // ---- No sound in it, though it was to be listened to: read all the same, and said.
     {
         VideoMaker::Layout l = all[1];
         l.name = "silent";
@@ -381,7 +355,6 @@ static void testVideoReading(const QString& tmp) {
         CHECK(!job.transcription().remarks.isEmpty());
     }
 
-    // ---- Cancelled: nothing kept; a keyboard that isn't one: refused before it starts.
     {
         QVector<VideoMaker::Key> played;
         const QString path = layoutVideo(tmp + "/videos", all[2], &played);
@@ -401,7 +374,6 @@ static void testVideoReading(const QString& tmp) {
         CHECK(!none.start(path, Keyboard{}, settings, &err) && !err.isEmpty());
     }
 
-    // ---- ShhhVideoEngine's own test video: real Synthesia, real music.
     if (const QString path = checkoutFile("ShhhVideoEngine/Test.mp4"); !path.isEmpty() && Audio::AdvancedEngine::available()) {
         Adjustment a;
         CHECK(findIn(path, &a, &err) && a.certain() && a.keyboard.first == 21 && a.keyboard.whites() == 42 && a.keyboard.hands() == 2);
@@ -418,7 +390,6 @@ static void testVideoReading(const QString& tmp) {
     } else std::printf("  (ShhhVideoEngine/Test.mp4 isn't here: skipped)\n");
 }
 
-// The page, from dropping a video to a sheet that plays.
 static void testVideoPage(const QString& tmp) {
     using namespace Video;
     using Audio::Engine;
@@ -435,7 +406,6 @@ static void testVideoPage(const QString& tmp) {
     window.resize(1440, 1000);
     window.show();
     wait(150);
-    // In the sidebar under Transcribe, after Audio Reader; in the palette; no shortcut moved.
     const QStringList order = MainWindow::pageOrder();
     CHECK(window.sidebar()->item("video") && window.sidebar()->item("video")->text() == "Synthesia Video Reader" && order.indexOf("video") == order.indexOf("audio") + 1);
     CHECK(MainWindow::digitForPage("video") == -1 && MainWindow::digitForPage("settings") == 9);
@@ -445,18 +415,15 @@ static void testVideoPage(const QString& tmp) {
     CHECK(page && page->view() == View::Start);
     if (!page) return;
     shootPage(window, "video_start");
-    // Who listens: the Shhh Audio Engine unless you say otherwise; or nobody.
     auto* pick = page->findChild<SegmentedControl*>("videoEngine");
     CHECK(pick && pick->options().size() == 3 && pick->index() == 0 && page->settings().engine == Engine::Advanced);
     page->setEngine(Engine::Off);
-    CHECK(Audio::Settings::load("videoReader").engine == Engine::Off && Audio::Settings::load().engine != Engine::Off);   // Audio Reader's own choice is its own
-    // What can't be read is refused, plainly.
+    CHECK(Audio::Settings::load("videoReader").engine == Engine::Off && Audio::Settings::load().engine != Engine::Off);
     CHECK(!page->startFile(tmp + "/videos/none.mp4", &err) && err.contains("isn't there"));
     { QFile f(tmp + "/videos/song.mp3"); CHECK(f.open(QIODevice::WriteOnly)); f.write("x"); }
     CHECK(!page->startFile(tmp + "/videos/song.mp3", &err) && err.contains("Audio Reader"));
     page->settings().saveMidi = false;
 
-    // ---- A video dropped on it: its keyboard is found by itself and shown.
     {
         QMimeData mime;
         mime.setUrls({QUrl::fromLocalFile(sure)});
@@ -471,7 +438,7 @@ static void testVideoPage(const QString& tmp) {
     auto* read = page->findChild<Button*>("videoRead");
     auto* confirm = page->findChild<Button*>("videoConfirm");
     KeyboardView* view = page->canvas();
-    CHECK(read && !read->isEnabled());                         // not before its keyboard is known
+    CHECK(read && !read->isEnabled());
     QElapsedTimer stall;
     stall.start();
     qint64 longest = 0;
@@ -481,7 +448,6 @@ static void testVideoPage(const QString& tmp) {
     CHECK(page->looking() == Looking::Sure && page->confirmed() && page->keyboard().first == 21 && page->keyboard().last == 108 && read->isEnabled() && !confirm->isVisible());
     CHECK(waitFor([&] { return !view->picture().isNull(); }, 5000));
     shootPage(window, "video_setup");
-    // The keys lit at a moment are seen (the preview).
     page->seekSetup(3.0);
     CHECK(waitFor([&] { return std::abs(page->viewer()->shown() - 3.0) <= pictures + 0.001; }, 5000));
     wait(60);
@@ -491,7 +457,6 @@ static void testVideoPage(const QString& tmp) {
         for (const Lit& l : view->litNow()) now.insert(l.midi);
         CHECK(!want.isEmpty() && now == want);
     }
-    // ---- Adjusting by hand: a point dragged, undone; the whole keyboard; first key, octaves, black keys, tilt.
     {
         const Keyboard was = page->keyboard();
         const QPointF p = was.point(60), to = p + QPointF(4, -6);
@@ -518,25 +483,21 @@ static void testVideoPage(const QString& tmp) {
         CHECK(std::abs(page->keyboard().angle - 1.2) < 1e-6);
         page->undoSetup();
         CHECK(page->keyboard().first == 21 && page->keyboard().angle == was.angle);
-        // Arrow keys move what's chosen by a pixel.
         view->select(60);
         view->setFocus();
         pressKey(view, Qt::Key_Right);
         CHECK(std::abs(page->keyboard().point(60).x() - was.point(60).x() - 1) < 0.01);
         page->undoSetup();
-        // Closer, and the whole picture again.
         page->findChild<Button*>("videoShowKeyboard")->click();
         wait(50);
         shootPage(window, "video_setup_closer");
         page->findChild<Button*>("videoShowAll")->click();
         CHECK(std::abs(view->zoom() - 1) < 0.01);
-        // Only a part of it.
         page->seekSetup(2);
         page->findChild<Button*>("videoPartFrom")->click();
         CHECK(std::abs(page->keyboard().from - 2) < 0.05 && page->findChild<QLabel*>("videoPartText")->text().contains("0:02"));
         page->findChild<Button*>("videoPartAll")->click();
         CHECK(page->keyboard().from == 0);
-        // Auto Adjustment puts right what was moved; what it was before is one Undo away.
         Keyboard wrong = page->keyboard();
         wrong.left += 60;
         wrong.right += 60;
@@ -548,7 +509,6 @@ static void testVideoPage(const QString& tmp) {
     for (const int width : {980, 1180}) {
         window.resize(width, 760);
         wait(300);
-        // The engines' names are all there, beside or under each other.
         CHECK(pick->width() >= (pick->stacked() ? pick->stackedWidth() : pick->besideWidth()) && pick->mapTo(page->viewport(), QPoint(pick->width(), 0)).x() <= page->viewport()->width());
         CHECK(pick->width() <= pick->parentWidget()->parentWidget()->width());
         CHECK_EQ(misfits(page, QStringLiteral("a video's keyboard at %1").arg(width)), 0);
@@ -556,7 +516,6 @@ static void testVideoPage(const QString& tmp) {
     shootPage(window, "video_setup_small");
     window.resize(1440, 1000);
     wait(150);
-    // Played there: the picture moves on.
     {
         page->seekSetup(1.0);
         auto* playing = page->findChild<IconButton*>("videoSetupPlay");
@@ -567,7 +526,6 @@ static void testVideoPage(const QString& tmp) {
         CHECK(waitFor([&] { return page->viewer()->shown() > from + 0.5; }, 6000));
         playing->click();
     }
-    // ---- Read.
     CHECK(page->canRead(&err));
     read->click();
     CHECK(page->view() == View::Progress && page->job());
@@ -579,7 +537,6 @@ static void testVideoPage(const QString& tmp) {
     Score s = score(t.notes, played, 0.06, 0.08);
     std::printf("  read: %d of %d notes, %d extra\n", s.hit, s.wanted, s.extra);
     CHECK(s.hit >= 0.97 * s.wanted && s.extra <= 1 && t.source == "video");
-    // The video beside its notes follows where you are, with the notes on its keys.
     CHECK(waitFor([&] { return page->asideViewer()->isOpen() && !page->aside()->picture().isNull(); }, 8000));
     page->seek(3.0);
     CHECK(waitFor([&] { return std::abs(page->asideViewer()->shown() - 3.0) < 0.05; }, 5000));
@@ -588,7 +545,6 @@ static void testVideoPage(const QString& tmp) {
     CHECK(page->findChild<QLabel*>("videoBesideText")->text().contains("picture alone"));
     CHECK(page->findChild<QLabel*>("videoLegend")->text().contains("Left hand"));
     const QString id = page->recordId();
-    // Corrected, then found again with another shortest note: from what was seen, not the video; undoable.
     const int had = int(t.notes.size());
     page->edit("Delete", [&](Audio::Transcription* x) { x->notes.removeFirst(); return true; });
     page->settings().shortestSureMs = 200;
@@ -599,7 +555,6 @@ static void testVideoPage(const QString& tmp) {
     page->undo();
     CHECK(int(page->transcription().notes.size()) == had);
     page->settings().shortestSureMs = 20;
-    // ---- Its keyboard adjusted from here: read again into the same record; Back leaves it as it is.
     CHECK(page->adjustAgain(&err) && page->view() == View::Setup);
     CHECK(waitFor([&] { return page->looking() == Looking::Sure && page->viewer()->isOpen(); }, 10000) && page->keyboard().first == 21 && page->confirmed());
     CHECK(read->text() == "Read it again");
@@ -608,7 +563,7 @@ static void testVideoPage(const QString& tmp) {
     CHECK(page->adjustAgain(&err) && waitFor([&] { return page->viewer()->isOpen(); }, 10000));
     {
         Keyboard k = page->keyboard();
-        k.last = 72;                                           // up to C5 only
+        k.last = 72;
         k.right = page->keyboard().key(72).right();
         page->setKeyboard(k);
     }
@@ -617,7 +572,6 @@ static void testVideoPage(const QString& tmp) {
     CHECK(int(page->transcription().notes.size()) < had && page->canUndo());
     page->undo();
     CHECK(int(page->transcription().notes.size()) == had);
-    // ---- MIDI, and a sheet that opens, shows and plays.
     {
         const QString mid = tmp + "/videos/whole.mid";
         CHECK(page->exportMidiTo(mid, &err));
@@ -633,7 +587,6 @@ static void testVideoPage(const QString& tmp) {
     for (const int width : {980, 1180}) {
         window.resize(width, 760);
         wait(300);
-        // The engines' names are all there, beside or under each other.
         CHECK(pick->width() >= (pick->stacked() ? pick->stackedWidth() : pick->besideWidth()) && pick->mapTo(page->viewport(), QPoint(pick->width(), 0)).x() <= page->viewport()->width());
         CHECK(pick->width() <= pick->parentWidget()->parentWidget()->width());
         CHECK_EQ(misfits(page, QStringLiteral("a video's review at %1").arg(width)), 0);
@@ -644,17 +597,15 @@ static void testVideoPage(const QString& tmp) {
     wait(200);
     CHECK_EQ(misfits(page, QStringLiteral("Synthesia Video Reader's start")), 0);
 
-    // ---- A keyboard whose octave can't be seen: not used until you've said it's right.
     CHECK(page->startFile(unsure, &err));
     CHECK(waitFor([&] { return page->looking() == Looking::Unsure; }, 60000));
     CHECK(!page->confirmed() && !read->isEnabled() && confirm->isVisible() && page->findChild<QLabel*>("videoDoubts")->text().contains("octave"));
     CHECK(!page->read(&err) && err.contains("Check the points"));
     wait(150);
     shootPage(window, "video_setup_unsure");
-    page->findChild<Dropdown*>("videoFirstKey")->setCurrent("F3", true);   // which it is
+    page->findChild<Dropdown*>("videoFirstKey")->setCurrent("F3", true);
     confirm->click();
     CHECK(read->isEnabled() && !confirm->isVisible() && page->keyboard().last == 89);
-    // A color that isn't notes, switched off; and one picked from a lit key.
     const double at = other[4].start + 0.08;
     page->seekSetup(at);
     CHECK(waitFor([&] { return std::abs(page->viewer()->shown() - at) < 0.05; }, 5000));
@@ -685,11 +636,10 @@ static void testVideoPage(const QString& tmp) {
     s = score(page->transcription().notes, other, 0.06, 0.1);
     CHECK(s.hit >= 0.97 * s.wanted && s.extra <= 1);
     page->closeReview();
-    // Nothing lit in what's read: no notes come of it, and it goes back to the points rather than saying it's done.
     CHECK(page->startFile(sure, &err) && waitFor([&] { return page->looking() == Looking::Sure; }, 60000));
     {
         Keyboard k = page->keyboard();
-        k.to = 0.7;                                            // (the first note comes at 0.8 s)
+        k.to = 0.7;
         page->setKeyboard(k);
         const int records = int(Audio::Store::video().all().size());
         CHECK(page->read(&err));
@@ -698,7 +648,6 @@ static void testVideoPage(const QString& tmp) {
     }
     page->leaveSetup();
     CHECK(page->view() == View::Start);
-    // The history has what was read; opened from there, it's all back, video beside it.
     CHECK(Audio::Store::video().find(id) && page->openRecord(id, &err) && page->view() == View::Review && int(page->transcription().notes.size()) == had);
     page->closeReview();
     page->setEngine(Engine::Advanced);

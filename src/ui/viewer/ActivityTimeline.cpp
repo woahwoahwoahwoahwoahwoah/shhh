@@ -55,7 +55,6 @@ void ActivityTimeline::resizeEvent(QResizeEvent* e) {
     rebuild();
 }
 
-// Keys sounding per column, weighted by velocity when the sheet has it, smoothed a little.
 void ActivityTimeline::rebuild() {
     const auto& plan = m_doc->plan();
     const auto& events = m_doc->sheet().events;
@@ -78,7 +77,7 @@ void ActivityTimeline::rebuild() {
         m_levels[c] = v;
         peak = std::max(peak, v);
     }
-    if (peak > 0) for (double& v : m_levels) v = std::sqrt(v / peak);   // quiet passages stay visible
+    if (peak > 0) for (double& v : m_levels) v = std::sqrt(v / peak);
     update();
 }
 
@@ -98,7 +97,6 @@ void ActivityTimeline::paintEvent(QPaintEvent*) {
         }
         return;
     }
-    // Sections: colored bands along the top.
     const double bandH = m_compact ? 2 : 3;
     const auto& labels = m_doc->state().state.labels;
     for (const NoteLabel& l : labels) {
@@ -107,7 +105,6 @@ void ActivityTimeline::paintEvent(QPaintEvent*) {
         const double x0 = xForMs(plan.notes[a].startMs), x1 = xForMs(plan.notes[b].startMs + plan.notes[b].durationMs);
         p.fillRect(QRectF(x0, 1, std::max(2.0, x1 - x0), bandH), withAlpha(sectionColor(l.kind), 0.85));
     }
-    // The waveform, mirrored around the middle.
     const double mid = r.center().y() + bandH / 2, amp = (r.height() - bandH - 6) / 2;
     const int cols = int(m_levels.size());
     const double colW = (width() - 4) / double(cols);
@@ -125,21 +122,19 @@ void ActivityTimeline::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     p.setBrush(withAlpha(t.text3, t.dark ? 0.55 : 0.45));
     p.drawPath(wave);
-    if (headX > 2) {   // the part already played, in the highlight color
+    if (headX > 2) {
         p.save();
         p.setClipRect(QRectF(0, 0, headX, height()));
         p.setBrush(withAlpha(highlight, 0.85));
         p.drawPath(wave);
         p.restore();
     }
-    // What the note view shows.
     if (m_roll && !m_compact) {
         const double x0 = xForMs(m_roll->visibleFromMs()), x1 = xForMs(std::min<double>(m_roll->visibleToMs(), m_totalMs));
         p.setPen(QPen(withAlpha(t.text, 0.35), 1));
         p.setBrush(withAlpha(t.text, 0.04));
         p.drawRoundedRect(QRectF(std::max(1.0, x0), 1.5, std::max(4.0, x1 - x0), height() - 3), 3, 3);
     }
-    // The playhead.
     if (headX >= 0) {
         p.setPen(QPen(highlight, m_dragging ? 2.2 : 1.6));
         p.drawLine(QPointF(headX, 1), QPointF(headX, height() - 1));
@@ -155,7 +150,7 @@ void ActivityTimeline::moveTo(double x) {
     const auto& plan = m_doc->plan();
     if (plan.notes.isEmpty()) return;
     const double ms = msForX(x);
-    if (!showsPlayback()) {   // a draft: move the view, not playback
+    if (!showsPlayback()) {
         if (m_roll) m_roll->showTime(ms);
         return;
     }

@@ -27,7 +27,6 @@ QStringList SheetCatalog::levels() { return {"Beginner", "Easy", "Intermediate",
 QString SheetCatalog::folder() const { return QDir(Paths::dataDir()).filePath(QStringLiteral("library")); }
 
 namespace {
-// What the notation says about a sheet: its notes, how long it plays, how hard it is.
 void measure(CatalogSheet& s) {
     static const ManualProfile manual = HumanizerStore::builtinManual().first();
     static const AutoProfile automatic = HumanizerStore::builtinAuto().first();
@@ -42,7 +41,6 @@ void measure(CatalogSheet& s) {
     in.seed = 1;
     in.holdMs = 30;
     s.durationMs = Timing::resolve(in).totalMs;
-    // How hard: pace, chords and runs, black keys and range.
     int chords = 0, runs = 0, sharps = 0, lo = 99, hi = -1;
     for (const auto& e : sheet.events) {
         runs += e.run;
@@ -64,7 +62,7 @@ void measure(CatalogSheet& s) {
     s.level = given >= 0 ? given : computed;
     s.difficulty = SheetCatalog::levels()[s.level];
 }
-} // namespace
+}
 
 bool SheetCatalog::parsePack(const QJsonObject& root, bool builtin, CatalogPack* pack, QVector<CatalogSheet>* sheets, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
@@ -129,7 +127,7 @@ void SheetCatalog::reload() {
         QVector<CatalogSheet> s;
         QString err;
         if (!parsePack(root, builtin, &p, &s, &err)) return;
-        if (std::any_of(m_packs.begin(), m_packs.end(), [&](const CatalogPack& x) { return x.id == p.id; })) return;   // first one wins
+        if (std::any_of(m_packs.begin(), m_packs.end(), [&](const CatalogPack& x) { return x.id == p.id; })) return;
         p.path = path;
         m_packs << p;
         m_sheets << s;
@@ -151,7 +149,6 @@ const CatalogSheet* SheetCatalog::find(const QString& id) const {
 bool SheetCatalog::isPopular(const CatalogSheet& s) const { return s.popularity >= 70; }
 
 bool SheetCatalog::isRecent(const CatalogSheet& s) const {
-    // Within two months of the newest addition, so there's always something "recent".
     QDate newest;
     for (const auto& x : m_sheets) if (x.added.isValid() && (!newest.isValid() || x.added > newest)) newest = x.added;
     return s.added.isValid() && newest.isValid() && s.added.daysTo(newest) <= 60;
@@ -214,9 +211,6 @@ QString SheetCatalog::addToMySheets(const QString& catalogId, QString* error) {
     return id;
 }
 
-// ------------------------------------------------------------ the built-in pack
-// Public-domain and traditional pieces, arranged for the 61-key layout, and originals
-// written for shhh. Short and recognisable, as starting points.
 QString SheetCatalog::builtinPackJson() {
     return QStringLiteral(R"json({
  "format": "shhh-library", "version": 1, "id": "shhh-essentials", "name": "shhh Essentials", "author": "shhh",

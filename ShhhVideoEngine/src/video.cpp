@@ -148,4 +148,4 @@ std::vector<Note> analyze(const std::string &path, Settings s, Progress progress
         fail("No frames in selected range");
     return tracker.finish(frame);
 }
-} // namespace shhh
+}

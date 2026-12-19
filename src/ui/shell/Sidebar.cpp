@@ -18,12 +18,10 @@
 #include <QVBoxLayout>
 
 namespace {
-// Labels fade in over the last part of the expansion so text never squashes.
 double fade(double t) { return std::clamp((t - 0.45) / 0.55, 0.0, 1.0); }
 constexpr double IconX = 11;
-} // namespace
+}
 
-// ------------------------------------------------------------------ NavItem
 NavItem::NavItem(const QString& key, const QString& text, const QString& icon, bool checkable, QWidget* parent)
     : Interactive(parent), m_key(key), m_icon(icon) {
     setText(text);
@@ -46,7 +44,6 @@ void NavItem::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool active = isChecked();
     if (m_danger) {
-        // Exit: always red, with a faint red edge so it never reads as ordinary navigation.
         roundRect(p, r, 7, withAlpha(th.danger, 0.05 + 0.11 * m_hover), withAlpha(th.danger, 0.22 + 0.25 * m_hover));
         drawFocus(p, r, 7);
         Icons::draw(p, m_icon, th.danger, IconX, (height() - 18) / 2.0, 18, 1.8);
@@ -88,7 +85,6 @@ void NavItem::paintEvent(QPaintEvent*) {
         const int avail = std::max(0, width() - 40 - badgeW - 14);
         const QString shown = QFontMetrics(f).elidedText(text(), Qt::ElideRight, avail);
         p.drawText(QRectF(40, 0, avail, height()), Qt::AlignVCenter, shown);
-        // A name too long for the sidebar: whole in the tooltip.
         const QString tip = m_t < 0.5 || shown != text() ? text() : QString();
         if (toolTip() != tip) setToolTip(tip);
     }
@@ -100,7 +96,6 @@ void NavItem::paintEvent(QPaintEvent*) {
     }
 }
 
-// --------------------------------------------------------------- StatusChip
 StatusChip::StatusChip(QWidget* parent) : Interactive(parent) {
     setFixedHeight(44);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -157,15 +152,11 @@ void StatusChip::paintEvent(QPaintEvent*) {
                QFontMetrics(p.font()).elidedText(sub, Qt::ElideRight, width() - 56));
 }
 
-// ----------------------------------------------------------- SidebarHeading
 SidebarHeading::SidebarHeading(const QString& text, bool first, QWidget* parent) : QWidget(parent), m_text(text.toUpper()) {
     setAccessibleName(text);
-    // Room above a group (less above the first), so each reads as the start of a section.
     setFixedHeight(first ? 24 : 34);
 }
 
-// A section title: small, tracked capitals set apart from the items below by weight and tone,
-// with a fine rule running on from it that fades out toward the edge. Collapsed, a short dash.
 void SidebarHeading::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -180,7 +171,6 @@ void SidebarHeading::paintEvent(QPaintEvent*) {
         const QRectF textBox(kLeft, 0, width() - kLeft - 8, height() - kBottom);
         p.setPen(mix(th.text3, th.text2, 0.3));
         p.drawText(textBox, Qt::AlignLeft | Qt::AlignBottom, m_text);
-        // The rule: from just after the title to near the edge, on the capitals' middle.
         const double x0 = kLeft + fm.horizontalAdvance(m_text) + 10, x1 = width() - 12;
         if (x1 - x0 > 12) {
             const double y = height() - kBottom - fm.descent() - fm.capHeight() / 2.0;
@@ -196,7 +186,6 @@ void SidebarHeading::paintEvent(QPaintEvent*) {
     }
 }
 
-// ------------------------------------------------------------------ Sidebar
 Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     setFixedWidth(Expanded);
     m_tween = new Tween(this, [this](double w) { applyWidth(w); }, 240);
@@ -209,8 +198,6 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_status = new StatusChip;
     v->addWidget(m_status);
     v->addSpacing(6);
-    // Dashboard and the app's own controls (bottom) stay put; the categorized pages between
-    // them scroll when the window is short. A hairline separates each fixed group.
     v->addWidget(addNav("dashboard", "Dashboard", "dashboard"));
     v->addSpacing(6);
     v->addWidget(new Divider(false, 4));
@@ -258,7 +245,6 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_allItems << m_toggle;
     v->addWidget(m_toggle);
 
-    // Exit: set apart at the very bottom — the one control that ends shhh entirely.
     v->addSpacing(8);
     v->addWidget(new Divider(false, 4));
     v->addSpacing(8);
@@ -305,7 +291,6 @@ void Sidebar::resizeEvent(QResizeEvent* e) {
 void Sidebar::placeIndicator(bool animate) {
     NavItem* it = m_items.value(m_active);
     if (!it || !it->isVisible()) { m_indicator->hide(); return; }
-    // A page scrolled out of the list has no bar beside it.
     if (m_scroll->isAncestorOf(it)) {
         const QPoint inView = it->mapTo(m_scroll->viewport(), QPoint(0, 0));
         if (inView.y() + it->height() / 2 < 0 || inView.y() + it->height() / 2 > m_scroll->viewport()->height()) { m_indicator->hide(); return; }
@@ -317,7 +302,7 @@ void Sidebar::placeIndicator(bool animate) {
     m_indicator->raise();
     if (animate && m_indicatorY >= 0) m_indicatorTween->to(m_indicatorY, y);
     else {
-        m_indicatorTween->to(y, y, 0);   // settles any glide still running
+        m_indicatorTween->to(y, y, 0);
         m_indicatorY = y;
         m_indicator->move(at.x() - 7, qRound(y));
     }
@@ -337,7 +322,6 @@ void Sidebar::setActive(const QString& key) {
     const bool animate = !m_active.isEmpty() && isVisible();
     m_active = key;
     if (auto* it = m_items.value(key); it && m_scroll->isAncestorOf(it)) m_scroll->ensureWidgetVisible(it, 0, 8);
-    // Laid out first, so the bar lands on the item's final position.
     QTimer::singleShot(0, this, [this, animate] { placeIndicator(animate); });
 }
 

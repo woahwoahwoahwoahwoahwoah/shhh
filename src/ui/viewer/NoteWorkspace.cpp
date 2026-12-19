@@ -20,6 +20,7 @@
 #include "ui/viewer/PianoKeyboard.h"
 #include "ui/viewer/RollView.h"
 #include "ui/viewer/ViewerStyle.h"
+#include "ui/components/VelocityPanel.h"
 
 #include "core/Preferences.h"
 #include "core/Recovery.h"
@@ -56,22 +57,20 @@
 #include <optional>
 
 namespace {
-constexpr int kSideWidth = 360;   // the note panel beside the notes
+constexpr int kSideWidth = 360;
 
 QString clock(qint64 ms) {
     ms = std::max<qint64>(0, ms);
     return QStringLiteral("%1:%2.%3").arg(ms / 60000).arg((ms / 1000) % 60, 2, 10, QLatin1Char('0')).arg((ms % 1000) / 10, 2, 10, QLatin1Char('0'));
 }
 
-// One undoable edit: the document's state before and after, whole. Consecutive changes
-// of the same kind (typing a number) merge into one step.
 class DocChange : public QUndoCommand {
 public:
     DocChange(SheetDocument* doc, const DocState& before, const DocState& after, const QString& what)
         : QUndoCommand(what), m_doc(doc), m_before(before), m_after(after) {}
     void undo() override { apply(m_before); }
     void redo() override {
-        if (m_first) { m_first = false; return; }   // already applied when it was made
+        if (m_first) { m_first = false; return; }
         apply(m_after);
     }
     int id() const override { return 7; }
@@ -119,15 +118,15 @@ bool sameState(const DocState& a, const DocState& b) {
         && a.state.toJson() == b.state.toJson();
 }
 
-} // namespace
+}
 
 struct NoteWorkspace::Impl {
     NoteWorkspace* q;
     bool embedded = false;
-    SheetDocument* doc = nullptr;      // what's shown and edited
-    SheetDocument* live = nullptr;     // the document the workspace was made for
-    SheetDocument* draft = nullptr;    // the working copy while editing with Auto-save off
-    DocState editStart;                // the sheet when Edit was turned on (Revert goes back to it)
+    SheetDocument* doc = nullptr;
+    SheetDocument* live = nullptr;
+    SheetDocument* draft = nullptr;
+    DocState editStart;
     QList<QMetaObject::Connection> docConns;
     QWidget* saveBar = nullptr;
     QLabel* saveStatus = nullptr;
@@ -136,7 +135,7 @@ struct NoteWorkspace::Impl {
     Button* revertBtn = nullptr;
     RollView* roll = nullptr;
     ActivityTimeline* activity = nullptr;
-    Button* keyboardBtn = nullptr;     // the piano along the side of the notes, on or off for this view
+    Button* keyboardBtn = nullptr;
     QString keyboardKey() const { return embedded ? QStringLiteral("viewer/keyboardEditor") : QStringLiteral("viewer/keyboard"); }
     SegmentedControl* mode = nullptr;
     SegmentedControl* viewEdit = nullptr;
@@ -161,18 +160,18 @@ struct NoteWorkspace::Impl {
     QUndoStack undo;
     NoteOverride clipboard;
     bool hasClipboard = false;
-    QString noteClipboard;          // notes cut, as notation (pasteNotes puts them back)
-    bool pasteIsNotes = false;      // Ctrl+V pastes what was put on the clipboard last: notes or a note's settings
-    QWidget* toolBar = nullptr;     // Add · Cut · Delete (while editing)
-    SheetPitchButton* pitchBtn = nullptr;   // Transpose sheet (the Visual Viewer, while editing)
+    QString noteClipboard;
+    bool pasteIsNotes = false;
+    QWidget* toolBar = nullptr;
+    SheetPitchButton* pitchBtn = nullptr;
     QHash<int, IconButton*> toolButtons;
     bool editing = false;
-    QString editGroup;               // when set, edits go to this group's settings
+    QString editGroup;
     bool moreOpen = false;
-    int builtLevel = -1;             // detail level the panels show
+    int builtLevel = -1;
     QTimer rebuildMarks, rebuildNote;
     QStringList findings;
-    bool diagStale = true;           // the sheet changed since the diagnostics were made
+    bool diagStale = true;
 
     bool usingDraft() const { return draft && doc == draft; }
     void bindDocument(SheetDocument* next);
@@ -189,7 +188,6 @@ struct NoteWorkspace::Impl {
         if (!doc->editable(&why)) { notifyInfo(why); return false; }
         return true;
     }
-    // Every change goes through here: committed to the document, and one undo step.
     bool commit(const DocState& after, const QString& what, bool undoable = true) {
         const DocState before = doc->state();
         QString err;
@@ -260,11 +258,10 @@ struct NoteWorkspace::Impl {
     void refreshTransport();
     void noteMenu(int i, const QPoint& g);
     void askSpeedCurve();
+    void askVelocityCurve();
 };
 
-// ============================================================= construction
 namespace {
-// The editing tools' pill: a quiet outline around them, so they read as one group.
 class EditToolBox : public QWidget {
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -277,10 +274,8 @@ protected:
     }
 };
 
-constexpr int kStackedPanelMaxHeight = 520;   // the note panel below the notes (a narrow window): scrolls past this
+constexpr int kStackedPanelMaxHeight = 520;
 
-// A scroll area as tall as what it holds (not Qt's capped hint), down to a little when there's
-// less room — then it scrolls. Smooth, and at either end the wheel goes on to the page.
 class FitScroll : public SteadyScroll {
 public:
     FitScroll() {
@@ -299,7 +294,6 @@ public:
     QSize minimumSizeHint() const override { return {QScrollArea::minimumSizeHint().width(), 96}; }
 protected:
     bool eventFilter(QObject* o, QEvent* e) override {
-        // What it holds changed size (another note, another tab): its own size follows.
         if (o == widget() && e->type() == QEvent::LayoutRequest) updateGeometry();
         return SteadyScroll::eventFilter(o, e);
     }
@@ -311,19 +305,15 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->embedded = embedded;
     d->doc = doc;
     d->live = doc;
-    // Embedded (editing a sheet in the Sheets page): always editing, no playback controls.
     d->editing = embedded;
     auto& ap = Autoplayer::instance();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(12);
 
-    // ------------------------------------------------------------ toolbar
-    // Two groups: what's shown (view or edit, mode, search) and the tools. Side by side when
-    // there's room; in a narrower window the tools go to a second line instead of overflowing.
     auto* barRow = new ResponsiveRow(1040, 8);
     barRow->setObjectName("workspaceToolbar");
-    auto* bar = new ChipFlow;   // (what doesn't fit in one line goes on the next)
+    auto* bar = new ChipFlow;
     bar->setSpacing(8, 8);
     auto* barRight = new QWidget;
     auto* tools = new QHBoxLayout(barRight);
@@ -334,8 +324,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->viewEdit->setToolTip("View: look and navigate, nothing changes · Edit: change notes");
     connect(d->viewEdit, &SegmentedControl::changed, this, [this](int i) { setEditing(i == 1); });
     bar->add(d->viewEdit);
-    // Editing tools, while editing: Add, Cut and Delete act where you click among the notes (the
-    // pointer shows which); the active one is lit; clicking it again (or Esc) goes back to selecting.
     {
         auto* box = new EditToolBox;
         box->setObjectName("editTools");
@@ -386,7 +374,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     connect(d->redoBtn, &QAbstractButton::clicked, this, [this] { redo(); });
     tools->addWidget(d->undoBtn);
     tools->addWidget(d->redoBtn);
-    // The whole sheet up or down while editing (the Sheets page has its own, for every view of it).
     if (!embedded) {
         d->pitchBtn = new SheetPitchButton;
         d->pitchBtn->sheetText = [this] { return d->doc->state().text; };
@@ -427,7 +414,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->modeNote->setObjectName("editModeNote");
     noteRow->addWidget(d->modeNote, 1);
     root->addLayout(noteRow);
-    // Saving while editing in the Visual Viewer (the Sheets page has its own Save and Save as).
     if (!embedded) {
         d->saveBar = new QWidget;
         d->saveBar->setObjectName("viewerSaveBar");
@@ -472,7 +458,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->viewEdit->setVisible(!embedded);
     d->modeNote->setVisible(!embedded);
 
-    // --------------------------------------------------------- the view
     auto* row = new ResponsiveRow(1000, 16);
     auto* left = new QWidget;
     auto* lv = new QVBoxLayout(left);
@@ -482,7 +467,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->activity = new ActivityTimeline(false);
     d->activity->setDocument(d->doc);
     canvas->body()->addWidget(d->activity);
-    // Only once it has a parent: shown before that, a widget opens as a window of its own.
     d->activity->setVisible(ViewerStyle::current().waveform);
     canvas->body()->addSpacing(6);
     d->roll = new RollView(false);
@@ -491,14 +475,12 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->roll->setMinimumHeight(360);
     d->activity->setRoll(d->roll);
     canvas->body()->addWidget(d->roll);
-    // The piano along the side of the notes (off: the view is exactly as it always was).
     auto applyKeyboard = [this] { d->roll->setKeyboard(d->keyboardBtn->isChecked()); };
     applyKeyboard();
     connect(d->keyboardBtn, &QAbstractButton::toggled, this, [this, applyKeyboard](bool on) {
         Paths::settings().setValue(d->keyboardKey(), on);
         applyKeyboard();
     });
-    // Settings can turn the Visual Viewer's piano on or off, and move it to the other side.
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this, applyKeyboard] {
         const QSignalBlocker b(d->keyboardBtn);
         d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
@@ -536,12 +518,10 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     }
     d->position = makeLabel("", 12, QFont::Medium, "2");
     transport->addWidget(d->position);
-    d->timingInfo = makeLabel("", 12, QFont::Normal, "3", true);   // wraps rather than widening the page
+    d->timingInfo = makeLabel("", 12, QFont::Normal, "3", true);
     d->timingInfo->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     transport->addWidget(d->timingInfo, 1);
     lv->addLayout(transport);
-    // The notes keep their size and place whatever the panel beside them holds: a taller note
-    // panel makes the row taller below them, never the note view itself.
     lv->addStretch(1);
     row->box()->addWidget(left, 3);
 
@@ -553,15 +533,13 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->tabs = new SegmentedControl({"Note", "Sections & marks", "Diagnostics"}, 0);
     connect(d->tabs, &SegmentedControl::changed, this, &NoteWorkspace::showTab);
     sv->addWidget(d->tabs, 0, Qt::AlignLeft);
-    // The settings scroll inside their card: as tall as what they hold until the notes beside
-    // them run out, then they scroll — the page never grows because a note has more settings.
     auto* panel = new Card(QMargins(18, 16, 8, 16), false, 0);
     panel->setObjectName("noteSettingsPanel");
     auto* scroll = new FitScroll;
     scroll->setObjectName("noteSettingsScroll");
     auto* host = new QWidget;
     auto* hostBox = new QVBoxLayout(host);
-    hostBox->setContentsMargins(0, 0, 10, 0);   // room for the scroll bar
+    hostBox->setContentsMargins(0, 0, 10, 0);
     hostBox->setSpacing(0);
     scroll->setWidget(host);
     panel->body()->addWidget(scroll);
@@ -576,12 +554,9 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     makeTab(&d->tabMarks, &d->markBox);
     makeTab(&d->tabDiag, &d->diagBox);
     hostBox->addStretch(1);
-    panel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);   // shrinks (and scrolls) when there's less room
+    panel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     sv->addWidget(panel);
     sv->addStretch(1);
-    // Beside the notes the panel keeps one width, whatever is selected, so the notes never jump,
-    // and their height: it never makes the row taller. Below them (a narrow window) it takes the
-    // full width and at most a screenful of height.
     auto fitSide = [side, scroll](bool horizontal) {
         if (horizontal) {
             side->setFixedWidth(kSideWidth);
@@ -599,7 +574,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     row->box()->addWidget(side, 1);
     root->addWidget(row);
 
-    // ------------------------------------------------------------ wiring
     connect(zoomIn, &QAbstractButton::clicked, d->roll, [this] { d->roll->zoomBy(1.25); });
     connect(zoomOut, &QAbstractButton::clicked, d->roll, [this] { d->roll->zoomBy(0.8); });
     connect(fit, &QAbstractButton::clicked, d->roll, &RollView::fit);
@@ -662,8 +636,6 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         s->setContext(Qt::WidgetWithChildrenShortcut);
         connect(s, &QShortcut::activated, this, fn);
     };
-    // Your shortcuts (Settings › Keyboard Shortcuts), following a change at once. Copy and
-    // paste keep the keys every text field uses.
     auto& keys = AppShortcuts::instance();
     auto own = [this, &keys](const char* id, std::function<void()> fn) {
         return keys.bind(QString::fromLatin1(id), this, Qt::WidgetWithChildrenShortcut, std::move(fn));
@@ -682,11 +654,9 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     own("viewer.later", [this] { if (d->editing) shiftSelection(1); });
     own("viewer.duplicate", [this] { if (d->editing) duplicateSelection(); });
     own("viewer.chord", [this] { if (d->editing) combineSelection(false); });
-    // Insert: one note where the pointer is. Held down it doesn't repeat (one press, one note);
-    // while typing in a field here it does nothing.
     {
         auto* insertHere = own("viewer.insert", [this] {
-            QWidget* f = window()->focusWidget();   // the field typed in last in this window
+            QWidget* f = window()->focusWidget();
             if (qobject_cast<QLineEdit*>(f) || qobject_cast<QAbstractSpinBox*>(f) || qobject_cast<QPlainTextEdit*>(f) || qobject_cast<QTextEdit*>(f)) return;
             insertNoteAtCursor();
         });
@@ -696,23 +666,20 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     connect(&d->undo, &QUndoStack::canRedoChanged, d->redoBtn, &QWidget::setEnabled);
     d->undoBtn->setEnabled(false);
     d->redoBtn->setEnabled(false);
-    d->undo.setUndoLimit(200);   // enough to step far back, without keeping every edit forever
+    d->undo.setUndoLimit(200);
 
     d->rebuildNote.setSingleShot(true);
     d->rebuildNote.setInterval(0);
     connect(&d->rebuildNote, &QTimer::timeout, this, [this] { d->buildNote(); });
     d->rebuildMarks.setSingleShot(true);
     d->rebuildMarks.setInterval(0);
-    // Only the tab on show is built: the others are built when they're shown (showTab), so an
-    // edit never pays for marks and diagnostics nobody is looking at.
     connect(&d->rebuildMarks, &QTimer::timeout, this, [this] {
         d->diagStale = true;
         if (!isVisible()) return;
         if (d->tabs->index() == 1) d->buildMarks();
         else if (d->tabs->index() == 2) d->buildDiagnostics();
     });
-    d->bindDocument(nullptr);   // connects to the document given
-    // Another sheet loaded while editing a working copy: an untouched copy follows it.
+    d->bindDocument(nullptr);
     connect(d->live, &SheetDocument::reloaded, this, [this] {
         if (!d->usingDraft()) return;
         if (!d->draft->dirty() && d->draft->sheetId() != d->live->sheetId()) {
@@ -730,10 +697,8 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         d->refreshTransport();
     });
     connect(&ap, &Autoplayer::stateChanged, this, [this] { d->refreshTransport(); });
-    // Every note while playing: only while it's seen (shown again, it catches up: showEvent).
     connect(&ap, &Autoplayer::progressChanged, this, [this] { if (isVisible()) d->refreshTransport(); });
     connect(&ap, &Autoplayer::loopChanged, this, [this] { d->rebuildMarks.start(); });
-    // Each workspace follows the detail level on its own (the viewer's and the Sheets page's).
     d->builtLevel = int(Preferences::instance().detailLevel());
     connect(&Preferences::instance(), &Preferences::changed, this, [this] {
         const int level = int(Preferences::instance().detailLevel());
@@ -754,7 +719,7 @@ SheetDocument* NoteWorkspace::document() const { return d->doc; }
 bool NoteWorkspace::editing() const { return d->editing; }
 
 void NoteWorkspace::setEditing(bool on) {
-    if (d->embedded) on = true;   // the Sheets page is already editing
+    if (d->embedded) on = true;
     if (on) {
         QString why;
         if (!d->live->editable(&why)) {
@@ -765,7 +730,6 @@ void NoteWorkspace::setEditing(bool on) {
     }
     if (on == d->editing) { d->refreshEditing(); return; }
     if (!on && hasUnsavedChanges()) {
-        // Unsaved edits in the working copy: save them, drop them, or keep editing.
         int answer = 2;
         if (askLeave) answer = askLeave();
         else {
@@ -788,7 +752,6 @@ void NoteWorkspace::setEditing(bool on) {
     if (d->pitchBtn) d->pitchBtn->resetMoved();
     if (!d->embedded) {
         if (on) {
-            // Auto-save off: the edits go into a working copy until Save.
             if (!Preferences::instance().autoSave()) {
                 if (!d->draft) d->draft = new SheetDocument(this);
                 else d->draft->load();
@@ -813,7 +776,7 @@ bool NoteWorkspace::hasChangesSinceEditing() const {
 
 bool NoteWorkspace::save() {
     if (d->embedded || !d->editing) return false;
-    if (!d->usingDraft()) {   // Auto-save: every change is already in the sheet
+    if (!d->usingDraft()) {
         d->refreshSaveBar();
         return true;
     }
@@ -829,7 +792,6 @@ bool NoteWorkspace::save() {
 
 QString NoteWorkspace::saveAs(const SheetMeta& meta) {
     if (d->embedded) return {};
-    // The notes as edited: the working copy, or a copy of the sheet (Auto-save).
     std::unique_ptr<SheetDocument> copy;
     SheetDocument* source = d->usingDraft() ? d->draft : nullptr;
     if (!source) {
@@ -843,7 +805,6 @@ QString NoteWorkspace::saveAs(const SheetMeta& meta) {
     Recovery::instance().drop(QStringLiteral("viewer"));
     const SheetEntry* e = SheetStore::instance().find(id);
     const QString name = e ? e->name : meta.name;
-    // The new sheet is the one played and edited from now on.
     if (Library::loadIntoAutoplayer(id, this, false)) {
         if (d->usingDraft()) d->draft->load();
         d->editStart = d->doc->state();
@@ -888,14 +849,13 @@ void NoteWorkspace::Impl::bindDocument(SheetDocument* next) {
         rebuildMarks.start();
         refreshTransport();
         refreshSaveBar();
-        // A working copy with unsaved edits is kept for crash recovery (its notation).
         if (usingDraft() && draft->dirty() && !draft->sheetId().isEmpty())
             Recovery::instance().stash({QStringLiteral("viewer"), draft->sheetId(), draft->name(), draft->state().text,
                                         SheetStore::instance().find(draft->sheetId()) ? SheetStore::instance().find(draft->sheetId())->text : QString(),
                                         QStringLiteral("the Visual Viewer"), QDateTime::currentDateTime()});
     });
     docConns << QObject::connect(doc, &SheetDocument::reloaded, q, [this] {
-        undo.clear();   // another sheet, or edits dropped: nothing to undo into
+        undo.clear();
         diagStale = true;
         search->clear();
         rebuildNote.start();
@@ -959,7 +919,7 @@ void NoteWorkspace::showTab(int tab) {
 int NoteWorkspace::currentTab() const { return d->tabs->index(); }
 QString NoteWorkspace::assignedDelays() const { return d->profile().id; }
 QStringList NoteWorkspace::diagnostics() const {
-    if (d->diagStale) d->buildDiagnostics();   // made when asked, if the tab hasn't shown them since
+    if (d->diagStale) d->buildDiagnostics();
     return d->findings;
 }
 
@@ -985,9 +945,7 @@ void NoteWorkspace::Impl::refreshTransport() {
                         : pl.sourceTiming ? QStringLiteral("Timing from the MIDI file") : QStringLiteral("Timing from the Automatic Configuration"));
 }
 
-// ================================================================ note menu
 void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
-    // A short menu of groups: each opens to its actions, so the menu stays small over the notes.
     Menu m(q);
     const QSet<int> sel = roll->selection();
     auto sub = [&](const QString& title, const QString& icon) {
@@ -1001,7 +959,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
             if (roll->playbackShown()) Autoplayer::instance().seek(i);
             else notifyInfo("Save your changes (or load this sheet in the Autoplayer) to play from here");
         });
-        // Select
         auto* select = sub("Select", "check");
         select->add("Only this note", {}, {}, [this, i] { roll->setSelection({i}, i); });
         select->add("The whole line", {}, {}, [this, i] { q->selectLine(i); });
@@ -1011,7 +968,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
             bool inside = false;
             for (int s0 : p.starts) inside |= i >= s0 && i < s0 + p.notes.size();
             if (!inside) continue;
-            // Repeated phrases: every occurrence, so one edit treats them all alike.
             select->add(QStringLiteral("Every “%1” (×%2)").arg(p.notes.join(' ').left(24)).arg(p.starts.size()), {}, {}, [this, i] { q->selectPhrase(i); });
             break;
         }
@@ -1019,7 +975,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
         if (!group.isEmpty()) select->add(QStringLiteral("Group “%1”").arg(group.left(24)), {}, {}, [this, i] { q->selectGroupOf(i); });
         select->add("All", {}, "Ctrl+A", [this] { roll->selectAll(); });
         m.addMenu(select);
-        // Bookmark and loop
         auto* mark = sub("Bookmark and loop", "flag");
         mark->add("Bookmark this note", {}, {}, [this] { q->addBookmark(); });
         if (roll->playbackShown()) {
@@ -1039,7 +994,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
         }
         const QList<int> sorted = sortedSelection(sel);
         const bool together = sel.size() == 1 || (sel.size() > 1 && sorted.last() - sorted.first() + 1 == sorted.size());
-        // Note: what it is, where it is
         auto* note = sub(sel.size() > 1 ? QStringLiteral("Notes") : QStringLiteral("Note"), "pen");
         if (sel.size() == 1) note->add("Change…", "pen", {}, [this, i] {
             const auto text = Library::askText(q, "Change note", "Notation, e.g. a  [tu]  {asd}",
@@ -1051,7 +1005,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
             if (text && !text->trimmed().isEmpty()) q->insertNotes(*text);
         });
         {
-            // Where the menu was opened: the time and the row there.
             const QPointF at = roll->mapFromGlobal(g);
             note->add("Insert a note here", "plus", AppShortcuts::instance().hint("viewer.insert"), [this, at] { q->insertNoteAtCursor(&at); });
         }
@@ -1062,14 +1015,12 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
             note->add("Move later", "chevron-right", AppShortcuts::instance().hint("viewer.later"), [this] { q->shiftSelection(1); });
         }
         m.addMenu(note);
-        // Pitch
         auto* pitch = sub("Pitch", "sound");
         pitch->add("Up a semitone", "arrow-up", "Up", [this] { q->transposeSelection(1); });
         pitch->add("Down a semitone", "arrow-down", "Down", [this] { q->transposeSelection(-1); });
         pitch->add("Up an octave", "arrow-up", "Shift+Up", [this] { q->transposeSelection(12); });
         pitch->add("Down an octave", "arrow-down", "Shift+Down", [this] { q->transposeSelection(-12); });
         m.addMenu(pitch);
-        // Chords and runs
         auto* shape = sub("Chords and runs", "layers");
         if (sel.size() > 1) {
             QAction* chord = shape->add("Make a chord  [ ]", {}, AppShortcuts::instance().hint("viewer.chord"), [this] { q->combineSelection(false); });
@@ -1100,7 +1051,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
                     roll->setSelection({i - 1, i}, i - 1);
                     q->combineSelection(run);
                 });
-            // A key out of a chord: the chord keeps the others.
             if (!ev.run && keys > 1) {
                 auto* out = new Menu(shape);
                 out->setTitle("Remove a key");
@@ -1117,14 +1067,12 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
             }
         }
         if (!shape->isEmpty()) m.addMenu(shape);
-        // Humanizer: this note's own timing
         auto* human = sub("Configuration", "sparkle");
         human->add(sel.size() > 1 ? "Customize for these notes…" : "Customize for this note…", {}, {}, [this] {
             q->showTab(0);
             moreOpen = true;
             rebuildNote.start();
         });
-        // Speed of these notes: a value, or a curve across them.
         auto* speed = new Menu(human);
         speed->setTitle("Speed");
         for (int pct : {50, 75, 125, 150, 200})
@@ -1140,6 +1088,21 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
         });
         if (sel.size() > 1) speed->add("Speed curve…", "activity", {}, [this] { askSpeedCurve(); });
         human->addMenu(speed);
+        auto* loud = new Menu(human);
+        loud->setTitle("Velocity");
+        for (const auto& [name, v] : {std::pair{"Soft (40)", 40}, std::pair{"Medium (72)", 72}, std::pair{"Strong (100)", 100}, std::pair{"Hardest (127)", 127}})
+            loud->add(QString::fromUtf8(name), {}, {}, [this, v = v] { q->setSelectionVelocity(v); });
+        loud->add("Back to default", "undo", {}, [this] { q->setSelectionVelocity(0); });
+        loud->addSeparator();
+        loud->add("Exact velocity…", "pen", {}, [this] {
+            const auto v = Library::askText(q, "Note velocity", "Velocity from 1 (softest) to 127 (hardest)", "100", "Set");
+            bool ok = false;
+            const int vel = v ? v->trimmed().toInt(&ok) : 0;
+            if (v && (!ok || vel < 1 || vel > 127)) { notifyError("Enter a velocity from 1 to 127"); return; }
+            if (v) q->setSelectionVelocity(vel);
+        });
+        if (sel.size() > 1) loud->add("Velocity curve…", "activity", {}, [this] { askVelocityCurve(); });
+        human->addMenu(loud);
         if (sel.size() > 1) {
             auto* closer = new Menu(human);
             closer->setTitle("Closer together");
@@ -1165,7 +1128,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
         human->addSeparator();
         human->add("Back to Note Configuration", "undo", {}, [this] { q->resetSelection(); });
         m.addMenu(human);
-        // Label or section
         auto* section = sub(sel.size() > 1 ? "Section" : "Label", "tag");
         for (const QString& kind : NoteLabel::kinds())
             section->add(kind, {}, {}, [this, kind] { q->setLabel(kind, kind); });
@@ -1192,7 +1154,6 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
     m.exec(g);
 }
 
-// A speed curve across the selection: from one speed to another, in a shape.
 void NoteWorkspace::Impl::askSpeedCurve() {
     QDialog dlg(q->window());
     dlg.setWindowTitle("Speed curve");
@@ -1238,7 +1199,76 @@ void NoteWorkspace::Impl::askSpeedCurve() {
     if (dlg.exec() == QDialog::Accepted) q->speedCurve(from->value(), to->value(), std::max(0, shape->currentIndex()));
 }
 
-// ================================================================ note panel
+void NoteWorkspace::Impl::askVelocityCurve() {
+    QDialog dlg(q->window());
+    dlg.setWindowTitle("Velocity curve");
+    auto* v = new QVBoxLayout(&dlg);
+    v->setContentsMargins(22, 20, 22, 18);
+    v->setSpacing(10);
+    v->addWidget(makeLabel("Velocity curve", 16, QFont::DemiBold));
+    v->addWidget(makeLabel("How hard the selected notes play on a MIDI output, from the first to the last: a crescendo, a fade, or a "
+                           "curve you draw. Each note keeps its velocity through later edits.", 12, QFont::Normal, "3", true));
+    auto spin = [](int value) {
+        auto* s = new QSpinBox;
+        s->setRange(1, 127);
+        s->setValue(value);
+        s->setFixedWidth(96);
+        return s;
+    };
+    auto* from = spin(50);
+    from->setObjectName("velocityCurveFrom");
+    auto* to = spin(110);
+    to->setObjectName("velocityCurveTo");
+    auto* shape = new Dropdown(NoteWorkspace::velocityShapes(), NoteWorkspace::velocityShapes().first(), "activity");
+    shape->setObjectName("velocityCurveShape");
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(12);
+    grid->setVerticalSpacing(8);
+    auto* fromLabel = makeLabel("First note", 12, QFont::Medium, "2");
+    auto* toLabel = makeLabel("Last note", 12, QFont::Medium, "2");
+    grid->addWidget(makeLabel("Shape", 12, QFont::Medium, "2"), 0, 0);
+    grid->addWidget(shape, 0, 1);
+    grid->addWidget(fromLabel, 1, 0);
+    grid->addWidget(from, 1, 1);
+    grid->addWidget(toLabel, 2, 0);
+    grid->addWidget(to, 2, 1);
+    v->addLayout(grid);
+    auto* drawn = new VelocityCurve(true);
+    drawn->setObjectName("velocityCurveDrawn");
+    drawn->setPoints(Velocity::current().curve);
+    drawn->setMinimumHeight(200);
+    auto* drawnNote = makeLabel("Drag the points; double-click to add one, right-click to remove it. Left is the first selected note, right the last.",
+                                11, QFont::Normal, "3", true);
+    v->addWidget(drawn);
+    v->addWidget(drawnNote);
+    const int drawnIndex = int(NoteWorkspace::velocityShapes().size()) - 1;
+    QDialog* const box = &dlg;
+    auto sync = [=] {
+        const bool own = shape->currentIndex() == drawnIndex;
+        drawn->setVisible(own);
+        drawnNote->setVisible(own);
+        for (QWidget* w : {static_cast<QWidget*>(from), static_cast<QWidget*>(to), static_cast<QWidget*>(fromLabel), static_cast<QWidget*>(toLabel)})
+            w->setVisible(!own);
+        box->adjustSize();
+    };
+    QObject::connect(shape, &Dropdown::changed, &dlg, sync);
+    sync();
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch();
+    auto* cancel = new Button("Cancel", {}, Button::Ghost);
+    auto* apply = new Button("Apply", "check", Button::Primary);
+    apply->setObjectName("velocityCurveApply");
+    QObject::connect(cancel, &QAbstractButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(apply, &QAbstractButton::clicked, &dlg, &QDialog::accept);
+    buttons->addWidget(cancel);
+    buttons->addWidget(apply);
+    v->addLayout(buttons);
+    applyNativeTitleBar(&dlg);
+    if (dlg.exec() != QDialog::Accepted) return;
+    const int s = std::max(0, shape->currentIndex());
+    q->velocityCurve(from->value(), to->value(), s, s == drawnIndex ? drawn->points() : QVector<Velocity::Point>{});
+}
+
 void NoteWorkspace::Impl::buildNote() {
     Library::clearLayout(noteBox);
     const auto& pl = plan();
@@ -1248,7 +1278,6 @@ void NoteWorkspace::Impl::buildNote() {
         return;
     }
 
-    // Which note settings this mode uses for this sheet.
     auto* head = new QHBoxLayout;
     head->addWidget(makeLabel(QStringLiteral("%1 NOTE SETTINGS").arg(modeName().toUpper()), 11, QFont::DemiBold, "3", false, false, 0.6), 1);
     IconButton* menuBtn = nullptr;
@@ -1356,7 +1385,6 @@ void NoteWorkspace::Impl::buildNote() {
     if (sel.size() > 1) noteBox->addWidget(small(QStringLiteral("Showing note %1. %2").arg(primary + 1)
                                                      .arg(editing ? "Changes apply to every selected note." : "")));
 
-    // Facts about the note (live: refreshInfo keeps them current).
     auto* facts = new QLabel;
     facts->setObjectName("noteFacts");
     facts->setTextFormat(Qt::RichText);
@@ -1396,7 +1424,6 @@ void NoteWorkspace::Impl::buildNote() {
     noteBox->addWidget(new Divider);
     noteBox->addSpacing(6);
 
-    // ---- the notes themselves
     noteBox->addWidget(makeLabel("Notes", 13, QFont::DemiBold));
     if (sel.size() == 1) {
         auto* text = new QLineEdit(doc->state().text.mid(ev.start, ev.length));
@@ -1452,7 +1479,6 @@ void NoteWorkspace::Impl::buildNote() {
     }
     edits->addStretch();
     noteBox->addLayout(edits);
-    // Label or section: on the note, or across the selected notes.
     {
         QString current, currentKind;
         for (const NoteLabel& l : state().labels)
@@ -1489,7 +1515,6 @@ void NoteWorkspace::Impl::buildNote() {
     noteBox->addWidget(new Divider);
     noteBox->addSpacing(6);
 
-    // ---- timing, for the current mode
     bool fromGroup = false;
     const NoteOverride own = prof.notes.value(n.id);
     prof.effective(n.id, &fromGroup);
@@ -1510,8 +1535,6 @@ void NoteWorkspace::Impl::buildNote() {
             q->editSelection(fn, what);
         }
     };
-    // A value the note sets itself is marked (accent dot, stronger label) and has its own reset;
-    // the others show what they inherit: the group's, else the Humanizer's or the profile's.
     auto field = [this, setter](const QString& label, QWidget* w, const QString& tip, bool own = false,
                                 std::function<void(NoteOverride&)> clear = {}) {
         auto* line = new QHBoxLayout;
@@ -1542,7 +1565,6 @@ void NoteWorkspace::Impl::buildNote() {
         auto* gap = msSpin(-5000, 60000, shown.gapMode == NoteOverride::Gap::Inherit ? 0 : shown.gapMs);
         gap->setObjectName("gapMs");
         gap->setEnabled(shown.gapMode != NoteOverride::Gap::Inherit);
-        // The choice on a line of its own, its milliseconds under it, aligned with the fields below.
         const bool ownGap = shown.gapMode != NoteOverride::Gap::Inherit;
         auto* head = makeLabel(ownGap ? QStringLiteral("● Delay before the note") : QStringLiteral("Delay before the note"), 12,
                                ownGap ? QFont::DemiBold : QFont::Medium, ownGap ? "1" : "2");
@@ -1573,7 +1595,6 @@ void NoteWorkspace::Impl::buildNote() {
         QObject::connect(hold, &QSpinBox::valueChanged, q, [setter](int v) {
             setter([v](NoteOverride& o) { o.holdMs = v < 0 ? -1 : std::max(5, v); }, "length");
         });
-        // Speed: this note's (or these notes') own; a curve across several.
         auto* speed = new QSpinBox;
         speed->setObjectName("noteSpeed");
         speed->setRange(0, 1000);
@@ -1596,7 +1617,6 @@ void NoteWorkspace::Impl::buildNote() {
             QObject::connect(curve, &QAbstractButton::clicked, q, [this] { askSpeedCurve(); });
             noteBox->addWidget(curve, 0, Qt::AlignRight);
         }
-        // Restrike: how many times the note is struck (the playback profile's otherwise).
         auto* strikes = new QSpinBox;
         strikes->setObjectName("strikes");
         strikes->setRange(0, 10);
@@ -1612,6 +1632,29 @@ void NoteWorkspace::Impl::buildNote() {
         QObject::connect(strikes, &QSpinBox::valueChanged, q, [setter](int v) {
             setter([v](NoteOverride& o) { o.strikes = v <= 0 ? -1 : v; }, "strikes");
         });
+        auto* velocity = new QSpinBox;
+        velocity->setObjectName("noteVelocity");
+        velocity->setRange(0, 127);
+        velocity->setSpecialValueText(QStringLiteral("Default"));
+        velocity->setValue(std::max(0, shown.velocity));
+        velocity->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        velocity->setFixedWidth(104);
+        velocity->setAlignment(Qt::AlignRight);
+        velocity->setKeyboardTracking(false);
+        field("Velocity", velocity,
+              "How hard the note plays on a MIDI output: 1 is the softest, 127 the hardest. It comes before everything else — the "
+              "Session box's velocity and a MIDI sheet's own. Default: as those decide.",
+              shown.velocity >= 1, [](NoteOverride& o) { o.velocity = -1; });
+        QObject::connect(velocity, &QSpinBox::valueChanged, q, [setter](int v) {
+            setter([v](NoteOverride& o) { o.velocity = v <= 0 ? -1 : std::min(v, 127); }, "velocity");
+        });
+        if (sel.size() > 1 && !groupMode) {
+            auto* vcurve = new Button("Velocity curve…", "activity", Button::Ghost, true);
+            vcurve->setObjectName("velocityCurveOpen");
+            vcurve->setToolTip("From one velocity to another across the selected notes, or a curve you draw");
+            QObject::connect(vcurve, &QAbstractButton::clicked, q, [this] { askVelocityCurve(); });
+            noteBox->addWidget(vcurve, 0, Qt::AlignRight);
+        }
     }
 
     const bool showMore = level != Preferences::DetailLevel::Basic || moreOpen;
@@ -1736,7 +1779,6 @@ void NoteWorkspace::Impl::refreshInfo() {
     html += row(pl.sourceTiming ? "In the MIDI file" : "Before humanizing", clock(n.originalStartMs));
     html += row("Delay before", QStringLiteral("%1 ms").arg(n.gapMs) + (n.baseGapMs != n.gapMs ? QStringLiteral("  (was %1)").arg(n.baseGapMs) : QString()));
     html += row("Length", QStringLiteral("%1 ms").arg(n.durationMs) + (n.customHold ? QStringLiteral("  (its own)") : QString()));
-    // A chord or a group whose keys don't all last as long: each key's.
     if (i < doc->sheet().events.size()) {
         QStringList keys;
         QSet<int> lengths;
@@ -1758,7 +1800,6 @@ void NoteWorkspace::Impl::refreshInfo() {
     if (level != Preferences::DetailLevel::Basic && !why.isEmpty())
         html += QStringLiteral("<p style='color:%1;margin-top:6px'>%2</p>").arg(t.text3.name(), why.join(QStringLiteral(" · ")).toHtmlEscaped());
     facts->setText(html);
-    // A word-wrapped rich-text label underestimates its height: measure the text at the label's width.
     QTextDocument measure;
     measure.setDefaultFont(facts->font());
     measure.setHtml(html);
@@ -1766,7 +1807,6 @@ void NoteWorkspace::Impl::refreshInfo() {
     facts->setMinimumHeight(int(std::ceil(measure.size().height())) + 2);
 }
 
-// ================================================================ editing
 void NoteWorkspace::editSelection(const std::function<void(NoteOverride&)>& change, const QString& what) {
     const QSet<int> sel = d->roll->selection();
     if (sel.isEmpty()) { notifyInfo("Select notes first"); return; }
@@ -1837,13 +1877,11 @@ bool NoteWorkspace::moveSelection(int deltaMs, int semitones) {
         deltaMs = 0;
     }
     const auto& pl = d->plan();
-    // Time: each block of consecutive notes moves as one — the delay before it grows by the
-    // amount and the delay after it shrinks by the same, so nothing else moves.
     QVector<QPair<int, int>> blocks;
     int delta = 0;
     if (deltaMs != 0) {
         for (int i : sel) {
-            if (i <= 0 || i >= pl.notes.size()) continue;   // the first note always starts the sheet
+            if (i <= 0 || i >= pl.notes.size()) continue;
             if (!blocks.isEmpty() && blocks.last().second == i - 1) blocks.last().second = i;
             else blocks.push_back({i, i});
         }
@@ -1856,7 +1894,6 @@ bool NoteWorkspace::moveSelection(int deltaMs, int semitones) {
         delta = blocks.isEmpty() ? 0 : std::clamp(deltaMs, lo, std::max(lo, hi));
         if (delta == 0 && semitones == 0) { notifyInfo("The notes can't move further that way"); return false; }
     }
-    // The plan's delays are at the playback speed; settings are stored at normal speed.
     const int raw = int(qint64(delta) * Autoplayer::instance().speedPercent() / 100);
     auto shift = [](NoteOverride& o, int by) {
         if (o.gapMode == NoteOverride::Gap::Inherit) { o.gapMode = NoteOverride::Gap::Offset; o.gapMs = by; }
@@ -1873,8 +1910,6 @@ bool NoteWorkspace::moveSelection(int deltaMs, int semitones) {
     };
     bool done;
     if (semitones != 0) {
-        // Pitch changes the notation (and the notes' identifiers), so it's a structural edit;
-        // a time move made in the same drag goes into the same step.
         const NoteEdit::Result r = NoteEdit::transposeNotes(d->doc->state().text, Preferences::instance().pitchShift(),
                                                             QVector<int>(sel.begin(), sel.end()), semitones);
         done = d->structural(r, "move", sel.first(), 0, [&](DocState& s) {
@@ -1907,7 +1942,6 @@ bool NoteWorkspace::shiftSheet(int semitones) {
         ? QStringLiteral("%1 octave%2 %3").arg(std::abs(semitones) / 12).arg(std::abs(semitones) == 12 ? "" : "s", semitones > 0 ? "up" : "down")
         : QStringLiteral("%1 semitone%2 %3").arg(std::abs(semitones)).arg(std::abs(semitones) == 1 ? "" : "s", semitones > 0 ? "up" : "down");
     if (!d->structural(r, QStringLiteral("transpose sheet"), -1, 0)) return false;
-    // The same notes stay selected (only their keys changed).
     if (!sel.isEmpty()) d->roll->setSelection(QSet<int>(sel.begin(), sel.end()), primary, false);
     QString extra;
     if (folded) extra = QStringLiteral(" — %1 key%2 moved by octaves to stay on the keyboard").arg(folded).arg(folded == 1 ? "" : "s");
@@ -1944,7 +1978,6 @@ bool NoteWorkspace::cutSelection() {
     if (!d->requireEditing()) return false;
     const int total = int(d->plan().notes.size());
     if (sel.size() >= total) { notifyInfo("A sheet needs at least one note"); return false; }
-    // The notes as written, in order, before they go.
     const auto& events = d->doc->sheet().events;
     const QString text = d->doc->state().text;
     QStringList parts;
@@ -1996,7 +2029,6 @@ bool NoteWorkspace::insertNoteAtCursor(const QPointF* at) {
     int after = -1, pitch = -1;
     const bool overNotes = at ? d->roll->spotAt(*at, &after, &pitch) : d->roll->spotUnderCursor(&after, &pitch);
     if (!overNotes) {
-        // The pointer isn't over the notes: right after the selection, on its lowest key.
         const QList<int> sel = sortedSelection(d->roll->selection());
         if (sel.isEmpty()) {
             notifyInfo("Point at the place among the notes where the new note goes, then press Ctrl+Q", "plus");
@@ -2011,7 +2043,6 @@ bool NoteWorkspace::insertNoteAtCursor(const QPointF* at) {
             }
         if (pitch < 0) { notifyInfo("Point at the place among the notes where the new note goes, then press Ctrl+Q", "plus"); return false; }
     }
-    // The row is a pitch as played: the sheet is written that many semitones lower (transposed).
     const int shift = Preferences::instance().pitchShift();
     const QChar key = Notation::keyAt(Notation::foldIntoRange(pitch - shift));
     if (key.isNull()) return false;
@@ -2029,12 +2060,11 @@ bool NoteWorkspace::replaceNote(const QString& notation) {
 }
 
 namespace {
-// The selection when its notes are next to each other: first and last, else nothing.
 std::optional<std::pair<int, int>> block(const QList<int>& sel) {
     if (sel.isEmpty() || sel.last() - sel.first() + 1 != sel.size()) return std::nullopt;
     return std::make_pair(sel.first(), sel.last());
 }
-} // namespace
+}
 
 bool NoteWorkspace::combineSelection(bool run) {
     const QList<int> sel = sortedSelection(d->roll->selection());
@@ -2077,7 +2107,6 @@ bool NoteWorkspace::shiftSelection(int steps) {
     const auto b = block(sel);
     if (!b || steps == 0) { notifyInfo("Select notes next to each other to move them together"); return false; }
     const int total = int(d->plan().notes.size());
-    // Earlier: before the note `steps` before the block; later: past `steps` notes after it.
     const int before = steps < 0 ? std::max(0, b->first + steps) : std::min(total, b->second + 1 + steps);
     if ((steps < 0 && b->first == 0) || (steps > 0 && b->second == total - 1)) {
         notifyInfo(steps < 0 ? "Those notes are at the start already" : "Those notes are at the end already");
@@ -2093,7 +2122,6 @@ bool NoteWorkspace::duplicateSelection() {
     const auto& events = d->doc->sheet().events;
     if (b->second >= events.size()) return false;
     const QString text = d->doc->state().text;
-    // The notes as written, with what's between them, copied right after the last one.
     const int a = events[b->first].start, e = events[b->second].start + events[b->second].length;
     const QString copy = text.mid(a, e - a).simplified();
     const NoteEdit::Result r = NoteEdit::insert(text, Preferences::instance().pitchShift(), b->second, copy);
@@ -2147,7 +2175,6 @@ bool NoteWorkspace::speedCurve(int fromPercent, int toPercent, int shape) {
             const int i = sel[k];
             if (i >= pl.notes.size()) continue;
             const double t = double(k) / (sel.size() - 1);
-            // The curve's shape: how the speed moves from the first note to the last.
             const double f = shape == 1 ? t * t : shape == 2 ? 1 - (1 - t) * (1 - t) : shape == 3 ? t * t * (3 - 2 * t) : t;
             const int v = int(std::lround(a + (b - a) * f));
             NoteOverride o = p.notes.value(pl.notes[i].id);
@@ -2156,6 +2183,39 @@ bool NoteWorkspace::speedCurve(int fromPercent, int toPercent, int shape) {
             else p.notes.insert(pl.notes[i].id, o);
         }
     }, "speed curve");
+}
+
+QStringList NoteWorkspace::velocityShapes() { return {"Even", "Gentle, then steep", "Steep, then gentle", "Eased at both ends", "Drawn curve"}; }
+
+bool NoteWorkspace::setSelectionVelocity(int velocity) {
+    if (d->roll->selection().isEmpty()) { notifyInfo("Select notes first"); return false; }
+    const int v = velocity <= 0 ? -1 : std::min(velocity, 127);
+    if (!d->requireEditing()) return false;
+    editSelection([v](NoteOverride& o) { o.velocity = v; }, "velocity");
+    return true;
+}
+
+bool NoteWorkspace::velocityCurve(int fromVelocity, int toVelocity, int shape, const QVector<Velocity::Point>& drawn) {
+    const QList<int> sel = sortedSelection(d->roll->selection());
+    if (sel.size() < 2) { notifyInfo("Select two or more notes for a velocity curve"); return false; }
+    if (!d->requireEditing()) return false;
+    const auto& pl = d->plan();
+    const int a = std::clamp(fromVelocity, 1, 127), b = std::clamp(toVelocity, 1, 127);
+    const bool useDrawn = drawn.size() >= 2;
+    const bool done = d->editProfile([&](DelayProfile& p) {
+        for (int k = 0; k < sel.size(); ++k) {
+            const int i = sel[k];
+            if (i >= pl.notes.size()) continue;
+            const double t = double(k) / (sel.size() - 1);
+            const double f = shape == 1 ? t * t : shape == 2 ? 1 - (1 - t) * (1 - t) : shape == 3 ? t * t * (3 - 2 * t) : t;
+            const int v = useDrawn ? int(std::lround(Velocity::curveAt(drawn, t))) : int(std::lround(a + (b - a) * f));
+            NoteOverride o = p.notes.value(pl.notes[i].id);
+            o.velocity = std::clamp(v, 1, 127);
+            p.notes.insert(pl.notes[i].id, o);
+        }
+    }, "velocity curve");
+    if (done) toast(QStringLiteral("Velocity curve across %1 notes").arg(sel.size()), "sound");
+    return done;
 }
 
 bool NoteWorkspace::closerTogether(int percent) {
@@ -2169,8 +2229,6 @@ bool NoteWorkspace::closerTogether(int percent) {
         for (int k = 1; k < sel.size(); ++k) {
             const int i = sel[k];
             if (i >= pl.notes.size()) continue;
-            // The gap as planned (session speed taken out), shortened; set exactly, before the
-            // note's own speed, so that speed is taken out too.
             NoteOverride o = p.notes.value(pl.notes[i].id);
             const int noteSpeed = autoProfile.effective(pl.notes[i].id).speedPercent;
             const qint64 now = qint64(pl.notes[i].gapMs) * global / 100;
@@ -2204,7 +2262,7 @@ bool NoteWorkspace::setLabel(const QString& text, const QString& kind) {
         l.text = clean;
         l.index = first;
         l.kind = NoteLabel::kinds().contains(kind) ? kind : QString();
-        l.manualHumanizer = previous.manualHumanizer;   // a section keeps its own Humanizer when renamed
+        l.manualHumanizer = previous.manualHumanizer;
         l.autoHumanizer = previous.autoHumanizer;
         if (last > first) { l.endNoteId = pl.notes[last].id; l.endIndex = last; }
         s.state.labels << l;
@@ -2276,7 +2334,6 @@ bool NoteWorkspace::selectPhrase(int index) {
     return false;
 }
 
-// ================================================================ bookmarks
 QString NoteWorkspace::addBookmark(const QString& name) {
     const auto& pl = d->plan();
     QString why;
@@ -2308,7 +2365,6 @@ void NoteWorkspace::Impl::buildMarks() {
         commit(st, what, undoable);
     };
 
-    // Sections and labels: select one, or remove it (renaming is labelling again).
     markBox->addWidget(makeLabel("SECTIONS & LABELS", 11, QFont::DemiBold, "3", false, false, 0.6));
     if (s.labels.isEmpty())
         markBox->addWidget(small(editing ? "None yet. Select notes, then pick a Section (Intro, Verse, Chorus…) or type a Label in the Note tab."
@@ -2388,7 +2444,7 @@ void NoteWorkspace::Impl::buildMarks() {
         markBox->addLayout(line);
     }
 
-    if (!doc->isLive()) return;   // loops belong to playback
+    if (!doc->isLive()) return;
     auto& ap = Autoplayer::instance();
     markBox->addSpacing(10);
     markBox->addWidget(new Divider);
@@ -2446,7 +2502,6 @@ void NoteWorkspace::Impl::buildMarks() {
     }
 }
 
-// ============================================================== diagnostics
 void NoteWorkspace::Impl::buildDiagnostics() {
     diagStale = false;
     Library::clearLayout(diagBox);
@@ -2507,7 +2562,6 @@ void NoteWorkspace::Impl::buildDiagnostics() {
         }
         finding("Busiest moment", QStringLiteral("%1 notes within two seconds, from note %2").arg(best).arg(bestAt + 1), bestAt);
     }
-    // Repeated phrases (the same detection the Humanizer uses for consistent timing).
     QStringList displays;
     for (const auto& n : pl.notes) displays << n.display;
     const QVector<Timing::Pattern> patterns = Timing::findPatterns(displays);

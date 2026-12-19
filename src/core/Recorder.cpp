@@ -19,7 +19,6 @@
 #include <QUuid>
 #include <algorithm>
 
-// ================================================================ Recording
 int Recording::fromShhh() const {
     int n = 0;
     for (const RecordedNote& r : notes) n += r.byShhh;
@@ -70,10 +69,9 @@ void putVar(QByteArray& b, quint32 v) {
     while ((v >>= 7)) tmp.prepend(char((v & 0x7F) | 0x80));
     b.append(tmp);
 }
-} // namespace
+}
 
 QByteArray Recording::toMidi() const {
-    // 500 ticks a quarter at 120 quarters a minute: one tick is exactly a millisecond.
     struct Ev { qint64 at; int order; QByteArray bytes; };
     QVector<Ev> evs;
     for (const RecordedNote& n : notes) {
@@ -89,7 +87,7 @@ QByteArray Recording::toMidi() const {
     putVar(track, quint32(title.size()));
     track.append(title);
     putVar(track, 0);
-    track.append("\xFF\x51\x03\x07\xA1\x20", 6);   // 500000 µs a quarter
+    track.append("\xFF\x51\x03\x07\xA1\x20", 6);
     qint64 last = 0;
     for (const Ev& e : evs) {
         putVar(track, quint32(e.at - last));
@@ -112,7 +110,7 @@ QByteArray Recording::toMidi() const {
 Transcribe::Performance Recording::performance() const {
     using Transcribe::Frac;
     Transcribe::Performance p;
-    p.tempos = {qMakePair(Frac(), 60.0)};   // a quarter a second: start and length in seconds
+    p.tempos = {qMakePair(Frac(), 60.0)};
     for (int i = 0; i < notes.size(); ++i) {
         Transcribe::PerformedNote n;
         n.noteId = i + 1;
@@ -181,7 +179,6 @@ RecordingSheet makeSheet(const Recording& recording, const QString& name, int ch
     return out;
 }
 
-// ============================================================ RecordingStore
 RecordingStore& RecordingStore::instance() {
     static RecordingStore s;
     return s;
@@ -270,7 +267,6 @@ QString RecordingStore::uniqueName(const QString& base) const {
     }
 }
 
-// ================================================================== Recorder
 Recorder& Recorder::instance() {
     static Recorder r;
     return r;
@@ -281,7 +277,6 @@ Recorder::Recorder() {
     connect(&sender, &KeySender::pressedKeys, this, [this](const QString& keys, qint64 at) { shhhDown(keys, at); });
     connect(&sender, &KeySender::releasedKey, this, [this](QChar key, qint64 at) { shhhUp(key, at); });
     connect(&KeyListener::instance(), &KeyListener::keyEvent, this, &Recorder::keyEvent);
-    // shhh closing mid-recording: what was played is kept, never lost.
     if (QCoreApplication::instance())
         connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
             if (!busy()) return;
@@ -318,7 +313,6 @@ bool Recorder::start(QString* error) {
     m_startAt = KeyListener::nowMs();
     m_pausedTotal = 0;
     m_pauseAt = 0;
-    // Your own keys are heard through the keyboard listener, also with no playback going.
     KeyListener::instance().keepInstalled(QStringLiteral("recorder"), true);
     setState(State::Recording);
     return true;
@@ -327,14 +321,14 @@ bool Recorder::start(QString* error) {
 void Recorder::pause() {
     if (m_state != State::Recording) return;
     m_pauseAt = KeyListener::nowMs();
-    closeAll(m_pauseAt);   // notes held now end where the pause starts
+    closeAll(m_pauseAt);
     setState(State::Paused);
 }
 
 void Recorder::resume() {
     if (m_state != State::Paused) return;
     m_pausedTotal += KeyListener::nowMs() - m_pauseAt;
-    m_ownDown.clear();     // keys still down from before are released in the pause, not played
+    m_ownDown.clear();
     setState(State::Recording);
 }
 
@@ -366,7 +360,7 @@ qint64 Recorder::timeOf(qint64 at) const { return std::max<qint64>(0, at - m_sta
 void Recorder::down(QChar key, bool byShhh, qint64 at) {
     if (m_state != State::Recording || key.isNull() || !Notation::isNote(key)) return;
     auto it = m_open.find(key);
-    if (it != m_open.end()) { ++it->holders; return; }   // already down: one note, not two
+    if (it != m_open.end()) { ++it->holders; return; }
     RecordedNote n;
     n.key = key;
     n.pitch = 36 + Notation::pitchOf(key);
@@ -424,8 +418,6 @@ void Recorder::keyEvent(quint32 vk, quint32 mods, bool isDown, bool repeat, bool
         up(key, at);
         return;
     }
-    // A note you played: a fresh press that reached the game, typing a note key, not one of
-    // shhh's own keys or a shortcut.
     if (m_state != State::Recording || repeat || consumed || m_ownDown.contains(vk)) return;
     if (mods & (NaturalInput::Ctrl | NaturalInput::Alt | NaturalInput::Win)) return;
     if (Preferences::instance().isAnyBound(vk)) return;

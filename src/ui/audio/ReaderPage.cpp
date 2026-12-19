@@ -3,6 +3,7 @@
 #include "core/Bus.h"
 #include "core/Midi.h"
 #include "core/Paths.h"
+#include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
 #include "core/audio/Analysis.h"
 #include "core/audio/AudioMidi.h"
@@ -102,9 +103,8 @@ QStringList keyNames() {
 }
 
 bool unsure(const Note& n) { return !n.edited && !n.added && n.confidence != Confidence::High; }
-} // namespace
+}
 
-// ================================================================ the page
 ReaderPage::ReaderPage(const Kind& kind) : Page(kind.id, kind.title, kind.subtitle, 1440), m_kind(kind) {
     m_settings = Settings::load(m_kind.group);
     m_undo = new QUndoStack(this);
@@ -124,7 +124,6 @@ ReaderPage::ReaderPage(const Kind& kind) : Page(kind.id, kind.title, kind.subtit
     viewport()->setAcceptDrops(true);
 }
 
-// (The last thing a reader's constructor does: its own parts are asked for here.)
 void ReaderPage::build() {
     m_views = {buildStart(), buildProgress(), buildReview()};
     if (QWidget* setup = buildSetup()) m_views << setup;
@@ -134,7 +133,6 @@ void ReaderPage::build() {
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] { if (m_view == View::Review) refreshConverted(); });
     connect(m_undo, &QUndoStack::indexChanged, this, [this] { refreshTools(); });
 
-    // The recording.
     connect(m_playback, &Playback::ready, this, [this] {
         if (m_view == View::Setup) return;
         m_sourceMissing = false;
@@ -155,7 +153,6 @@ void ReaderPage::build() {
         if (m_view != View::Review || m_hear == Hear::Notes) return;
         m_roll->setPlayhead(s, m_playback->playing());
         refreshTime();
-        // Both: the notes keep with the recording.
         if (m_hear == Hear::Both && m_playback->playing() && m_preview.playing() && std::abs(m_preview.position() - s) > 0.12)
             m_preview.play(performance(m_t), s);
     });
@@ -166,7 +163,6 @@ void ReaderPage::build() {
     connect(m_playback, &Playback::looped, this, [this](double a) {
         if (m_hear == Hear::Both && !m_t.notes.isEmpty()) m_preview.play(performance(m_t), a);
     });
-    // The notes.
     connect(&m_preview, &Transcribe::Preview::positionChanged, this, [this](double s) {
         if (m_hear != Hear::Notes) return;
         if (m_until > 0 && s >= m_until) {
@@ -212,7 +208,6 @@ QString ReaderPage::say(QString text) const {
 void ReaderPage::showView(View v) {
     m_view = v;
     for (int i = 0; i < m_views.size(); ++i) m_views[i]->setVisible(i == int(v));
-    // One set of settings: under the drop zone on the start, beside the sheet in review.
     if (m_settingsBox) {
         QVBoxLayout* slot = v == View::Review ? m_reviewSlot : m_startSlot;
         if (slot->indexOf(m_settingsBox) < 0) {
@@ -232,10 +227,9 @@ void ReaderPage::showView(View v) {
         if (auto* hint = m_settingsBox->findChild<QLabel*>(named("SettingsHint"))) hint->setVisible(v == View::Review);
     }
     verticalScrollBar()->setValue(0);
-    QTimer::singleShot(0, this, [this] { verticalScrollBar()->setValue(0); });   // after the layout settles
+    QTimer::singleShot(0, this, [this] { verticalScrollBar()->setValue(0); });
 }
 
-// ================================================================ settings
 QWidget* ReaderPage::buildSettings() {
     auto* w = new QWidget;
     w->setObjectName(named("Settings"));
@@ -251,10 +245,8 @@ QWidget* ReaderPage::buildSettings() {
     hint->hide();
     v->addWidget(hint);
 
-    // ---- Finding notes: each reader's own.
     addFinding(v);
 
-    // ---- Beat
     auto* beat = new ::Panel("activity", QStringLiteral("Beat"), QStringLiteral("Tempo and bars: the grid notes snap to, and bars in the MIDI and the sheet"));
     beat->setObjectName(named("Beat"));
     {
@@ -286,7 +278,6 @@ QWidget* ReaderPage::buildSettings() {
     }
     v->addWidget(beat);
 
-    // ---- Output
     auto* out = new ::Panel("save", QStringLiteral("Output"), QStringLiteral("The MIDI file and the shhh sheet"));
     out->setObjectName(named("Output"));
     {
@@ -321,11 +312,15 @@ QWidget* ReaderPage::buildSettings() {
                  QStringLiteral("One tempo: the MIDI has one steady tempo; bars drift when the playing speeds up or slows down."),
                  QStringLiteral("Follow the beat: the tempo changes with every beat found, so every bar starts where it's heard."),
                  QStringLiteral("Without a steady beat, one tempo is used.")}));
+        auto* keys = KeyRange::make(m_settings.keys);
+        connect(keys, &Dropdown::changed, this, [this, save, keys] { m_settings.keys = KeyRange::chosen(keys); save(); schedulePreview(); });
+        out->body()->addWidget(new ControlRow(QStringLiteral("Keys to import"), KeyRange::summary(), keys,
+            Help{KeyRange::help(), {}, {}, QStringLiteral("The MIDI file itself keeps every note.")}));
         auto* range = new Dropdown({"Move by octaves", "Leave out"}, m_settings.foldOutOfRange ? "Move by octaves" : "Leave out");
-        range->setDescriptions({"A note below C2 or above C7 moves by whole octaves until it fits", "A note outside C2–C7 isn't in the sheet"});
+        range->setDescriptions({"A note outside the keys imported moves by whole octaves until it fits", "A note outside the keys imported isn't in the sheet"});
         connect(range, &Dropdown::changed, this, [this, save, range] { m_settings.foldOutOfRange = range->currentIndex() == 0; save(); schedulePreview(); });
-        out->body()->addWidget(new ControlRow(QStringLiteral("Notes outside the keys"), QStringLiteral("shhh sheets play C2 to C7 (61 keys), as imported MIDI files do"), range,
-            Help{QStringLiteral("A piano has 88 keys, a shhh sheet 61."), {}, {}, QStringLiteral("The MIDI file itself keeps every note.")}));
+        out->body()->addWidget(new ControlRow(QStringLiteral("Notes outside the keys"), QStringLiteral("Notes lower or higher than the keys imported, as when importing a MIDI file"), range,
+            Help{QStringLiteral("A piano has 88 keys, a game piano 61."), {}, {}, QStringLiteral("The MIDI file itself keeps every note.")}));
         auto* transpose = new NumberField(-24, 24, m_settings.transpose, QStringLiteral(" semitones"), 1);
         connect(transpose, &NumberField::valueChanged, this, [this, save](int value) { m_settings.transpose = value; save(); schedulePreview(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Transpose the sheet"), QStringLiteral("Move the sheet up or down, as when importing a MIDI file"), transpose,
@@ -340,7 +335,6 @@ QWidget* ReaderPage::buildSettings() {
     return w;
 }
 
-// ================================================================= history
 void ReaderPage::rebuildHistory() {
     if (!m_historyList) return;
     Library::clearLayout(m_historyList);
@@ -429,7 +423,6 @@ void ReaderPage::rebuildHistory() {
     }
 }
 
-// ============================================================ progress view
 QWidget* ReaderPage::buildProgress() {
     auto* card = new Card(QMargins(24, 22, 24, 22), false, 14);
     auto* head = new QHBoxLayout;
@@ -485,7 +478,7 @@ QWidget* ReaderPage::buildProgress() {
     });
     connect(m_back, &QAbstractButton::clicked, this, [this] {
         if (m_job && m_job->running()) return;
-        showView(comeBackTo());   // (read anew: what it was is still there)
+        showView(comeBackTo());
         rebuildHistory();
     });
     auto* w = new QWidget;
@@ -515,14 +508,12 @@ void ReaderPage::onJobFinished(bool ok) {
     refreshReady();
     if (ok && finishedEmpty()) return;
     if (ok) {
-        // Read anew: what it was before, corrections and all, is one Undo away.
         const bool again = m_job->isAgain() && m_recordId == m_job->record().id;
         const Transcription before = m_t;
         load(m_job->record(), m_job->transcription(), m_job->activations(), m_job->waveform());
         if (again) m_undo->push(new Snapshot(QStringLiteral("Read again"), before, m_t, [this](const Transcription& s) { setFromHistory(s); }));
-        m_job->deleteLater();   // what it heard is the page's now (and in the history)
+        m_job->deleteLater();
         const int marked = m_t.count(Confidence::Medium) + m_t.count(Confidence::Low);
-        // Never a plain "done" when little or nothing was heard.
         if (m_t.notes.isEmpty()) notifyWarning(say(QStringLiteral("No notes were found in it. See About this recording for why")));
         else if (marked > m_t.notes.size() / 3) notifyWarning(QStringLiteral("Found %1 notes; %2 are unsure and marked").arg(m_t.notes.size()).arg(marked));
         else toast(marked ? QStringLiteral("Found %1 notes. The %2 to check are marked").arg(m_t.notes.size()).arg(marked)
@@ -541,14 +532,12 @@ void ReaderPage::onJobFinished(bool ok) {
     m_progressError->show();
 }
 
-// ============================================================== review view
 QWidget* ReaderPage::buildReview() {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(14);
 
-    // What it is, how it went, what to do with it.
     auto* top = new Card(QMargins(20, 16, 20, 16), false, 10);
     {
         auto* row = new QHBoxLayout;
@@ -608,9 +597,9 @@ QWidget* ReaderPage::buildReview() {
             });
             m.popupBelow(exportButton);
         });
-        m_convert = new Button(QStringLiteral("Transcribe"), "sheets", Button::Primary);
+        m_convert = new Button(QStringLiteral("Load"), "sheets", Button::Primary);
         m_convert->setObjectName(named("Convert"));
-        m_convert->setToolTip(QStringLiteral("Make it a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
+        m_convert->setToolTip(QStringLiteral("Load it as a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
         connect(m_convert, &QAbstractButton::clicked, this, &ReaderPage::convert);
         actions->addWidget(m_reanalyze);
         actions->addWidget(exportButton);
@@ -620,11 +609,9 @@ QWidget* ReaderPage::buildReview() {
     }
     v->addWidget(top);
 
-    // After the sheet is made: where it is.
     m_converted = new Card(QMargins(18, 12, 18, 12), false, 8);
     m_converted->setObjectName(named("Converted"));
     {
-        // Where it is, and what to do with it beside that (under it in a narrow window).
         auto* row = new ResponsiveRow(800, 10);
         auto* said = new QWidget;
         auto* sh = new QHBoxLayout(said);
@@ -656,7 +643,6 @@ QWidget* ReaderPage::buildReview() {
     }
     v->addWidget(m_converted);
 
-    // What made this recording hard, said plainly.
     m_limitsCard = new Card(QMargins(18, 14, 18, 14), false, 6);
     m_limitsCard->setObjectName(named("Limits"));
     {
@@ -677,7 +663,6 @@ QWidget* ReaderPage::buildReview() {
     if (QWidget* aside = buildAside()) v->addWidget(aside);
     v->addWidget(buildWorkspace());
 
-    // A second look at the notes, against the recording itself.
     m_check = new CheckPanel(m_kind.prefix,
         say(QStringLiteral("Goes back to the recording and measures it: which keys' overtones really start at each moment, and when. It compares that with the notes "
                        "to find missing notes, wrong pitches, starts that are off and chords that were split. It only suggests; you decide.")));
@@ -696,7 +681,6 @@ QWidget* ReaderPage::buildReview() {
     });
     v->addWidget(m_check);
 
-    // The settings (the same ones as on the start) and the sheet as it would be made.
     auto* lower = new ResponsiveRow(1000, 14);
     auto* settingsHolder = new QWidget;
     settingsHolder->setMinimumWidth(360);
@@ -718,12 +702,11 @@ QWidget* ReaderPage::buildReview() {
         m_sheetView->setObjectName(named("SheetText"));
         m_sheetView->setMinimumHeight(240);
         m_sheetView->setMaximumHeight(380);
+        m_sheetView->followOctaveMarks([this] { return OctaveMarks::forStored(m_sheetView->toPlainText(), m_sheetTiming, OctaveMarks::Context::current()); });
         sheetCard->body()->addWidget(m_sheetView, 1);
-        sheetCard->body()->addWidget(label(QStringLiteral("As Transcribe will make it: shhh's MIDI import, with the Output settings. It follows every correction."),
+        sheetCard->body()->addWidget(label(QStringLiteral("As Load will make it: shhh's MIDI import, with the Output settings. It follows every correction."),
                                            11, QFont::Normal, "3", true));
     }
-    // Its own height whatever the settings beside it hold: panels opening or closing there move
-    // nothing here (beside them it stays at the top, as tall as what it shows).
     sheetCard->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     lower->box()->addWidget(sheetCard, 3, Qt::AlignTop);
     v->addWidget(lower);
@@ -746,7 +729,6 @@ QWidget* ReaderPage::buildWorkspace() {
     mv->setContentsMargins(0, 0, 0, 0);
     mv->setSpacing(8);
 
-    // ---- Transport: where it is, what you hear.
     {
         auto* bar = new EndsRow;
         auto* t = bar->left();
@@ -783,7 +765,6 @@ QWidget* ReaderPage::buildWorkspace() {
         t->addWidget(m_volume);
         mv->addWidget(bar);
     }
-    // ---- The section, and the view.
     {
         auto* bar = new EndsRow;
         auto* t = bar->left();
@@ -826,7 +807,6 @@ QWidget* ReaderPage::buildWorkspace() {
         t->addWidget(in);
         mv->addWidget(bar);
     }
-    // ---- When the recording can't be played.
     {
         auto* s = new QHBoxLayout;
         s->setSpacing(8);
@@ -846,7 +826,6 @@ QWidget* ReaderPage::buildWorkspace() {
         s->addWidget(m_locate);
         mv->addLayout(s);
     }
-    // ---- The timeline.
     m_roll = new AudioRoll;
     m_roll->setObjectName(named("Roll"));
     m_roll->setMinimumHeight(470);
@@ -911,7 +890,6 @@ QWidget* ReaderPage::buildWorkspace() {
             m_preview.audition(midi);
         }
     });
-    // ---- Editing tools.
     {
         auto* bar = new EndsRow(6);
         auto* e = bar->left();
@@ -978,7 +956,6 @@ QWidget* ReaderPage::buildWorkspace() {
     row->box()->addWidget(side, 0);
     card->body()->addWidget(row);
 
-    // Shortcuts for the tools, while the timeline has the keyboard.
     struct Key { const char* seq; const char* kind; };
     for (const Key& k : {Key{"C", "chord"}, Key{"M", "merge"}, Key{"S", "split"}, Key{"Q", "snap"}, Key{"Return", "ok"}, Key{"N", "next"}}) {
         auto* sc = new QShortcut(QKeySequence(QString::fromLatin1(k.seq)), m_roll, nullptr, nullptr, Qt::WidgetShortcut);
@@ -995,7 +972,6 @@ QWidget* ReaderPage::buildInspector() {
     auto* card = new Card(QMargins(14, 12, 14, 12), false, 8);
     card->setObjectName(named("Inspector"));
     m_inspector = new QStackedWidget;
-    // Nothing selected.
     {
         auto* none = new QWidget;
         auto* v = new QVBoxLayout(none);
@@ -1021,7 +997,6 @@ QWidget* ReaderPage::buildInspector() {
         v->addStretch(1);
         m_inspector->addWidget(none);
     }
-    // One note.
     {
         auto* one = new QWidget;
         auto* v = new QVBoxLayout(one);
@@ -1114,7 +1089,6 @@ QWidget* ReaderPage::buildInspector() {
         v->addStretch(1);
         m_inspector->addWidget(one);
     }
-    // Several notes.
     {
         auto* many = new QWidget;
         auto* v = new QVBoxLayout(many);
@@ -1161,7 +1135,6 @@ QWidget* ReaderPage::buildInspector() {
         v->addStretch(1);
         m_inspector->addWidget(many);
     }
-    // As tall as the page it shows (not the tallest of them).
     auto fitPages = [this](int current) {
         for (int i = 0; i < m_inspector->count(); ++i)
             m_inspector->widget(i)->setSizePolicy(QSizePolicy::Preferred, i == current ? QSizePolicy::Preferred : QSizePolicy::Ignored);
@@ -1174,7 +1147,6 @@ QWidget* ReaderPage::buildInspector() {
     return card;
 }
 
-// ================================================================== review
 bool ReaderPage::openRecord(const QString& id, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     const Record* r = m_kind.store.find(id);
@@ -1334,8 +1306,6 @@ Transcribe::SheetConversion ReaderPage::makeSheet(bool replaceExisting, bool lea
     return c;
 }
 
-// Every note still marked doubtful (red, not checked, changed or added by you) goes, after you
-// confirm — one step Undo brings back. Nothing else changes.
 void ReaderPage::deleteDoubtful() {
     int doubtful = 0, checked = 0;
     for (const Note& n : m_t.notes) {
@@ -1362,8 +1332,6 @@ void ReaderPage::convert() {
     for (const Note& n : m_t.notes) doubtful += unsure(n) && n.confidence == Confidence::Low;
     bool leaveOut = false;
     if (doubtful) {
-        // Doubtful notes go in only when you say so: never silently. (shhh's own dialog: every
-        // button as wide as its label, the text wrapping — nothing cut short.)
         const int answer = Library::choose(this, QStringLiteral("Doubtful notes"),
                                            QStringLiteral("%1 note%2 still marked doubtful.").arg(doubtful).arg(doubtful == 1 ? " is" : "s are"),
                                            QStringLiteral("They were heard only faintly, or may be overtones or other sounds. Put them in the sheet anyway, or leave them out?"),
@@ -1387,7 +1355,6 @@ void ReaderPage::convert() {
     m.popupBelow(m_convert, true);
 }
 
-// ============================================================ Advanced Auto-Check
 bool ReaderPage::checkNotes(QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     if (m_view != View::Review || m_recordId.isEmpty()) return fail(say(QStringLiteral("No recording is open")));
@@ -1402,7 +1369,6 @@ bool ReaderPage::checkNotes(QString* error) {
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     m_checkCancel = cancel;
     const QPointer<ReaderPage> page(this);
-    // Everything it needs goes with it: the page stays free, and may even close meanwhile.
     auto* thread = QThread::create([page, cancel, path, t = m_t, a = m_act, s = m_settings] {
         auto tell = [page, cancel, last = std::make_shared<double>(-1)](double v) {
             if (v - *last < 0.01 && v < 1) return;
@@ -1421,7 +1387,7 @@ bool ReaderPage::checkNotes(QString* error) {
         QVector<Finding> found;
         if (heard && !cancel->load()) found = Audio::checkNotes(t, a, sound, s, cancel.get(), [&](double v) { tell(0.3 + 0.7 * v); });
         QMetaObject::invokeMethod(qApp, [page, cancel, heard, problem, found] {
-            if (!page || page->m_checkCancel != cancel) return;   // cancelled, or another recording by now
+            if (!page || page->m_checkCancel != cancel) return;
             page->m_checkCancel.reset();
             if (!heard) { page->m_check->setProblem(page->say(QStringLiteral("The recording couldn't be opened to check against: %1")).arg(problem)); return; }
             page->m_findings = found;
@@ -1429,7 +1395,7 @@ bool ReaderPage::checkNotes(QString* error) {
         }, Qt::QueuedConnection);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start(QThread::LowPriority);   // playing a sheet comes first
+    thread->start(QThread::LowPriority);
     return true;
 }
 
@@ -1476,7 +1442,6 @@ void ReaderPage::showFinding(int id) {
         m_roll->setGhosts(ghosts);
         m_roll->reveal(f.at);
         ensureWidgetVisible(m_roll, 0, 40);
-        // And heard: the recording there, once.
         pause();
         const double a = std::max(0.0, from - 0.4), b = to + 0.3;
         m_roll->setPlayhead(a, false);
@@ -1497,7 +1462,7 @@ bool ReaderPage::applyFindings(const QList<int>& ids) {
     m_roll->setGhosts({});
     return edit(chosen.size() == 1 ? chosen.first().fix : QStringLiteral("Apply %1 suggestions").arg(chosen.size()), [&chosen](Transcription* t) {
         bool any = false;
-        for (const Finding& f : chosen) any |= applyFinding(t, f);   // (one that another of them made pointless is left out)
+        for (const Finding& f : chosen) any |= applyFinding(t, f);
         return any;
     });
 }
@@ -1593,7 +1558,6 @@ void ReaderPage::editSelected(const QString& kind, int amount) {
             return any;
         });
     } else if (kind == QLatin1String("delete")) {
-        // The note after the last one deleted is selected next.
         int nextId = 0;
         double lastStart = -1;
         for (int id : ids) if (const Note* n = m_t.find(id)) lastStart = std::max(lastStart, n->start);
@@ -1707,7 +1671,6 @@ void ReaderPage::showContextMenu(const QPoint& global) {
     m.exec(global);
 }
 
-// ================================================================ listening
 void ReaderPage::setHear(Hear h) {
     pause();
     m_hear = h;
@@ -1790,7 +1753,6 @@ void ReaderPage::playAround(int noteId) {
     refreshTools();
 }
 
-// ================================================================ refreshing
 QString ReaderPage::where(double s) const {
     const Beats& b = m_t.beats;
     if (b.isEmpty()) return clock(s);
@@ -1948,9 +1910,9 @@ void ReaderPage::refreshTools() {
 void ReaderPage::refreshConverted() {
     const SheetEntry* e = m_record.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(m_record.sheetId);
     m_converted->setVisible(e != nullptr);
-    if (e) m_convertedText->setText(QStringLiteral("Made into the sheet <b>%1</b>. Transcribe again to update it.").arg(e->name.toHtmlEscaped()));
+    if (e) m_convertedText->setText(QStringLiteral("Made into the sheet <b>%1</b>. Load again to update it.").arg(e->name.toHtmlEscaped()));
     m_convert->setToolTip(e ? QStringLiteral("Update “%1”, or make a new sheet").arg(e->name)
-                            : QStringLiteral("Make it a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
+                            : QStringLiteral("Load it as a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
 }
 
 void ReaderPage::refreshTime() {
@@ -1973,6 +1935,7 @@ QString ReaderPage::sheetText() const {
     if (!Midi::parse(toMidi(m_t, o), &f, &err)) return {};
     Midi::Options mo;
     mo.foldOutOfRange = m_settings.foldOutOfRange;
+    mo.keys = m_settings.keys;
     mo.transpose = m_settings.transpose;
     mo.brackets = m_settings.brackets;
     return Midi::convert(f, mo, m_record.sourceName).text;
@@ -1993,10 +1956,12 @@ void ReaderPage::updateSheetPreview() {
     if (!Midi::parse(toMidi(m_t, o), &f, &err)) { m_sheetInfo->setText(err); return; }
     Midi::Options mo;
     mo.foldOutOfRange = m_settings.foldOutOfRange;
+    mo.keys = m_settings.keys;
     mo.transpose = m_settings.transpose;
     mo.brackets = m_settings.brackets;
     const Midi::Conversion c = Midi::convert(f, mo, m_record.sourceName);
     const int scroll = m_sheetView->verticalScrollBar()->value();
+    m_sheetTiming = c.timing;
     m_sheetView->setPlainText(c.text);
     m_sheetView->verticalScrollBar()->setValue(scroll);
     QStringList info{QStringLiteral("%1 notes · %2 lines").arg(c.notes).arg(c.text.count(QLatin1Char('\n')) + 1)};
@@ -2007,7 +1972,6 @@ void ReaderPage::updateSheetPreview() {
     m_sheetInfo->setText(info.join(QStringLiteral(" · ")));
 }
 
-// ================================================================ reading
 QWidget* ReaderPage::buildHistory() {
     m_historyPanel = new ::Panel("history", say(QStringLiteral("Recordings read")), QStringLiteral("Open one to check it, export it or make it a sheet"));
     m_historyPanel->setObjectName(named("History"));
@@ -2035,7 +1999,6 @@ QString ReaderPage::busy() const {
     return m_job && m_job->running() ? say(QStringLiteral("A recording is being read already — wait for it, or cancel it")) : QString();
 }
 
-// A reading that has started: its steps, until it ends.
 void ReaderPage::follow(Reading* job) {
     if (m_job) m_job->deleteLater();
     m_job = job;
@@ -2085,7 +2048,6 @@ QString ReaderPage::foundText(const Note& n) const {
     return parts.join(QStringLiteral(" · "));
 }
 
-// ============================================================ drag and drop
 bool ReaderPage::takes(const QMimeData* m) const { return !fileIn(m).isEmpty(); }
 
 void ReaderPage::drop(const QMimeData* m) {

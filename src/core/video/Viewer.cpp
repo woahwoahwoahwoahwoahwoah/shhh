@@ -69,7 +69,7 @@ void Viewer::cancelAdjust() {
 void Viewer::run() {
     File video;
     Picture p;
-    double last = -1;                                // of the picture read last (−1: read by seeking next)
+    double last = -1;
     int turn = 0;
     while (!m_quit) {
         bool openNow = false, adjustNow = false;
@@ -82,7 +82,7 @@ void Viewer::run() {
             if (m_quit) return;
             size = m_size;
             if (m_wantOpen) { openNow = true; path = m_wantPath; m_wantOpen = false; turn = m_turn; }
-            else if (m_want >= 0) { at = m_want; m_want = -1; }      // (a picture to look at comes before the search)
+            else if (m_want >= 0) { at = m_want; m_want = -1; }
             else { adjustNow = true; from = m_from; to = m_to; m_wantAdjust = false; }
         }
         const auto send = [this, turn](auto&& f) { QMetaObject::invokeMethod(this, [this, turn, f] { if (turn == m_turn) f(); }, Qt::QueuedConnection); };
@@ -102,7 +102,6 @@ void Viewer::run() {
                 emit opened(ok, error);
             });
         } else if (adjustNow) {
-            // (A file of its own: pictures asked for meanwhile come from this one, between two looks.)
             Adjustment a;
             QString error;
             File own;
@@ -125,7 +124,6 @@ void Viewer::run() {
             if (m_stopAdjust) continue;
             send([this, a, error] { if (!m_adjusting) return; m_adjusting = false; emit adjusted(a, error); });
         } else if (video.isOpen()) {
-            // Playing on: the pictures after the last one, not a jump (which starts over from a full picture).
             const bool on = last >= 0 && at > last && at - last < 1.5;
             QString error;
             if (on ? !video.ahead(at, &p, &error) : !video.at(at, &p, &error)) { last = -1; if (on) { QMutexLocker l(&m_lock); if (m_want < 0) m_want = at; } continue; }
@@ -139,4 +137,4 @@ void Viewer::run() {
     }
 }
 
-} // namespace Video
+}

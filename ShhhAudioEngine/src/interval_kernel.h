@@ -8,4 +8,4 @@ void updateScalar(const float*, float, int, int, float*, int*);
 #ifdef SHHH_AVX2
 void updateAvx2(const float*, float, int, int, float*, int*);
 #endif
-} // namespace ShhhAudioEngine
+}

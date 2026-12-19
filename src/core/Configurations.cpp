@@ -7,6 +7,7 @@
 #include "Preferences.h"
 #include "Presets.h"
 #include "SheetStore.h"
+#include "Velocity.h"
 
 #include <QCryptographicHash>
 #include <QHash>
@@ -18,7 +19,7 @@
 #include <algorithm>
 
 namespace {
-const char* const kActionKeys[] = {"trigger", "restart", "repeat", "previous", "pause"};
+const char* const kActionKeys[] = {"trigger", "restart", "repeat", "previous", "pause", "start"};
 
 QJsonArray keyArray(const QList<quint32>& keys) {
     QJsonArray a;
@@ -62,9 +63,8 @@ QJsonObject profileJson(const PlaybackProfile& p) {
 }
 
 QString filePath() { return QDir(Paths::dataDir()).filePath(QStringLiteral("config-history.json")); }
-} // namespace
+}
 
-// ================================================================ Config
 namespace Config {
 
 QJsonObject capture(Scope scope) {
@@ -78,6 +78,13 @@ QJsonObject capture(Scope scope) {
     c["octave"] = p.octave();
     c["keepInRange"] = p.keepInRange();
     c["chordKeyLengths"] = p.chordKeyLengths();
+    c["noDoubles"] = p.noDoubles();
+    c["sustain"] = p.simulateSustain();
+    c["sustainCutoffMs"] = p.sustainCutoffMs();
+    c["keys88"] = p.fullKeyboard();
+    c["keepMidiPlaying"] = p.keepMidiPlaying();
+    c["pitchSmartTranspose"] = p.smartTranspose();
+    c["velocity"] = Velocity::Settings::fromJson(p.velocity()).toJson();
     c["loopSheet"] = p.loop();
     c["startDelaySec"] = p.startDelaySec();
     c["pauseKeyStarts"] = p.pauseKeyStarts();
@@ -148,11 +155,19 @@ QStringList apply(const QJsonObject& c) {
     QStringList problems;
     Preferences& p = Preferences::instance();
     HumanizerStore& h = HumanizerStore::instance();
-    p.beginBatch();   // one changed(), so playback rebuilds once
+    p.beginBatch();
     if (c.contains("keys")) {
         QVector<QList<quint32>> keys(Preferences::kActionCount);
         const QJsonObject k = c.value("keys").toObject();
         for (int i = 0; i < Preferences::kActionCount; ++i) keys[i] = keyList(k.value(kActionKeys[i]));
+        const int start = int(Preferences::Action::Start);
+        if (!k.contains(kActionKeys[start])) {
+            keys[start] = p.keys(Preferences::Action::Start);
+            keys[start].removeIf([&keys, start](quint32 vk) {
+                for (int i = 0; i < start; ++i) if (keys[i].contains(vk)) return true;
+                return false;
+            });
+        }
         if (const QString err = p.setAllKeys(keys); !err.isEmpty()) problems << QStringLiteral("the key bindings (%1)").arg(err);
     }
     if (c.contains("mode")) p.setPlaybackMode(Preferences::modeFromKey(c.value("mode").toString()));
@@ -167,6 +182,13 @@ QStringList apply(const QJsonObject& c) {
     if (c.contains("previousPlays")) p.setPreviousPlays(c.value("previousPlays").toBool(true));
     if (c.contains("keepInRange")) p.setKeepInRange(c.value("keepInRange").toBool(true));
     if (c.contains("chordKeyLengths")) p.setChordKeyLengths(c.value("chordKeyLengths").toBool(true));
+    if (c.contains("noDoubles")) p.setNoDoubles(c.value("noDoubles").toBool());
+    if (c.contains("sustain")) p.setSimulateSustain(c.value("sustain").toBool());
+    if (c.contains("sustainCutoffMs")) p.setSustainCutoffMs(c.value("sustainCutoffMs").toInt(4000));
+    if (c.contains("keys88")) p.setFullKeyboard(c.value("keys88").toBool());
+    if (c.contains("keepMidiPlaying")) p.setKeepMidiPlaying(c.value("keepMidiPlaying").toBool(true));
+    if (c.contains("pitchSmartTranspose")) p.setSmartTranspose(c.value("pitchSmartTranspose").toBool());
+    if (c.contains("velocity")) p.setVelocity(Velocity::Settings::fromJson(c.value("velocity").toObject()).toJson());
     if (c.contains("pauseKeyStarts")) p.setPauseKeyStarts(c.value("pauseKeyStarts").toBool());
     if (c.contains("autoScheduling")) p.setAutoScheduling(c.value("autoScheduling").toBool());
     if (c.contains("autoCountdownSec")) p.setAutoCountdownSec(c.value("autoCountdownSec").toInt(3));
@@ -204,7 +226,7 @@ QStringList apply(const QJsonObject& c) {
         for (const PlaybackProfile& x : all) if (x.id == want.id) have = &x;
         if (have) {
             if (!have->builtin && (have->holdMs != want.holdMs || have->repeat != want.repeat || have->runSpacingMs != want.runSpacingMs)) {
-                PlaybackProfile updated = *have;   // its current name stays
+                PlaybackProfile updated = *have;
                 updated.holdMs = want.holdMs;
                 updated.repeat = want.repeat;
                 updated.runSpacingMs = want.runSpacingMs;
@@ -225,7 +247,7 @@ QStringList apply(const QJsonObject& c) {
         if (have && (have->builtin || have->toJson() == want.toJson())) h.setActiveManual(want.id);
         else if (have) { h.saveManual(want); h.setActiveManual(want.id); }
         else if (o.value("builtin").toBool()) problems << QStringLiteral("the Manual Configuration profile “%1”").arg(want.name);
-        else h.setActiveManual(h.saveManual(want));   // deleted since: brought back as a profile of its own
+        else h.setActiveManual(h.saveManual(want));
     }
     if (c.contains("autoHumanizer")) {
         const QJsonObject o = c.value("autoHumanizer").toObject();
@@ -264,6 +286,26 @@ QVector<Row> describe(const QJsonObject& c) {
     if (c.contains("octave")) add(play, "Octave", signedValue(c.value("octave").toInt(), "octaves"));
     if (c.contains("keepInRange")) add(play, "Notes out of range", c.value("keepInRange").toBool() ? "Moved by octaves into range" : "Left out");
     if (c.contains("chordKeyLengths")) add(play, "Keep each chord key's own length", onOff(c.value("chordKeyLengths").toBool()));
+    if (c.contains("noDoubles")) add(play, "No Doubles", onOff(c.value("noDoubles").toBool()));
+    if (c.contains("sustain"))
+        add(play, "Simulate Sustain", c.value("sustain").toBool() ? QStringLiteral("On, %1 s at most").arg(c.value("sustainCutoffMs").toInt(4000) / 1000.0, 0, 'g', 3)
+                                                                 : QStringLiteral("Off"));
+    if (c.contains("keys88")) add(play, "88 Keys", onOff(c.value("keys88").toBool()));
+    if (c.contains("keepMidiPlaying")) add(play, "Keep MIDI Playing", onOff(c.value("keepMidiPlaying").toBool()));
+    if (c.contains("pitchSmartTranspose")) add(play, "Smart Transpose", onOff(c.value("pitchSmartTranspose").toBool()));
+    if (c.contains("velocity")) {
+        const Velocity::Settings v = Velocity::Settings::fromJson(c.value("velocity").toObject());
+        QString what = Velocity::modeName(v.mode);
+        switch (v.mode) {
+        case Velocity::Mode::Constant: what += QStringLiteral(", %1").arg(v.constant); break;
+        case Velocity::Mode::Random: what += QStringLiteral(", %1–%2").arg(v.randomMin).arg(v.randomMax); break;
+        case Velocity::Mode::Dynamic: what += QStringLiteral(", %1 %2–%3").arg(Velocity::shapeName(v.shape).toLower()).arg(v.from).arg(v.to); break;
+        case Velocity::Mode::Curve: what += QStringLiteral(", %1 points").arg(v.curve.size()); break;
+        case Velocity::Mode::Sheet: what += QStringLiteral(", %1 without its own").arg(v.constant); break;
+        case Velocity::Mode::Speed: what += QStringLiteral(", %1–%2").arg(v.speedMin).arg(v.speedMax); break;
+        }
+        add(play, "MIDI velocity", what);
+    }
     if (c.contains("loopSheet")) add(play, "Loop the whole sheet", onOff(c.value("loopSheet").toBool()));
     if (c.contains("pauseKeyStarts")) add(play, "Pause key starts Automatic playback", onOff(c.value("pauseKeyStarts").toBool()));
     if (c.contains("autoScheduling"))
@@ -281,7 +323,7 @@ QVector<Row> describe(const QJsonObject& c) {
         const QJsonObject k = c.value("keys").toObject();
         const QString g = QStringLiteral("Keys");
         for (int i = 0; i < Preferences::kActionCount; ++i)
-            add(g, Preferences::actionName(Preferences::Action(i)), keyNames(k.value(kActionKeys[i])));
+            if (k.contains(kActionKeys[i])) add(g, Preferences::actionName(Preferences::Action(i)), keyNames(k.value(kActionKeys[i])));
         if (c.contains("previousPlays")) add(g, "Previous note plays it", onOff(c.value("previousPlays").toBool()));
         if (c.contains("consumeTrigger")) add(g, "Keep hotkeys from the game", onOff(c.value("consumeTrigger").toBool()));
         if (c.contains("holdNote")) add(g, "Holding a trigger key holds the note", onOff(c.value("holdNote").toBool()));
@@ -389,9 +431,8 @@ QStringList changedLabels(const QJsonObject& before, const QJsonObject& after, i
     return labels;
 }
 
-} // namespace Config
+}
 
-// ========================================================= Configurations
 Configurations& Configurations::instance() {
     static Configurations c;
     return c;
@@ -410,7 +451,6 @@ Configurations::Configurations() {
     const auto& ap = Autoplayer::instance();
     m_loadedSheet = ap.hasDraft() ? QString() : ap.sheetId();
     for (const SheetEntry& e : SheetStore::instance().all()) m_knownSheets.insert(e.id);
-    // The configuration shhh starts with is the first entry (or the newest, when unchanged).
     if (Preferences::instance().configHistory()) record(m_items.isEmpty() ? QStringLiteral("First snapshot") : QString());
 }
 
@@ -459,13 +499,12 @@ QString Configurations::record(const QString& reason) {
     m_debounce.stop();
     const QJsonObject c = Config::capture(Config::Scope::Full);
     const QString h = Config::hash(c);
-    if (!m_items.isEmpty() && m_items.first().hash == h) return m_items.first().id;   // nothing new
+    if (!m_items.isEmpty() && m_items.first().hash == h) return m_items.first().id;
     QString why = reason;
     if (why.isEmpty()) {
         why = m_items.isEmpty() ? QStringLiteral("First snapshot") : Config::changedLabels(m_items.first().config, c).join(QStringLiteral(", "));
         if (why.isEmpty()) why = QStringLiteral("Changed");
     }
-    // Back to an earlier configuration: that entry moves up instead of a duplicate being made.
     for (int i = 1; i < m_items.size(); ++i) {
         if (m_items[i].hash != h) continue;
         ConfigSnapshot s = m_items.takeAt(i);
@@ -551,7 +590,6 @@ void Configurations::onSheetChanged() {
     const auto& ap = Autoplayer::instance();
     const QString id = ap.hasDraft() ? QString() : ap.sheetId();
     if (id == m_loadedSheet) return;
-    // Changes still waiting to be remembered belong to the sheet that was loaded.
     if (m_sheetSave.isActive()) {
         m_sheetSave.stop();
         if (Preferences::instance().perSheetConfig() && SheetStore::instance().find(m_loadedSheet)) saveForSheet(m_loadedSheet);
@@ -577,7 +615,7 @@ void Configurations::onLibraryChanged() {
     if (defaults.isEmpty()) return;
     for (const QString& id : added) {
         SheetState st = SheetStateStore::instance().get(id);
-        if (!st.config.isEmpty()) continue;   // it came with a configuration of its own
+        if (!st.config.isEmpty()) continue;
         st.config = defaults;
         SheetStateStore::instance().set(id, st);
     }

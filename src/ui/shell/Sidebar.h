@@ -15,7 +15,7 @@ public:
     NavItem(const QString& key, const QString& text, const QString& icon, bool checkable = true, QWidget* parent = nullptr);
     QString key() const { return m_key; }
     void setBadge(int n) { m_badge = n; update(); }
-    void setDanger(bool on) { m_danger = on; update(); }   // red: the exit button
+    void setDanger(bool on) { m_danger = on; update(); }
     void setProgress(double t);
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -26,7 +26,6 @@ private:
     double m_t = 1.0;
 };
 
-// Autoplayer status at the top of the sidebar; opens the Autoplayer.
 class StatusChip : public Interactive {
     Q_OBJECT
 public:
@@ -41,7 +40,6 @@ private:
 class SidebarHeading : public QWidget {
     Q_OBJECT
 public:
-    // `first`: the top one (less room above it).
     explicit SidebarHeading(const QString& text, bool first = false, QWidget* parent = nullptr);
     void setProgress(double t) { m_t = t; update(); }
 protected:
@@ -82,11 +80,11 @@ private:
     QList<NavItem*> m_allItems;
     StatusChip* m_status;
     QList<SidebarHeading*> m_headings;
-    QWidget* m_indicator;          // accent bar beside the active page; glides between items
+    QWidget* m_indicator;
     Tween* m_indicatorTween;
     QString m_active;
     double m_indicatorY = -1;
     NavItem* m_toggle;
     NavItem* m_exit;
-    QScrollArea* m_scroll;         // the categorized pages, which scroll when the window is short
+    QScrollArea* m_scroll;
 };

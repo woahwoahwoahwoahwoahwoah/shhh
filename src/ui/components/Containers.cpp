@@ -19,9 +19,8 @@ QColor toneColor(const char* tone) {
     if (qstrcmp(tone, "accent") == 0) return t.accent;
     return t.text3;
 }
-} // namespace
+}
 
-// ----------------------------------------------------------------- IconView
 IconView::IconView(const QString& icon, int size, const char* tone, QWidget* parent)
     : QWidget(parent), m_icon(icon), m_size(size), m_tone(tone) {
     setFixedSize(size, size);
@@ -32,7 +31,6 @@ void IconView::paintEvent(QPaintEvent*) {
     Icons::draw(p, m_icon, toneColor(m_tone), 0, 0, m_size, m_size <= 12 ? 1.8 : 1.6);
 }
 
-// --------------------------------------------------------------------- Card
 Card::Card(QMargins padding, bool interactive, int spacing, QWidget* parent) : QFrame(parent), m_interactive(interactive) {
     m_body = new QVBoxLayout(this);
     m_body->setContentsMargins(padding);
@@ -78,7 +76,6 @@ void Card::paintEvent(QPaintEvent*) {
     }
 }
 
-// ------------------------------------------------------------- ElidedLabel
 ElidedLabel::ElidedLabel(QWidget* parent) : QLabel(parent) {
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 }
@@ -91,13 +88,11 @@ void ElidedLabel::paintEvent(QPaintEvent*) {
 
 bool ElidedLabel::elided() const { return fontMetrics().horizontalAdvance(text()) > width(); }
 
-// ------------------------------------------------------------ SectionLabel
 SectionLabel::SectionLabel(const QString& text, QWidget* parent) : QLabel(text.toUpper(), parent) {
     setFont(uiFont(11, QFont::DemiBold, false, 0.8));
     setProperty("tone", "3");
 }
 
-// ---------------------------------------------------------------------- Tag
 Tag::Tag(const QString& text, Tone tone, bool dot, QWidget* parent) : QWidget(parent), m_tone(tone), m_dot(dot) {
     setText(text);
 }
@@ -137,7 +132,6 @@ void Tag::paintEvent(QPaintEvent*) {
     p.drawText(QRectF(x, 0, width() - x, height()), Qt::AlignVCenter, m_text);
 }
 
-// ---------------------------------------------------------------------- Kbd
 Kbd::Kbd(const QString& keys, QWidget* parent) : QWidget(parent), m_keys(keys.split(' ')) {
     const QFontMetrics fm(uiFont(11, QFont::Medium));
     int total = 0;
@@ -163,7 +157,6 @@ void Kbd::paintEvent(QPaintEvent*) {
     }
 }
 
-// ------------------------------------------------------------------ Divider
 Divider::Divider(bool vertical, int inset, QWidget* parent) : QWidget(parent), m_vertical(vertical), m_inset(inset) {
     vertical ? setFixedWidth(1) : setFixedHeight(1);
 }
@@ -175,7 +168,6 @@ void Divider::paintEvent(QPaintEvent*) {
     else p.fillRect(m_inset, 0, width() - 2 * m_inset, 1, t.border);
 }
 
-// ----------------------------------------------------------------- IconTile
 IconTile::IconTile(const QString& icon, int size, int iconSize, QWidget* parent)
     : QWidget(parent), m_icon(icon), m_iconSize(iconSize) {
     setFixedSize(size, size);
@@ -191,7 +183,6 @@ void IconTile::paintEvent(QPaintEvent*) {
                 (height() - m_iconSize) / 2.0, m_iconSize);
 }
 
-// --------------------------------------------------------------- PageHeader
 PageHeader::PageHeader(const QString& crumb, const QString& title, const QString& subtitle, QWidget* parent)
     : QWidget(parent) {
     auto* outer = new QVBoxLayout(this);
@@ -209,15 +200,15 @@ PageHeader::PageHeader(const QString& crumb, const QString& title, const QString
     crumbs->addStretch();
     outer->addLayout(crumbs);
 
-    outer->setSizeConstraint(QLayout::SetNoConstraint);   // as narrow as it gets with the controls below: minimumSizeHint
+    outer->setSizeConstraint(QLayout::SetNoConstraint);
     m_row = new QBoxLayout(QBoxLayout::LeftToRight);
     m_row->setSpacing(16);
     auto* text = new QVBoxLayout;
     text->setSpacing(4);
     m_heading = makeLabel(title, 24, QFont::DemiBold, "1", false, true, -0.3);
-    m_heading->setWordWrap(true);   // a long title wraps in a narrow window instead of widening the page
+    m_heading->setWordWrap(true);
     text->addWidget(m_heading);
-    m_subtitle = makeLabel(subtitle, 13, QFont::Normal, "2", true);   // wraps in a narrow window instead of widening the page
+    m_subtitle = makeLabel(subtitle, 13, QFont::Normal, "2", true);
     text->addWidget(m_subtitle);
     m_row->addLayout(text, 1);
     m_side = new QWidget;
@@ -247,17 +238,16 @@ void PageHeader::resizeEvent(QResizeEvent* e) {
 }
 
 bool PageHeader::event(QEvent* e) {
-    if (e->type() == QEvent::LayoutRequest) place();   // its controls came, went or changed their width
+    if (e->type() == QEvent::LayoutRequest) place();
     return QWidget::event(e);
 }
 
-// ----------------------------------------------------------- ResponsiveGrid
 ResponsiveGrid::ResponsiveGrid(int minColumn, int maxColumns, int spacing, QWidget* parent)
     : QWidget(parent), m_min(minColumn), m_max(maxColumns) {
     m_grid = new QGridLayout(this);
     m_grid->setContentsMargins(0, 0, 0, 0);
     m_grid->setSpacing(spacing);
-    m_grid->setSizeConstraint(QLayout::SetNoConstraint);   // its minimum is one column's (minimumSizeHint)
+    m_grid->setSizeConstraint(QLayout::SetNoConstraint);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
 }
 
@@ -301,8 +291,7 @@ void ResponsiveGrid::resizeEvent(QResizeEvent* e) {
     relayout();
 }
 
-// ------------------------------------------------------------ ResponsiveRow
-static constexpr int kSettle = 16;   // more than a scroll bar is wide
+static constexpr int kSettle = 16;
 
 bool SteadyScroll::eventFilter(QObject* o, QEvent* e) {
     if (o != widget() || e->type() != QEvent::Resize) return QScrollArea::eventFilter(o, e);
@@ -319,7 +308,7 @@ bool SteadyScroll::eventFilter(QObject* o, QEvent* e) {
 }
 
 bool SteadyScroll::event(QEvent* e) {
-    if (m_held && m_depth == 0 && e->type() == QEvent::Resize) {   // another size: the bar is free again
+    if (m_held && m_depth == 0 && e->type() == QEvent::Resize) {
         m_held = false;
         setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     }
@@ -327,13 +316,12 @@ bool SteadyScroll::event(QEvent* e) {
 }
 
 void layOutNow(QWidget* page, const QList<QLayout*>& changed) {
-    if (!page->isVisible()) return;   // it's laid out as it's shown
+    if (!page->isVisible()) return;
     const bool painting = page->updatesEnabled();
     if (painting) page->setUpdatesEnabled(false);
     for (QLayout* l : changed)
         for (int i = 0; i < l->count(); ++i)
             if (QWidget* w = l->itemAt(i)->widget(); w && w->isHidden() && !w->testAttribute(Qt::WA_WState_ExplicitShowHide)) w->show();
-    // Each round settles the rows that changed their shape in the one before (a control that went under its words).
     for (int round = 0; round < 4; ++round) QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     if (painting) page->setUpdatesEnabled(true);
 }
@@ -342,8 +330,6 @@ ResponsiveRow::ResponsiveRow(int breakpoint, int spacing, QWidget* parent) : QWi
     m_box = new QBoxLayout(QBoxLayout::LeftToRight, this);
     m_box->setContentsMargins(0, 0, 0, 0);
     m_box->setSpacing(spacing);
-    // Side by side needs the sum of the columns' widths, stacked only the widest one: report
-    // the stacked minimum so the row can get narrow enough to switch.
     m_box->setSizeConstraint(QLayout::SetNoConstraint);
 }
 
@@ -375,8 +361,6 @@ void ResponsiveRow::setItemStretch(QWidget* w, int stretch) {
 }
 
 void ResponsiveRow::updateDirection() {
-    // Stacked, it takes a little more room to go side by side again: a scroll bar coming or going
-    // (12 px) never makes it change its mind.
     const int needed = m_bp + (m_box->direction() == QBoxLayout::TopToBottom && !m_forceVertical ? kSettle : 0);
     const auto d = (width() >= needed && !m_forceVertical) ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
     if (m_box->direction() == d) return;
@@ -399,7 +383,6 @@ void ResponsiveRow::updateDirection() {
     emit directionChanged(d == QBoxLayout::LeftToRight);
 }
 
-// --------------------------------------------------------------- EmptyState
 namespace {
 class GlowTile : public QWidget {
 public:
@@ -422,7 +405,7 @@ protected:
 private:
     QString m_icon;
 };
-} // namespace
+}
 
 EmptyState::EmptyState(const QString& icon, const QString& title, const QString& description,
                        const QList<QWidget*>& actions, QWidget* parent)
@@ -452,7 +435,6 @@ EmptyState::EmptyState(const QString& icon, const QString& title, const QString&
     }
 }
 
-// -------------------------------------------------------------------- Panel
 class PanelHeader : public Interactive {
 public:
     PanelHeader(const QString& icon, const QString& title, const QString& subtitle) {
@@ -465,7 +447,7 @@ public:
         h->addWidget(new IconTile(icon, 32, 16), 0, Qt::AlignVCenter);
         auto* titles = new QVBoxLayout;
         titles->setSpacing(1);
-        titles->addWidget(makeLabel(title, 14, QFont::DemiBold, "1", true));   // (on two lines in a narrow panel)
+        titles->addWidget(makeLabel(title, 14, QFont::DemiBold, "1", true));
         if (!subtitle.isEmpty()) titles->addWidget(makeLabel(subtitle, 12, QFont::Normal, "3", true));
         h->addLayout(titles, 1);
         m_extras = new QHBoxLayout;
@@ -558,12 +540,10 @@ void Panel::paintEvent(QPaintEvent*) {
         roundRect(p, r, 12, QColor(), withAlpha(Qt::white, t.edgeLight));
         p.setClipping(false);
     }
-    // A hairline under the header while open.
     if (m_expanded && m_content->isVisible() && m_content->height() > 4)
         p.fillRect(QRectF(16, m_header->geometry().bottom() + 0.5, width() - 32, 1), t.border);
 }
 
-// --------------------------------------------------------------- ControlRow
 QString Help::tooltip(const QString& title) const {
     if (what.isEmpty()) return {};
     QString html = QStringLiteral("<b>%1</b><br>%2").arg(title.toHtmlEscaped(), what.toHtmlEscaped());
@@ -579,7 +559,7 @@ ControlRow::ControlRow(const QString& title, const QString& description, QWidget
     m_row = h;
     h->setContentsMargins(0, 9, 0, 9);
     h->setSpacing(20);
-    h->setSizeConstraint(QLayout::SetNoConstraint);   // as narrow as it gets stacked: minimumSizeHint
+    h->setSizeConstraint(QLayout::SetNoConstraint);
     auto* text = new QVBoxLayout;
     text->setSpacing(2);
     auto* name = new QHBoxLayout;
@@ -600,17 +580,16 @@ ControlRow::ControlRow(const QString& title, const QString& description, QWidget
     text->addWidget(m_description);
     h->addLayout(text, 1);
     h->addWidget(control, 0, Qt::AlignVCenter);
-    // Only once it has a parent: shown before that, a widget opens as a window of its own.
     if (description.isEmpty()) m_description->hide();
 }
 
-namespace { constexpr int kRowText = 170; }   // the least width its text keeps beside the control
+namespace { constexpr int kRowText = 170; }
 
 bool placeBeside(QBoxLayout* row, QWidget* control, int width, int text, int gap) {
     const bool under = row->direction() == QBoxLayout::TopToBottom;
     const int wide = std::max(control->minimumWidth(), std::min(control->sizeHint().width(), control->maximumWidth()));
     const QMargins m = row->contentsMargins();
-    const int needed = m.left() + m.right() + text + gap + wide + (under ? kSettle : 0);   // (it doesn't change its mind over a scroll bar)
+    const int needed = m.left() + m.right() + text + gap + wide + (under ? kSettle : 0);
     const bool down = width > 0 && width < needed;
     if (down == under) return false;
     row->setDirection(down ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
@@ -656,7 +635,7 @@ void EndsRow::resizeEvent(QResizeEvent* e) {
 }
 
 bool EndsRow::event(QEvent* e) {
-    if (e->type() == QEvent::LayoutRequest) place();   // something in it came, went or changed its width
+    if (e->type() == QEvent::LayoutRequest) place();
     return QWidget::event(e);
 }
 
@@ -678,4 +657,56 @@ void ControlRow::setBlocked(const QString& reason) {
     m_control->setToolTip(reason);
     m_description->setText(m_description->text().isEmpty() ? reason : m_description->text() + QStringLiteral(" ") + reason);
     m_description->show();
+}
+
+FieldGroup::FieldGroup(const QString& title, const QString& icon, QWidget* parent) : QFrame(parent) {
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(12, 10, 12, 12);
+    v->setSpacing(10);
+    m_head = new QHBoxLayout;
+    m_head->setContentsMargins(0, 0, 0, 0);
+    m_head->setSpacing(6);
+    if (!icon.isEmpty()) m_head->addWidget(new IconView(icon, 14, "2"), 0, Qt::AlignVCenter);
+    m_title = makeLabel(title, 13, QFont::DemiBold, "1");
+    m_head->addWidget(m_title, 0, Qt::AlignVCenter);
+    m_head->addStretch(1);
+    if (!title.isEmpty() || !icon.isEmpty()) v->addLayout(m_head);
+    else m_title->hide();
+    m_body = new QVBoxLayout;
+    m_body->setContentsMargins(0, 0, 0, 0);
+    m_body->setSpacing(10);
+    v->addLayout(m_body);
+}
+
+void FieldGroup::addHeaderWidget(QWidget* w) { m_head->addWidget(w, 0, Qt::AlignVCenter); }
+
+QWidget* FieldGroup::addRow(const QString& label, QWidget* control, const QString& tip) {
+    auto* row = new QWidget;
+    auto* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(10);
+    auto* name = makeLabel(label, 12, QFont::Medium, "2");
+    if (!tip.isEmpty()) {
+        name->setToolTip(tip);
+        if (control->toolTip().isEmpty()) control->setToolTip(tip);
+    }
+    h->addWidget(name, 1);
+    h->addWidget(control, 0, Qt::AlignRight | Qt::AlignVCenter);
+    m_body->addWidget(row);
+    return row;
+}
+
+QLabel* FieldGroup::addNote(const QString& text) {
+    auto* note = makeLabel(text, 11, QFont::Normal, "3", true);
+    m_body->addWidget(note);
+    return note;
+}
+
+void FieldGroup::addDivider() { m_body->addWidget(new Divider); }
+
+void FieldGroup::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Palette& t = Theme::p();
+    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, withAlpha(t.raised, t.dark ? 0.30 : 0.55), t.border);
 }

@@ -61,7 +61,7 @@ QJsonObject readBackup(const QString& path, QString* problem) {
     }
     return o;
 }
-} // namespace
+}
 
 Backups& Backups::instance() {
     static Backups b;
@@ -158,7 +158,7 @@ QString Backups::create(const QString& reason, QString* error) {
     o["history"] = readJsonFile(dataFile("history.json")).toArray();
     QJsonObject values;
     for (const QString& key : settings.allKeys()) {
-        if (key.startsWith(QLatin1String("backup/"))) continue;   // where backups go stays a property of this PC
+        if (key.startsWith(QLatin1String("backup/"))) continue;
         values[key] = QJsonValue::fromVariant(settings.value(key));
     }
     o["settings"] = values;
@@ -166,7 +166,7 @@ QString Backups::create(const QString& reason, QString* error) {
     const QString base = QStringLiteral("shhh-%1%2").arg(now.toString("yyyy-MM-dd-HHmmss"),
                                                         reason == QLatin1String("Automatic") ? QStringLiteral("-auto") : QString());
     QString path = QDir(location()).filePath(base + QStringLiteral(".shhhbackup"));
-    for (int n = 2; QFile::exists(path); ++n)   // never overwrite an existing backup
+    for (int n = 2; QFile::exists(path); ++n)
         path = QDir(location()).filePath(QStringLiteral("%1-%2.shhhbackup").arg(base).arg(n));
     if (!writeFile(path, QJsonDocument(o).toJson(QJsonDocument::Compact), error)) return {};
     if (reason == QLatin1String("Automatic")) {
@@ -181,7 +181,6 @@ bool Backups::restore(const QString& path, QString* error, QString* safetyBackup
     QString problem;
     const QJsonObject o = readBackup(path, &problem);
     if (o.isEmpty()) { if (error) *error = problem; return false; }
-    // Keep what's here now before anything is replaced.
     const QString safety = create(QStringLiteral("Before restoring"), error);
     if (safety.isEmpty()) return false;
     if (safetyBackup) *safetyBackup = safety;

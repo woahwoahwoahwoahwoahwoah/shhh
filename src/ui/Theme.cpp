@@ -46,7 +46,7 @@ Palette midnight() {
     p.accent = H("#F5F5F6"); p.onAccent = H("#0B0C0E");
     p.success = H("#7DD3A0"); p.warning = H("#F0B866"); p.danger = H("#F07A72"); p.info = H("#7EB6F2");
     p.menu = H("#16171B"); p.edgeLight = 0.045;
-    p.pianoKeys = H("#6FAEF5");   // a clear sky blue on graphite: lit on ivory and on ebony alike
+    p.pianoKeys = H("#6FAEF5");
     return p;
 }
 Palette onyx() {
@@ -58,7 +58,7 @@ Palette onyx() {
     p.accent = H("#FFFFFF"); p.onAccent = H("#000000");
     p.success = H("#D9D9D9"); p.warning = H("#B3B3B3"); p.danger = H("#E8837B"); p.info = H("#C4C4C4");
     p.menu = H("#101010"); p.edgeLight = 0.05;
-    p.pianoKeys = H("#8CA9D4");   // a cool steel blue, quiet enough for the monochrome theme
+    p.pianoKeys = H("#8CA9D4");
     return p;
 }
 Palette white() {
@@ -70,14 +70,13 @@ Palette white() {
     p.accent = H("#111113"); p.onAccent = H("#FFFFFF");
     p.success = H("#1F8F55"); p.warning = H("#A86A12"); p.danger = H("#CF3F37"); p.info = H("#2F66C4");
     p.menu = H("#FFFFFF"); p.edgeLight = 0.0;
-    p.pianoKeys = H("#2F6FD6");   // a deep blue that reads on white keys and black
+    p.pianoKeys = H("#2F6FD6");
     return p;
 }
 
 QString themesFile() { return QDir(Paths::dataDir()).filePath(QStringLiteral("themes.json")); }
 
 Palette fromJson(const QJsonObject& o, const QString& source) {
-    // Missing colors come from the closest built-in, so a partial theme still works.
     Palette p = o.value("dark").toBool(true) ? midnight() : white();
     p.selection = QColor();
     p.id = o.value("id").toString();
@@ -91,9 +90,7 @@ Palette fromJson(const QJsonObject& o, const QString& source) {
         if (c.isValid()) p.*(t.member) = c;
     }
     p.menu = QColor::fromString(colors.value("menu").toString()).isValid() ? QColor::fromString(colors.value("menu").toString()) : p.menu;
-    // A theme saved before themes had a piano key light: keys light in its accent, as they did.
     if (!colors.contains("pianoKeys")) p.pianoKeys = QColor();
-    // Interface: missing (themes saved before) means shhh's defaults.
     const QJsonObject ui = o.value("interface").toObject();
     p.radius = std::clamp(ui.value("radius").toDouble(1.0), 0.4, 1.6);
     p.edgeLight = ui.contains("edgeLight") ? std::clamp(ui.value("edgeLight").toDouble(), 0.0, 0.12) : -1;
@@ -119,8 +116,6 @@ double luminance(const QColor& c) {
     return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
 }
 
-// The colors the stylesheet takes from the app's palette. Nothing in shhh is drawn by Qt's own style
-// from these roles, so each carries the color that's needed (see roles()).
 QString buildStyleSheet() {
     QString s = QStringLiteral(R"(
 #Root { background: transparent; }
@@ -191,7 +186,6 @@ QDialog QPushButton:default, QMessageBox QPushButton:default { background: %ACCE
     return s;
 }
 
-// The app's palette: the roles the stylesheet names, and Qt's own meaning of the others.
 QPalette roles(const Palette& p, bool glass) {
     auto solid = [](QColor c) { c.setAlpha(255); return c; };
     const QColor none(0, 0, 0, 0);
@@ -203,7 +197,6 @@ QPalette roles(const Palette& p, bool glass) {
     pal.setColor(QPalette::PlaceholderText, solid(p.text3));
     pal.setColor(QPalette::AlternateBase, solid(p.raised));
     pal.setColor(QPalette::Base, solid(p.panel));
-    // With Glass, text fields let a little through, and edges Glass made fainter keep their transparency.
     pal.setColor(QPalette::Shadow, glass ? Glass::instance().tint(p.panel, Glass::Layer::Control) : solid(p.panel));
     pal.setColor(QPalette::LinkVisited, glass ? Glass::instance().tint(p.raised, Glass::Layer::Control) : solid(p.raised));
     pal.setColor(QPalette::Light, solid(p.hover));
@@ -211,7 +204,7 @@ QPalette roles(const Palette& p, bool glass) {
     pal.setColor(QPalette::Mid, p.borderStrong);
     pal.setColor(QPalette::Midlight, p.borderHover);
     pal.setColor(QPalette::ToolTipBase, solid(p.menu));
-    pal.setColor(QPalette::ToolTipText, glass ? none : solid(p.sheet));   // a dialog's background: with Glass it paints its own backdrop
+    pal.setColor(QPalette::ToolTipText, glass ? none : solid(p.sheet));
     pal.setColor(QPalette::Link, solid(p.accent));
     pal.setColor(QPalette::ButtonText, solid(p.onAccent));
     pal.setColor(QPalette::Highlight, solid(p.selection));
@@ -220,7 +213,6 @@ QPalette roles(const Palette& p, bool glass) {
     return pal;
 }
 
-// What the stylesheet colors. (Everything else paints itself.)
 bool colored(const QWidget* w) {
     return qobject_cast<const QLabel*>(w) || qobject_cast<const QLineEdit*>(w) || qobject_cast<const QScrollBar*>(w) || qobject_cast<const QAbstractSpinBox*>(w)
            || qobject_cast<const QPlainTextEdit*>(w) || qobject_cast<const QTableView*>(w) || qobject_cast<const QHeaderView*>(w) || qobject_cast<const QMenu*>(w)
@@ -228,7 +220,7 @@ bool colored(const QWidget* w) {
 }
 
 const QString kCorners = QStringLiteral("/*corners*/");
-} // namespace
+}
 
 QColor mix(const QColor& a, const QColor& b, double t) {
     t = std::clamp(t, 0.0, 1.0);
@@ -291,7 +283,6 @@ Palette Theme::finish(Palette p) {
     if (!p.menu.isValid()) p.menu = p.panel;
     if (!p.pianoKeys.isValid()) p.pianoKeys = p.accent;
     p.borderHover = mix(p.borderStrong, p.text, 0.18);
-    // Text on the accent: whichever of near-black or white reads better.
     const QColor dark(0x0B, 0x0C, 0x0E), light(0xFF, 0xFF, 0xFF);
     p.onAccent = contrast(p.accent, dark) >= contrast(p.accent, light) ? dark : light;
     if (p.edgeLight < 0) p.edgeLight = p.dark ? 0.045 : 0.0;
@@ -349,7 +340,6 @@ Theme::Theme() {
     setCurrent(*find("midnight"));
     if (const Palette* t = find(saved)) setCurrent(*t);
     m_motion = Paths::settings().value("appearance/motion", true).toBool();
-    // Themes from extensions come and go as extensions are turned on and off.
     connect(&Extensions::instance(), &Extensions::changed, this, [this] { reloadCustom(); });
 }
 
@@ -381,7 +371,6 @@ void Theme::reloadCustom() {
         }
     }
     rebuildList();
-    // The theme in use may have been removed (or its extension turned off): fall back to Midnight.
     if (!m_current.id.isEmpty()) {
         const Palette* still = find(m_current.id);
         setCurrent(still ? *still : *find("midnight"));
@@ -513,7 +502,7 @@ void Theme::preview(const Palette& p, bool moving) {
     if (!m_previewing) { m_savedId = m_current.id; m_previewing = true; }
     Palette shown = finish(p);
     shown.id = m_savedId;
-    setCurrent(shown);   // what's in use stays what it was: note colors, the gallery's check mark
+    setCurrent(shown);
     restyle(moving);
     if (!moving) emit changed();
 }
@@ -543,10 +532,10 @@ bool Theme::removeCustom(const QString& id) {
 }
 
 void Theme::setTheme(const QString& id) {
-    if (m_previewing) {   // choosing a theme ends a preview
+    if (m_previewing) {
         m_previewing = false;
         if (const Palette* t = find(m_savedId)) setCurrent(*t);
-        if (id == m_current.id) { apply(); emit changed(); return; }
+        if (id == m_current.id) { Glass::instance().followTheme(id); apply(); emit changed(); return; }
     }
     if (id == m_current.id)
         return;
@@ -555,6 +544,7 @@ void Theme::setTheme(const QString& id) {
     emit aboutToChange();
     setCurrent(*t);
     Paths::settings().setValue("appearance/theme", id);
+    Glass::instance().followTheme(id);
     apply();
     emit changed();
 }
@@ -569,8 +559,6 @@ void Theme::syncEffective() {
     if (qApp && Glass::instance().active()) m_effective = Glass::instance().adjust(m_current);
 }
 
-// Glass changed: the palette follows; the stylesheet (backgrounds, edge colors) only when it must —
-// a slider being dragged repaints, its release restyles.
 void Theme::glassChanged(bool restyle) {
     syncEffective();
     if (restyle) { apply(); emit changed(); return; }
@@ -600,7 +588,6 @@ void Theme::restyle(bool moving) {
     }
     syncEffective();
     app->setPalette(roles(m_effective, Glass::instance().active()));
-    // Once: exchanging it would have Qt restyle every widget again for each of its parents (seconds).
     static const QString sheet = buildStyleSheet();
     if (app->styleSheet() != sheet) app->setStyleSheet(sheet);
     TooltipKeeper::install();
@@ -608,7 +595,7 @@ void Theme::restyle(bool moving) {
     for (QWidget* w : QApplication::allWidgets()) {
         const bool seen = w->isVisible();
         if (seen) w->update();
-        if (!w->testAttribute(Qt::WA_WState_Polished) || !colored(w)) continue;   // (not styled yet: it will be, in these colors)
+        if (!w->testAttribute(Qt::WA_WState_Polished) || !colored(w)) continue;
         if (seen) dress(w, moving);
         else if (!moving) { m_stale.insert(w); m_queue << w; }
     }
@@ -618,23 +605,21 @@ void Theme::restyle(bool moving) {
 
 void Theme::dress(QWidget* w, bool moving) {
     m_stale.remove(w);
-    // Qt keeps the font a widget had when it was first styled, and puts that one back every time
-    // it's styled again: text made bold since would lose it, and everything be laid out anew.
     static const char* const kFirstFont = "_q_styleSheetWidgetFont";
     if (const QVariant first = w->property(kFirstFont); first.isValid() && w->testAttribute(Qt::WA_SetFont) && first.value<QFont>() != w->font())
         w->setProperty(kFirstFont, w->font());
-    if (!moving && corners(w)) return;   // (styled by that)
+    if (!moving && corners(w)) return;
     w->style()->polish(w);
 }
 
 bool Theme::corners(QWidget* w) {
     const QString own = w->styleSheet();
-    if (!own.isEmpty() && !own.startsWith(kCorners)) return false;   // a style of its own: its corners too
+    if (!own.isEmpty() && !own.startsWith(kCorners)) return false;
     QString want;
     if (const double r = m_effective.radius; std::abs(r - 1.0) > 0.004) {
         auto rule = [r](const char* what, int px) { return QStringLiteral("%1 { border-radius: %2px; }").arg(QLatin1String(what)).arg(std::max(0, int(std::lround(px * r)))); };
         if (qobject_cast<QLineEdit*>(w)) {
-            if (w->objectName() == QLatin1String("Bare") || qobject_cast<QAbstractSpinBox*>(w->parentWidget())) return false;   // no edge to round
+            if (w->objectName() == QLatin1String("Bare") || qobject_cast<QAbstractSpinBox*>(w->parentWidget())) return false;
             const QWidget* in = w->parentWidget() ? w->parentWidget()->parentWidget() : nullptr;
             want = rule("QLineEdit", qobject_cast<const QTableView*>(in) ? 4 : 7);
         } else if (qobject_cast<QAbstractSpinBox*>(w)) want = rule("QSpinBox", 7);
@@ -665,12 +650,12 @@ void applyNativeTitleBar(QWidget* window) {
     const HWND hwnd = reinterpret_cast<HWND>(window->winId());
     const Palette& t = Theme::p();
     const BOOL dark = t.dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd, 20 , &dark, sizeof(dark));
     const COLORREF c = RGB(t.bg.red(), t.bg.green(), t.bg.blue());
-    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &c, sizeof(c));
-    DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &c, sizeof(c));
+    DwmSetWindowAttribute(hwnd, 35 , &c, sizeof(c));
+    DwmSetWindowAttribute(hwnd, 34 , &c, sizeof(c));
     const COLORREF text = RGB(t.text.red(), t.text.green(), t.text.blue());
-    DwmSetWindowAttribute(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &text, sizeof(text));
+    DwmSetWindowAttribute(hwnd, 36 , &text, sizeof(text));
 #else
     Q_UNUSED(window);
 #endif

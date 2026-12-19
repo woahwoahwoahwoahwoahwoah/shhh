@@ -67,7 +67,6 @@ void Settings::adapt(Size size) {
     refHeight = size.height;
 }
 
-// All scalar fields use the same names and limits on both paths.
 template <class S, class F> static void fields(S &s, F field) {
 
     field("notes_overlap", s.overlap);
@@ -142,7 +141,6 @@ static Color rgb(const string &s) {
         fail("Invalid color");
     return {int(number(v[0], 0, 255)), int(number(v[1], 0, 255)), int(number(v[2], 0, 255))};
 }
-// Legacy notes_events is an array of flat objects with numeric fields.
 static std::vector<Note> readNotes(const string &data) {
     std::istringstream in(data);
     in.imbue(std::locale::classic());
@@ -326,4 +324,4 @@ void Settings::save(const string &path) const {
     if (!file)
         fail("Cannot save " + path);
 }
-} // namespace shhh
+}

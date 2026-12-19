@@ -9,13 +9,12 @@ using Notation::Syntax;
 namespace {
 constexpr int kRoles = int(SyntaxRole::Count);
 
-// shhh's original palette: index 0 = dark themes, 1 = White.
 const char* const kDash[2][5] = {{"#FF8F87", "#F26B62", "#DB4A41", "#B8352D", "#8F241E"},
                                  {"#F07068", "#DB4B42", "#C0362E", "#9C251E", "#761812"}};
 const char* const kBar[2][5] = {{"#CDB4FF", "#AE8BF5", "#8F66E6", "#7248C9", "#5631A3"},
                                 {"#A57BEA", "#8A5BDC", "#7040C8", "#5A2DAA", "#431F85"}};
 QColor hex(const char* s) { return QColor::fromString(QLatin1StringView(s)); }
-} // namespace
+}
 
 SyntaxColors& SyntaxColors::instance() {
     static SyntaxColors s;
@@ -34,7 +33,6 @@ SyntaxColors::SyntaxColors() {
         s.endGroup();
     }
     s.endGroup();
-    // Theme switches change the defaults (and which overrides apply).
     connect(&Theme::instance(), &Theme::changed, this, &SyntaxColors::changed);
 }
 
@@ -48,7 +46,7 @@ QString SyntaxColors::name(SyntaxRole r) {
     static const char* names[] = {"Notes", "Chord brackets [ ]", "Chord notes", "Run brackets { }", "Run notes",
                                   "Dashes – single", "Dashes – longest run", "Bar lines – single", "Bar lines – longest run",
                                   "Unsupported text", "Invalid brackets"};
-    return QString::fromUtf8(names[int(r)]);   // the names contain an en dash
+    return QString::fromUtf8(names[int(r)]);
 }
 
 QHash<int, QColor>& SyntaxColors::overrides() { return m_byTheme[Theme::instance().currentId()]; }
@@ -121,7 +119,6 @@ void SyntaxColors::setColor(SyntaxRole r, const QColor& c) {
     if (!c.isValid()) return;
     QColor solid = c;
     solid.setAlpha(255);
-    // Picking the default color again simply clears the override.
     if (solid == defaultColor(r)) { reset(r); return; }
     if (isCustom(r) && color(r) == solid) return;
     overrides()[int(r)] = solid;
@@ -145,8 +142,6 @@ void SyntaxColors::resetAll() {
 }
 
 QColor SyntaxColors::forKind(Syntax k) const {
-    // Runs of 1–5: the built-in five shades, unless the user changed either end,
-    // in which case the levels blend evenly between the chosen light and dark.
     auto level = [this](Syntax k, Syntax first, SyntaxRole light, SyntaxRole dark, const char* const table[2][5]) {
         const int i = int(k) - int(first);
         if (!isCustom(light) && !isCustom(dark)) return hex(table[Theme::p().dark ? 0 : 1][i]);
@@ -166,6 +161,5 @@ QColor SyntaxColors::forKind(Syntax k) const {
 }
 
 QColor SyntaxColors::played(const QColor& c, double amount) const {
-    // Toward the theme's muted text color: clearly "done", still readable, hue kept.
     return mix(c, Theme::p().text3, 0.62 * std::clamp(amount, 0.0, 1.0));
 }

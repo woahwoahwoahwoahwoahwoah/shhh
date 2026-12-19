@@ -26,9 +26,8 @@ bool profileExists(const QString& id) {
     for (const auto& p : Preferences::instance().profiles()) if (p.id == id) return true;
     return false;
 }
-} // namespace
+}
 
-// ------------------------------------------------------------ PlaybackPreset
 QJsonObject PlaybackPreset::toJson() const {
     return {{"id", id}, {"name", name}, {"mode", Preferences::modeKey(mode)},
             {"speed", speed}, {"manualHumanizer", manualHumanizer}, {"autoHumanizer", autoHumanizer},
@@ -69,7 +68,6 @@ QString PlaybackPreset::summary() const {
     return parts.join(QStringLiteral(" · "));
 }
 
-// ------------------------------------------------------------ PresetStore
 PresetStore& PresetStore::instance() {
     static PresetStore s;
     return s;
@@ -146,7 +144,7 @@ bool PresetStore::update(const PlaybackPreset& p) {
         if (it.id != p.id) continue;
         const QString name = it.name, category = it.category;
         it = p;
-        it.name = name;   // renaming goes through rename()
+        it.name = name;
         it.category = category;
         it.modified = QDateTime::currentDateTime();
         write();
@@ -186,7 +184,6 @@ QStringList PresetStore::categories() const {
 
 bool PresetStore::setCategory(const QString& id, const QString& category) {
     QString clean = category.simplified().left(40);
-    // The same folder whatever the capitals: an existing name is reused as written.
     for (const QString& c : categories())
         if (c.compare(clean, Qt::CaseInsensitive) == 0) clean = c;
     for (auto& p : m_items) {
@@ -220,7 +217,7 @@ bool PresetStore::remove(const QString& id) {
 QStringList PresetStore::apply(const QString& id) {
     const PlaybackPreset* found = find(id);
     if (!found) return {QStringLiteral("the preset no longer exists")};
-    const PlaybackPreset p = *found;   // applying emits signals that may reach this store
+    const PlaybackPreset p = *found;
     QStringList missing;
     HumanizerStore& h = HumanizerStore::instance();
     if (!manualName(p.manualHumanizer).isEmpty()) h.setActiveManual(p.manualHumanizer);

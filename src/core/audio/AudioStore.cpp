@@ -1,6 +1,6 @@
 #include "AudioStore.h"
 #include "core/Paths.h"
-#include "core/transcribe/Store.h"   // removeFolder
+#include "core/transcribe/Store.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -36,16 +36,12 @@ QString Store::folder() const { return QDir(Paths::dataDir()).filePath(m_folder)
 QString Store::folderOf(const QString& id) const { return QDir(folder()).filePath(id); }
 QString Store::midiPath(const QString& id) const { return QDir(folderOf(id)).filePath(QStringLiteral("transcription.mid")); }
 
-// Windows doesn't remove a file that's open: just closed in the workspace, the player may hold it a
-// moment longer. (What still couldn't go is removed as a leftover later.)
 static void removeSoon(const QString& path, int tries = 12) {
     if (QFile::remove(path) || !QFile::exists(path) || tries <= 0) return;
     QTimer::singleShot(250, qApp, [path, tries] { removeSoon(path, tries - 1); });
 }
 
 void Store::removeLeftovers() {
-    // A folder with no record: a reading stopped by a crash. Left a while first (another copy
-    // of shhh may be using it).
     const QRegularExpression idLike(QStringLiteral("^%1-[0-9a-f]{12}$").arg(m_letter));
     const QDir dir(folder());
     const QDateTime old = QDateTime::currentDateTime().addSecs(-12 * 3600);
@@ -53,7 +49,6 @@ void Store::removeLeftovers() {
         if (!idLike.match(fi.fileName()).hasMatch() || find(fi.fileName())) continue;
         if (fi.lastModified() < old) QDir(fi.absoluteFilePath()).removeRecursively();
     }
-    // Sound heard for a link that never became a reading.
     if (m_letter != QLatin1Char('a')) return;
     for (const QFileInfo& fi : QDir(QDir(Paths::dataDir()).filePath(QStringLiteral("audio-heard"))).entryInfoList({QStringLiteral("*.wav")}, QDir::Files)) {
         const bool used = std::any_of(m_records.cbegin(), m_records.cend(), [&](const Record& r) { return QFileInfo(r.sourcePath) == fi; });
@@ -111,7 +106,6 @@ bool Store::remove(const QString& id) {
     const QString source = gone ? gone->sourcePath : QString();
     m_records.removeIf([&](const Record& r) { return r.id == id; });
     if (m_records.size() == before) return false;
-    // A recording of your own is never touched; one shhh made by listening (a YouTube link) goes with it.
     const bool used = std::any_of(m_records.cbegin(), m_records.cend(), [&](const Record& r) { return r.sourcePath == source; });
     if (!source.isEmpty() && !used && QFileInfo(source).absolutePath() == QFileInfo(QDir(Paths::dataDir()).filePath(QStringLiteral("audio-heard"))).absoluteFilePath())
         removeSoon(source);
@@ -211,4 +205,4 @@ QString fingerprint(const QString& path) {
     return QString::fromLatin1(h.result().toHex());
 }
 
-} // namespace Audio
+}

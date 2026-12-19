@@ -33,13 +33,10 @@ Recovery::Recovery() {
         r.source = o.value("source").toString();
         r.savedAt = QDateTime::fromString(o.value("savedAt").toString(), Qt::ISODate);
         f.close();
-        // A copy identical to what was saved has nothing to recover.
         if (r.key.isEmpty() || r.text == r.baseText) { QFile::remove(fi.absoluteFilePath()); continue; }
-        // Newest copy per editor wins.
         bool seen = false;
         for (const auto& p : m_pending) seen |= p.key == r.key;
         if (seen) { QFile::remove(fi.absoluteFilePath()); continue; }
-        // Keep the pending copy under a different name so this run's editors can't overwrite it.
         const QString kept = d.filePath(QStringLiteral("pending-") + safeKey(r.key) + QStringLiteral(".json"));
         if (fi.absoluteFilePath() != kept) {
             QFile::remove(kept);

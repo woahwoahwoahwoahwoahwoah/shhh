@@ -1,4 +1,3 @@
-# Publishes the website folder on GitHub Pages whenever it changes on main.
 name: Website
 on:
   push:
@@ -19,8 +18,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      # This repository uses SHA-256 commit ids, which actions/checkout can't fetch,
-      # so git fetches just this commit's website folder itself.
       - name: Get the website
         env:
           TOKEN: ${{ github.token }}

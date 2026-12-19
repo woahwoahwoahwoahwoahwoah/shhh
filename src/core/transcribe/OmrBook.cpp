@@ -19,20 +19,20 @@ Frac fracOf(const QString& s) {
 int letterOf(QChar step, int octave) { return int(QStringLiteral("CDEFGAB").indexOf(step)) + 7 * octave; }
 
 struct SheetParse {
-    struct Stack { QRectF span; QHash<int, Frac> slotTimes; };   // span: left/right only (x), slot id → time (whole notes)
+    struct Stack { QRectF span; QHash<int, Frac> slotTimes; };
     struct Staff { int system = 0; double top = 1e9, bottom = -1e9; };
     struct VoiceEntry { int slot = 0; int chord = 0; };
     struct MeasureRec { int system = 0; int id = 0; QVector<VoiceEntry> begins; bool abnormal = false; QVector<int> chords; };
     QSize picture;
-    QVector<QVector<int>> systemStaves;                     // system → its staff ids, top to bottom
+    QVector<QVector<int>> systemStaves;
     QHash<int, Staff> staves;
-    QVector<QHash<int, Stack>> stacks;                      // system → stack id → stack
+    QVector<QHash<int, Stack>> stacks;
     QVector<MeasureRec> measures;
-    QHash<int, int> chordStaff;                             // chord id → sheet staff id
-    QHash<int, QVector<int>> chordHeads;                    // chord id → head ids (containment)
+    QHash<int, int> chordStaff;
+    QHash<int, QVector<int>> chordHeads;
     QHash<int, OmrHead> heads;
     QHash<int, int> headStaff;
-    QHash<int, int> alters, signOf;                         // accidental id → sharps; head id → its accidental
+    QHash<int, int> alters, signOf;
     QVector<OmrTimeSymbol> times;
     QVector<QRectF> metronomes;
 
@@ -41,7 +41,7 @@ struct SheetParse {
         int system = -1, staff = -1, stackId = -1, measure = -1;
         int interId = -1;
         bool interIsHead = false, interIsChord = false;
-        int timeAt = -1;            // the time symbol whose bounds come next
+        int timeAt = -1;
         bool metronome = false;
         int relSource = -1, relTarget = -1;
         QString entryKey;
@@ -60,8 +60,6 @@ struct SheetParse {
                     systemStaves.resize(system + 1);
                     stacks.resize(system + 1);
                 } else if (n == QLatin1String("stack") && system >= 0) {
-                    // A cautionary stack (the key or time of the next line, shown at this line's end)
-                    // reuses the id of the measure before it, and holds no notes.
                     if (a.hasAttribute(QLatin1String("special"))) { stackId = -1; continue; }
                     stackId = a.value(QLatin1String("id")).toInt();
                     Stack st;
@@ -80,7 +78,6 @@ struct SheetParse {
                     s.top = std::min(s.top, y);
                     s.bottom = std::max(s.bottom, y);
                 } else if (n == QLatin1String("measure") && parent == QLatin1String("part") && system >= 0) {
-                    // "4C": the cautionary measure at a line's end — not one of the score's measures.
                     bool numeric = false;
                     const int id = a.value(QLatin1String("id")).toInt(&numeric);
                     if (!numeric) { measure = -1; continue; }
@@ -177,7 +174,6 @@ struct SheetParse {
             for (const VoiceEntry& e : m.begins) {
                 if (!st.slotTimes.contains(e.slot)) continue;
                 const Frac quarters = st.slotTimes.value(e.slot) * Frac(4);
-                // A chord's staff: its own, else its first head's (chords don't always carry one).
                 int staffId = chordStaff.value(e.chord);
                 if (staffId <= 0)
                     for (int h : chordHeads.value(e.chord)) if (headStaff.value(h) > 0) { staffId = headStaff.value(h); break; }
@@ -187,13 +183,12 @@ struct SheetParse {
                 for (int h : chordHeads.value(e.chord))
                     if (heads.contains(h) && !om.heads[key].contains(h)) om.heads[key] << h;
             }
-            // Heads seen in the measure whose chord never starts in any voice: left out of the music.
             om.abnormal = m.abnormal;
             QSet<int> placed;
             for (const VoiceEntry& e : m.begins) placed.insert(e.chord);
             for (int c : m.chords) {
                 if (placed.contains(c)) continue;
-                int regular = 0;   // grace and cue notes take no time: they're never in a voice's slots
+                int regular = 0;
                 for (int h : chordHeads.value(c)) {
                     if (!heads.contains(h) || heads.value(h).small) continue;
                     ++regular;
@@ -208,7 +203,7 @@ struct SheetParse {
         return p;
     }
 };
-} // namespace
+}
 
 bool readOmrBook(const QString& path, OmrBook* out, QString* error) {
     QZipReader zip(path);
@@ -222,7 +217,6 @@ bool readOmrBook(const QString& path, OmrBook* out, QString* error) {
             if (x.isStartElement() && x.name() == QLatin1String("book")) { book.version = x.attributes().value(QLatin1String("software-version")).toString(); break; }
         }
     }
-    // Sheets in number order: "sheet#1/sheet#1.xml", "sheet#2/sheet#2.xml"…
     QMap<int, QString> sheets;
     static const QRegularExpression re(QStringLiteral("^sheet#(\\d+)/sheet#\\1\\.xml$"));
     for (const QZipReader::FileInfo& f : zip.fileInfoList()) {
@@ -242,12 +236,9 @@ bool readOmrBook(const QString& path, OmrBook* out, QString* error) {
 int applyGeometry(Score* score, const OmrBook& book, const QVector<int>& pdfPageOfSheet) {
     if (!score) return 0;
     int matched = 0;
-    // The score's measures page by page, in order, against the book's.
-    // Where a letter and octave sit on each staff (its clef): letter number + staff position is the same
-    // for every note of a clef. measure → staff → that sum → how many notes say so.
     QVector<QHash<int, QHash<int, int>>> clefs(score->measures.size());
-    QHash<int, int> bookMeasure;  // score measure → the book's page it's on
-    QHash<int, int> localIndex;   // score measure → its index on its page
+    QHash<int, int> bookMeasure;
+    QHash<int, int> localIndex;
     QHash<int, int> counter;
     for (int m = 0; m < score->measures.size(); ++m) localIndex.insert(m, counter[score->measures[m].page]++);
     auto pageOf = [&](int bookPage) {
@@ -264,12 +255,10 @@ int applyGeometry(Score* score, const OmrBook& book, const QVector<int>& pdfPage
         const double W = pg.picture.width(), H = pg.picture.height();
         if (!om.box.isNull()) meas.box = QRectF(om.box.x() / W, om.box.y() / H, om.box.width() / W, om.box.height() / H);
         meas.unplacedHeads = om.unplacedHeads;
-        // Notes of this measure by moment and staff, paired with the heads there top to bottom.
         QHash<QString, QVector<int>> groups;
         for (int i = 0; i < score->notes.size(); ++i) {
             const Note& n = score->notes[i];
             if (n.measure != m) continue;
-            // Staves count from the system's top one: a grand staff is 1 (upper) and 2 (lower).
             groups[QStringLiteral("%1|%2").arg(n.offset.toString()).arg(n.staff)] << i;
         }
         for (auto it = groups.begin(); it != groups.end(); ++it) {
@@ -291,7 +280,6 @@ int applyGeometry(Score* score, const OmrBook& book, const QVector<int>& pdfPage
         bookMeasure.insert(m, meas.page);
         meas.page = pageOf(meas.page);
     }
-    // The heads left out: their letter and octave by the clef of the notes around them.
     for (int m = 0; m < score->measures.size(); ++m) {
         if (!bookMeasure.contains(m)) continue;
         Measure& meas = score->measures[m];
@@ -327,4 +315,4 @@ int applyGeometry(Score* score, const OmrBook& book, const QVector<int>& pdfPage
     return matched;
 }
 
-} // namespace Transcribe
+}

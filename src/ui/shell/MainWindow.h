@@ -39,50 +39,39 @@ public:
     void go(const QString& key, bool animate = true);
     QString current() const { return m_current; }
     static QStringList pageOrder();
-    static QString pageForDigit(int index);      // Ctrl+1…Ctrl+0 (0-based: 9 is Ctrl+0); empty: none
-    static int digitForPage(const QString& key); // the reverse; -1: none
+    static QString pageForDigit(int index);
+    static int digitForPage(const QString& key);
     Page* page(const QString& key) const { return m_pages.value(key); }
     CommandPalette* palette() const { return m_palette; }
-    QVector<Command> commands();         // everything the palette can find, as of now
+    QVector<Command> commands();
     TopBar* topBar() const { return m_topbar; }
     Sidebar* sidebar() const { return m_sidebar; }
     Tray* tray() const { return m_tray; }
 
-    // Sheets in windows of their own.
     SheetWindow* openSheetWindow(const QString& id);
     QList<SheetWindow*> sheetWindows() const;
 
-    // The floating viewer: a window of its own that stays up when this one is hidden.
-    FloatingViewer* floatingViewer() const;   // the first Visual Viewer floater (nullptr: none open)
+    FloatingViewer* floatingViewer() const;
     void setFloatingViewer(bool open);
 
-    // Focus Mode: sidebar and top bar out of the way, the sheet as large as possible.
     void setFocusMode(bool on);
     bool focusMode() const { return m_focus; }
 
-    // Workspace: a layout is how the window and its panels are arranged (window size and
-    // place, sidebar, floating viewer, dashboard sections, panels shown); the session is the
-    // layout plus what was open, restored at start when Settings → Workspace says so.
     QJsonObject captureLayout() const;
     void applyLayout(const QJsonObject& layout);
     QJsonObject captureSession() const;
     void restoreSession(const QJsonObject& session);
     void saveSession();
     bool applySavedLayout(const QString& name);
-    void saveLayoutAs();                      // asks for a name
-    // Always on top (Preferences::alwaysOnTop), applied to the window.
+    void saveLayoutAs();
     void applyAlwaysOnTop();
 
-    // Unsaved edits left behind when shhh last closed unexpectedly: offered back once.
     void offerRecovery();
-    std::function<int(const RecoveryDraft&)> askRecover;   // 0 restore, 1 discard, 2 decide later (tests replace it)
+    std::function<int(const RecoveryDraft&)> askRecover;
 
-    // Two separate ways out: the window's X hides to the tray (unless that's turned
-    // off), while exitApplication() ends shhh entirely — window, tray icon, autoplayer.
     void showFromTray();
-    bool exitApplication(bool askFirst = true);   // false if the user cancelled
+    bool exitApplication(bool askFirst = true);
     bool hasUnsavedEdits() const;
-    // Replaceable for tests.
     std::function<void()> quit;
     std::function<bool()> confirmExit;
 

@@ -18,7 +18,6 @@ ViewerPage::ViewerPage()
     m_workspace = new NoteWorkspace(&SheetDocument::live(), false);
     body()->addWidget(m_workspace);
     finish();
-    // The note view remembers its zoom per sheet.
     connect(&SheetDocument::live(), &SheetDocument::reloaded, this, [this] {
         const double z = SheetStateStore::instance().get(Autoplayer::instance().sheetId()).viewerZoom;
         m_workspace->roll()->setZoom(120.0 * z);

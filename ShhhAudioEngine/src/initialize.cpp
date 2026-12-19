@@ -168,4 +168,4 @@ Model::Model(const Path& config, const Path& file, const string& deviceName) : c
         }
     }
 }
-} // namespace ShhhAudioEngine
+}

@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "AboutDialog.h"
 #include "ui/recording/RecordingDialogs.h"
 #include "core/Recorder.h"
 #include "CommandPalette.h"
@@ -83,13 +84,9 @@ void Workspace::paintEvent(QPaintEvent*) {
 }
 
 QStringList MainWindow::pageOrder() {
-    // The sidebar's groups: Play, Library, Transcribe, Insights.
     return {"dashboard", "autoplayer", "viewer", "piano", "humanizer", "library", "sheets", "collections", "midi", "transcribe", "audio", "video", "history", "statistics", "settings"};
 }
 
-// Ctrl+1…Ctrl+9 and Ctrl+0 open the pages in sidebar order — the ten they always have
-// (the Piano Visualizer, MIDI Importer, PDF Transcriber, Audio Reader and Synthesia Video Reader, added later, open
-// from the sidebar and the command palette, so no shortcut moved).
 static QStringList digitOrder() {
     QStringList order = MainWindow::pageOrder();
     order.removeAll(QStringLiteral("transcribe"));
@@ -115,8 +112,6 @@ MainWindow::MainWindow() {
         const QWidget* f = QApplication::focusWidget();
         return f && (f->inherits("QPlainTextEdit") || f->inherits("QTextEdit") || f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox"));
     };
-    // Recording starts (not resumes): the Recorder floater comes up — the open one, or one.
-    // Hidden by hand while recording, it stays hidden until the next recording.
     connect(&Recorder::instance(), &Recorder::stateChanged, this, [](Recorder::State s) {
         static Recorder::State before = Recorder::State::Idle;
         const bool started = s == Recorder::State::Recording && before == Recorder::State::Idle;
@@ -124,10 +119,10 @@ MainWindow::MainWindow() {
         if (started && Recordings::showFloaterOnStart()) Recordings::showFloater();
     });
 
-    m_root = new GlassRoot;   // with Glass on: its backdrop (else the theme's background)
+    m_root = new GlassRoot;
     m_root->setObjectName("Root");
     setProperty("glassBackdrop", true);
-    m_root->setFocusPolicy(Qt::ClickFocus); // clicking empty space clears focus
+    m_root->setFocusPolicy(Qt::ClickFocus);
     setCentralWidget(m_root);
     auto* v = new QVBoxLayout(m_root);
     v->setContentsMargins(0, 0, 0, 0);
@@ -159,13 +154,11 @@ MainWindow::MainWindow() {
     addPage(new VideoReaderPage);
     addPage(new SettingsPage);
 
-    // Configurations: the history, and each sheet's own settings, follow every change from here on.
     connect(&Configurations::instance(), &Configurations::sheetConfigApplied, this, [](const QString& name) {
         toast(QStringLiteral("Using the settings saved with “%1”").arg(name), "layers");
     });
 
     m_toasts = new ToastHost(m_root);
-    // Notices: in the window while it's in front; on the desktop (if they're on) while it isn't.
     DesktopNotices::instance().windowInFront = [w = QPointer<MainWindow>(this)] { return w && w->isVisible() && !w->isMinimized() && w->isActiveWindow(); };
     connect(&Bus::instance(), &Bus::notify, this, [this](int kind, const QString& message, const QString& icon) {
         if (!DesktopNotices::instance().route(kind, message, icon)) m_toasts->showToast(kind, message, icon);
@@ -181,25 +174,21 @@ MainWindow::MainWindow() {
     });
     connect(m_sidebar, &Sidebar::navigated, this, [this](const QString& k) { go(k); });
 
-    // "Show these notes": the Visual Viewer, with them selected.
     connect(&Bus::instance(), &Bus::showNotes, this, [this](const QList<int>& notes) {
         if (notes.isEmpty()) return;
         go("viewer");
         if (auto* v = qobject_cast<ViewerPage*>(m_pages.value("viewer"))) v->workspace()->selectNotes(QSet<int>(notes.begin(), notes.end()), notes.first());
     });
-    // "Edit this note": the sheet opens for editing in the Sheets page, in the Visual view.
     connect(&Bus::instance(), &Bus::editNote, this, [this](int index) {
         auto& ap = Autoplayer::instance();
         if (ap.sheetId().isEmpty() || ap.hasDraft()) { notifyInfo("Save the sheet to your library to edit its notes"); return; }
         go("sheets");
         if (auto* s = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) s->editNote(ap.sheetId(), index);
     });
-    // Command palette: one place to find and run anything.
     m_palette = new CommandPalette(m_root);
     m_palette->provider = [this] { return commands(); };
     connect(&Bus::instance(), &Bus::openPalette, this, [this] { m_palette->open(); });
 
-    // Sheet windows, theme creator, sheet actions requested from anywhere.
     connect(&Bus::instance(), &Bus::openSheetWindow, this, [this](const QString& id) { openSheetWindow(id); });
     connect(&Bus::instance(), &Bus::createSheet, this, [this] {
         go("sheets");
@@ -209,7 +198,6 @@ MainWindow::MainWindow() {
         go("sheets");
         if (auto* s = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) s->importFiles();
     });
-    // Themes live in Settings → Themes & Appearance.
     connect(&Bus::instance(), &Bus::editTheme, this, [this] {
         if (m_focus) setFocusMode(false);
         go("settings");
@@ -239,7 +227,6 @@ MainWindow::MainWindow() {
         exitApplication(false);
     });
 
-    // System tray: always present while shhh runs, so a hidden window is never lost.
     m_tray = new Tray(this);
     connect(m_tray, &Tray::openWindow, this, &MainWindow::showFromTray);
     connect(m_tray, &Tray::openPage, this, [this](const QString& key) { showFromTray(); go(key); });
@@ -284,10 +271,8 @@ MainWindow::MainWindow() {
         box.exec();
         return box.clickedButton() == restore ? 0 : box.clickedButton() == discard ? 1 : 2;
     };
-    // Signing out of Windows or shutting down must never be blocked by "close to tray".
     connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { m_exiting = true; });
     connect(&Theme::instance(), &Theme::changed, this, &MainWindow::styleTitleBar);
-    // Switching themes cross-fades: a picture of the old colors fades out over the new ones.
     connect(&Theme::instance(), &Theme::aboutToChange, this, [this] {
         if (!isVisible() || !Theme::motion() || m_root->width() <= 0) return;
         auto* shot = new QLabel(m_root);
@@ -303,7 +288,6 @@ MainWindow::MainWindow() {
         connect(fade, &Tween::finished, shot, &QObject::deleteLater);
         fade->to(1.0, 0.0);
     });
-    // Always on top: from the top bar's pin, the palette or Settings.
     connect(&Preferences::instance(), &Preferences::changed, this, [this] {
         if (Preferences::instance().alwaysOnTop() != m_onTop) applyAlwaysOnTop();
     });
@@ -313,7 +297,6 @@ MainWindow::MainWindow() {
         connect(s, &QShortcut::activated, this, fn);
         return s;
     };
-    // Your shortcuts (Settings › Keyboard Shortcuts): they follow a change at once.
     auto& keys = AppShortcuts::instance();
     auto own = [this, &keys](const char* id, std::function<void()> fn) { keys.bind(QString::fromLatin1(id), this, Qt::WindowShortcut, std::move(fn)); };
     own("sidebar", [this] { if (!m_focus) m_sidebar->setCollapsed(!m_sidebar->collapsed()); });
@@ -330,7 +313,7 @@ MainWindow::MainWindow() {
     own("focus", [this] { setFocusMode(!m_focus); });
     own("focusAlt", [this] { setFocusMode(!m_focus); });
     auto* esc = bind(QKeySequence("Esc"), [this] {
-        if (m_palette->isOpen()) m_palette->close();   // Esc closes the palette first
+        if (m_palette->isOpen()) m_palette->close();
         else if (m_focus) setFocusMode(false);
     });
     esc->setEnabled(false);
@@ -361,7 +344,6 @@ MainWindow::MainWindow() {
         m_sidebar->setCollapsed(true, false);
         m_syncing = false;
     }
-    // A collapse the user asked for is remembered; one caused by a narrow window is not.
     connect(&Bus::instance(), &Bus::sidebarCollapsed, this, [this](bool c) {
         if (m_syncing) return;
         m_autoCollapsed = false;
@@ -376,12 +358,10 @@ MainWindow::MainWindow() {
     if (Preferences::instance().restoreSession() && !session.isEmpty()) restoreSession(session);
     else go(startPage(), false);
     applyAlwaysOnTop();
-    // The session is kept as it goes, so even an unexpected end leaves it close to current.
     m_sessionTimer.setInterval(90 * 1000);
     connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (isVisible()) saveSession(); });
     m_sessionTimer.start();
 
-    // Older sheets that held unsupported text were cleaned while loading; say so once.
     const QStringList cleaned = SheetStore::instance().takeCleanedOnLoad();
     if (!cleaned.isEmpty())
         QTimer::singleShot(700, this, [cleaned] {
@@ -390,21 +370,16 @@ MainWindow::MainWindow() {
                        "sparkle");
         });
 
-    // Automatic backups: checked shortly after start, then hourly.
     m_backupTimer.setInterval(60 * 60 * 1000);
     connect(&m_backupTimer, &QTimer::timeout, this, [] { Backups::instance().maybeAutoBackup(); });
     m_backupTimer.start();
     QTimer::singleShot(8000, this, [] { Backups::instance().maybeAutoBackup(); });
-    // The Visual Viewer floaters come back if they were open when shhh last closed.
     QTimer::singleShot(900, this, [this] { if (!m_exiting) FloatingViewers::instance().restore(); });
-    FloaterManager::instance();   // its shortcut (hide / show all floaters) works from the start
-    // So do the floaters (Next note, Collections, …), each where it was.
+    FloaterManager::instance();
     if (Preferences::instance().restoreSession())
         QTimer::singleShot(950, this, [this] { if (!m_exiting) FloaterManager::instance().restore(); });
 }
 
-// Float: the Visual Viewer floater (the first one, brought into view); off closes every one.
-// More of them come from the command palette or a viewer's own menu.
 void MainWindow::setFloatingViewer(bool open) {
     if (open) FloatingViewers::instance().show();
     else FloatingViewers::instance().closeAll();
@@ -413,9 +388,9 @@ void MainWindow::setFloatingViewer(bool open) {
 FloatingViewer* MainWindow::floatingViewer() const { return FloatingViewers::instance().first(); }
 
 MainWindow::~MainWindow() {
-    Theme::instance().endPreview();   // (a theme shown live while it's edited) while every page is still there to follow
+    Theme::instance().endPreview();
     for (const auto& w : m_windows) if (w) w->deleteLater();
-    FloatingViewers::instance().shutdown();   // never left behind without its main window
+    FloatingViewers::instance().shutdown();
 }
 
 QString MainWindow::startPage() const {
@@ -433,8 +408,6 @@ void MainWindow::addPage(Page* page) {
 void MainWindow::go(const QString& key, bool animate) {
     Page* page = m_pages.value(key);
     if (!page || key == m_current) return;
-    // Focus inside the page being left would otherwise jump to the next widget in tab order
-    // (often a top-bar button), which then shows a focus ring nobody asked for.
     if (Page* old = m_pages.value(m_current); old && QApplication::focusWidget() && old->isAncestorOf(QApplication::focusWidget()))
         m_root->setFocus(Qt::OtherFocusReason);
     m_current = key;
@@ -445,7 +418,6 @@ void MainWindow::go(const QString& key, bool animate) {
     if (animate) page->animateIn();
 }
 
-// ------------------------------------------------------------- focus mode
 void MainWindow::setFocusMode(bool on) {
     if (on == m_focus) return;
     auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"));
@@ -470,7 +442,6 @@ void MainWindow::setFocusMode(bool on) {
     }
 }
 
-// ---------------------------------------------------------- sheet windows
 SheetWindow* MainWindow::openSheetWindow(const QString& id) {
     const SheetEntry* e = SheetStore::instance().find(id);
     if (!e) return nullptr;
@@ -494,12 +465,11 @@ QList<SheetWindow*> MainWindow::sheetWindows() const {
     return out;
 }
 
-// ----------------------------------------------------------------- recovery
 void MainWindow::offerRecovery() {
     m_recoveryOffered = true;
     for (const RecoveryDraft& d : Recovery::instance().pending()) {
         const int answer = askRecover ? askRecover(d) : 2;
-        if (answer == 2) continue;   // asked again next time shhh starts
+        if (answer == 2) continue;
         if (answer == 1) { Recovery::instance().discardPending(d.key); continue; }
         if (d.key == "autoplayer") {
             go("autoplayer");
@@ -512,12 +482,11 @@ void MainWindow::offerRecovery() {
             go("sheets");
             if (auto* s = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) s->restoreDraft(d);
         }
-        Recovery::instance().discardPending(d.key);   // it's open again as unsaved edits (and stashed anew)
+        Recovery::instance().discardPending(d.key);
         toast(QStringLiteral("Restored unsaved edits to “%1”").arg(d.name), "undo");
     }
 }
 
-// ----------------------------------------------------------------- palette
 void MainWindow::runExtensionCommand(const QString& action, const QString& argument) {
     if (action == "navigate") {
         if (m_pages.contains(argument)) go(argument);
@@ -547,7 +516,6 @@ QVector<Command> MainWindow::commands() {
     auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"));
     auto* sheets = qobject_cast<SheetsPage*>(m_pages.value("sheets"));
 
-    // Pages
     struct P { const char* key; const char* title; const char* icon; const char* keywords; };
     const P pages[] = {
         {"dashboard", "Dashboard", "dashboard", "home overview start welcome"},
@@ -558,8 +526,8 @@ QVector<Command> MainWindow::commands() {
         {"midi", "MIDI Importer", "sound", "midi importer import mid midi file tracks chords convert sheet transcribe"},
         {"transcribe", "PDF Transcriber", "transcribe", "transcribe transcriber piano sheet music pdf scan omr recognize score notation convert"},
         {"audio", "Audio Reader", "waveform", "audio reader recording record mp3 wav flac m4a ogg video mp4 sound listen hear transcribe notes midi pitch"},
-        {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 youtube transcribe midi watch see"},
-        {"library", "Sheet Library", "grid", "catalog browse discover classical video game anime pop packs"},
+        {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 transcribe midi watch see"},
+        {"library", "Sheet Library", "grid", "catalog browse discover trello boards community classical video game anime pop movies tv traditional packs favorites"},
         {"sheets", "Sheets", "sheets", "my sheets editor import export notation"},
         {"collections", "Collections", "layers", "groups favorites playlists"},
         {"history", "Playback History", "history", "sessions recent played"},
@@ -573,8 +541,6 @@ QVector<Command> MainWindow::commands() {
                        [this, key] { if (m_focus) setFocusMode(false); go(key); }};
     }
 
-    // Actions
-    // One command for each mode not in use.
     struct ModeCommand { Autoplayer::Mode mode; const char* key; const char* icon; const char* what; };
     for (const ModeCommand& m : {ModeCommand{Autoplayer::Mode::Manual, "action:mode", "keyboard", "Play with the trigger key"},
                                  ModeCommand{Autoplayer::Mode::Automatic, "action:mode-automatic", "play", "shhh plays the whole sheet"},
@@ -588,7 +554,6 @@ QVector<Command> MainWindow::commands() {
             toast(QStringLiteral("%1 playback").arg(Preferences::modeName(mode)), "repeat");
         }};
     }
-    // The Visual Viewer floater: each time another window (they're listed with the floaters).
     {
         auto& fv = FloatingViewers::instance();
         out << Command{"floater:visual-viewer", "Floaters", "eye", "Open floater: Visual Viewer",
@@ -607,7 +572,6 @@ QVector<Command> MainWindow::commands() {
                            QStringLiteral("%1 open").arg(fv.count()), "floater close visual viewer", {},
                            [] { FloatingViewers::instance().closeAll(); }};
     }
-    // Recording, the Control Panel, the sheets folder.
     {
         const auto& rec = Recorder::instance();
         out << Command{"record", "Recording", rec.busy() ? "stop" : "record", rec.busy() ? QStringLiteral("Stop recording") : QStringLiteral("Start recording"),
@@ -626,7 +590,6 @@ QVector<Command> MainWindow::commands() {
         out << Command{"sheets-folder-change", "Sheets", "folder", "Change sheets folder…", QStringLiteral("Keep your sheets in another folder"),
                        "sheets folder directory move location change", {}, [this] { Library::chooseSheetsFolder(this); }};
     }
-    // Floaters: any kind, as many as you like (each command opens a new one); open ones come forward.
     for (const FloaterKind& k : FloaterManager::instance().kinds()) {
         const QString kid = k.id;
         out << Command{"floater:" + kid, "Floaters", k.icon, QStringLiteral("Open floater: %1").arg(k.title), k.description,
@@ -687,7 +650,6 @@ QVector<Command> MainWindow::commands() {
         go("video");
         if (auto* page = qobject_cast<VideoReaderPage*>(m_pages.value("video"))) page->chooseFile();
     }};
-    // Speed
     {
         const int speed = Preferences::instance().speedPercent();
         out << Command{"action:faster", "Actions", "plus", "Play faster", QStringLiteral("%1% → %2%").arg(speed).arg(std::min(Preferences::kSpeedMax, speed + 10)),
@@ -706,7 +668,6 @@ QVector<Command> MainWindow::commands() {
             out << Command{"action:speed-normal", "Actions", "undo", "Normal speed", QStringLiteral("Back to 100% from %1%").arg(speed), "speed tempo reset", {},
                            [] { Preferences::instance().setSpeedPercent(100); toast("Speed 100%", "undo"); }};
     }
-    // Presets
     {
         const QString inUse = PresetStore::instance().matching();
         for (const PlaybackPreset& p : PresetStore::instance().all())
@@ -721,7 +682,6 @@ QVector<Command> MainWindow::commands() {
             if (name && !name->trimmed().isEmpty()) { PresetStore::instance().add(PresetStore::capture(*name)); toast("Preset saved", "save"); }
         }};
     }
-    // Queue and scheduled start
     if (!ap.sheetId().isEmpty() && !ap.hasDraft())
         out << Command{"action:enqueue", "Actions", "list", "Add this sheet to the queue", ap.sheetName(), "queue playlist next", {}, [] {
             auto& a = Autoplayer::instance();
@@ -821,7 +781,6 @@ QVector<Command> MainWindow::commands() {
         }
     }
     {
-        // The sheet in front of the user: the one open in Sheets there, otherwise the loaded one.
         const QString target = m_current == "sheets" && sheets && !sheets->currentId().isEmpty() ? sheets->currentId() : ap.sheetId();
         if (const SheetEntry* e = SheetStore::instance().find(target)) {
             out << Command{"action:favorite", "Actions", e->favorite ? "star-filled" : "star",
@@ -869,14 +828,12 @@ QVector<Command> MainWindow::commands() {
             toast(p.alwaysOnTop() ? "shhh stays on top" : "shhh no longer stays on top", "pin");
         }};
     }
-    // Workspace layouts
     for (const SavedLayout& l : WorkspaceStore::instance().layouts())
         out << Command{"layout:" + l.name, "Workspace", "layout", QStringLiteral("Layout: %1").arg(l.name),
                        QStringLiteral("Saved %1").arg(Library::relativeTime(l.saved)), "layout workspace arrangement panels", {},
                        [this, name = l.name] { applySavedLayout(name); }};
     out << Command{"action:save-layout", "Workspace", "layout", "Save the current layout", "Window, sidebar, floating viewer, dashboard, panels",
                    "layout workspace arrangement save", {}, [this] { saveLayoutAs(); }};
-    // Configurations
     if (!ap.sheetId().isEmpty() && !ap.hasDraft()) {
         const bool own = Configurations::instance().sheetHasConfig(ap.sheetId());
         out << Command{"action:sheet-config", "Settings", "layers", own ? "Update this sheet's own settings" : "Keep these settings with this sheet",
@@ -898,8 +855,15 @@ QVector<Command> MainWindow::commands() {
                    [this] { NotationGuideDialog::showFor(this); }};
     out << Command{"action:keymap", "Actions", "piano", "Piano key map", "Which character plays which key", "notation octave layout", {},
                    [this] { KeyMapDialog::showFor(this); }};
+    out << Command{"action:about", "Actions", "info", "About shhh", "Version, credits, the guide and what's new", "about version credits license github", {},
+                   [this] { AboutDialog::showFor(this, AboutDialog::About); }};
+    out << Command{"action:how-to-use", "Actions", "help", "How to Use", "The built-in guide, searchable", "help guide manual documentation how", {},
+                   [this] { AboutDialog::showFor(this, AboutDialog::HowToUse); }};
+    out << Command{"action:whats-new", "Actions", "sparkle", "What's New", "The changes of this version", "changelog new features release notes", {},
+                   [this] { AboutDialog::showFor(this, AboutDialog::WhatsNew); }};
+    out << Command{"action:get-started", "Actions", "play", "Get Started tour", "The short tour of shhh", "onboarding tour introduction welcome", {},
+                   [this] { GetStartedDialog::showFor(this); }};
 
-    // Sheets: open in Sheets; the subtitle says what Enter does.
     for (const SheetEntry& e : SheetStore::instance().all()) {
         const QString id = e.id;
         QString sub = Library::noteCount(e);
@@ -907,14 +871,12 @@ QVector<Command> MainWindow::commands() {
         out << Command{"sheet:" + id, "Sheets", e.favorite ? "star-filled" : "sheets", e.name, sub,
                        e.author + ' ' + e.tags.join(' '), {}, [this, id] { go("sheets"); emit Bus::instance().openSheet(id); }};
     }
-    // Collections
     for (const Collection& c : CollectionStore::instance().all()) {
         const QString id = c.id;
         out << Command{"collection:" + id, "Collections", c.id == CollectionStore::kFavorites ? "star" : "layers", c.name,
                        QStringLiteral("%1 sheet%2").arg(c.sheetIds.size()).arg(c.sheetIds.size() == 1 ? "" : "s"), "collection", {},
                        [this, id] { go("collections"); emit Bus::instance().openCollection(id); }};
     }
-    // Settings
     struct S { const char* id; const char* page; const char* title; const char* icon; const char* keywords; };
     const S settings[] = {
         {"trigger", "settings", "Trigger key", "keyboard", "binding hotkey ="},
@@ -944,7 +906,6 @@ QVector<Command> MainWindow::commands() {
                            emit Bus::instance().revealSetting(id);
                        }};
     }
-    // Themes
     for (const Palette& t : Theme::instance().themes()) {
         const QString id = t.id;
         out << Command{"theme:" + id, "Themes", t.id == Theme::instance().currentId() ? "check" : "appearance",
@@ -953,7 +914,6 @@ QVector<Command> MainWindow::commands() {
                            toast(QStringLiteral("Theme: %1").arg(Theme::p().name), "appearance");
                        }};
     }
-    // Extensions
     for (const ExtensionCommand& c : Extensions::instance().commands()) {
         const ExtensionInfo* x = Extensions::instance().find(c.extensionId);
         out << Command{QStringLiteral("ext:%1:%2").arg(c.extensionId, c.title), "Extensions", "puzzle", c.title,
@@ -962,12 +922,11 @@ QVector<Command> MainWindow::commands() {
     return out;
 }
 
-// ------------------------------------------------------------- window life
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
     if (m_palette && m_palette->isVisible()) m_palette->setGeometry(m_root->rect());
     const int narrow = width() < 1080 ? 1 : 0;
-    if (narrow == m_wasNarrow || m_focus) return; // react only when crossing the breakpoint
+    if (narrow == m_wasNarrow || m_focus) return;
     const bool first = m_wasNarrow < 0;
     m_wasNarrow = narrow;
     m_syncing = true;
@@ -992,11 +951,9 @@ void MainWindow::showEvent(QShowEvent* e) {
 
 void MainWindow::styleTitleBar() { applyNativeTitleBar(this); }
 
-// ---------------------------------------------------------------- workspace
 void MainWindow::applyAlwaysOnTop() {
     m_onTop = Preferences::instance().alwaysOnTop();
 #ifdef Q_OS_WIN
-    // Set on the native window directly: no hide-and-show flicker, and it survives the tray.
     if (testAttribute(Qt::WA_WState_Created))
         SetWindowPos(reinterpret_cast<HWND>(winId()), m_onTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
@@ -1031,7 +988,6 @@ QJsonObject MainWindow::captureLayout() const {
 void MainWindow::applyLayout(const QJsonObject& o) {
     if (o.contains("geometry")) {
         restoreGeometry(QByteArray::fromBase64(o.value("geometry").toString().toLatin1()));
-        // A layout saved on a screen that's gone still lands on a screen that's there.
         const QRect avail = screen()->availableGeometry();
         if (!avail.intersects(frameGeometry())) move(avail.center() - QPoint(width() / 2, height() / 2));
         if (o.value("maximized").toBool()) setWindowState(windowState() | Qt::WindowMaximized);
@@ -1093,8 +1049,6 @@ QJsonObject MainWindow::captureSession() const {
 void MainWindow::restoreSession(const QJsonObject& s) {
     m_restoring = true;
     applyLayout(s);
-    // The page: as it was, when "Open on" is "Last opened page"; otherwise the page chosen there.
-    // (The last page opened is kept as you go, so it's newer than the session, kept now and then.)
     const QString page = s.value("page").toString(), last = Preferences::instance().lastPage();
     go(Preferences::instance().startPage() != QLatin1String("last") ? startPage()
        : m_pages.contains(last) ? last : m_pages.contains(page) ? page : startPage(), false);
@@ -1162,22 +1116,21 @@ bool MainWindow::hasUnsavedEdits() const {
 
 bool MainWindow::exitApplication(bool askFirst) {
     if (m_exiting) return true;
-    if (auto* sheets = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) sheets->flushAutoSave();   // pending auto-saves land first
+    if (auto* sheets = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) sheets->flushAutoSave();
     const bool pending = Autoplayer::instance().inSession() || hasUnsavedEdits();
     if (askFirst && (Preferences::instance().confirmExit() || pending) && confirmExit && !confirmExit()) return false;
     m_exiting = true;
-    saveSession();                   // what was open, for next time
+    saveSession();
     Configurations::instance().flush();
-    Autoplayer::instance().stop();   // releases held keys, removes the keyboard hook, records the session
-    // A normal exit: nothing to recover next time.
+    Autoplayer::instance().stop();
     Recovery::instance().dropAll();
     for (const auto& w : m_windows) {
         if (!w) continue;
-        w->askOnClose = [] { return 1; };   // already confirmed above
+        w->askOnClose = [] { return 1; };
         w->close();
     }
     m_palette->hide();
-    FloatingViewers::instance().shutdown();   // they close with shhh; which were open is kept for next time
+    FloatingViewers::instance().shutdown();
     m_tray->hide();
     hide();
     if (quit) quit();
@@ -1186,7 +1139,6 @@ bool MainWindow::exitApplication(bool askFirst) {
 
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (m_exiting) { e->accept(); return; }
-    // The X button: keep running in the tray (the default)...
     if (Preferences::instance().closeToTray() && m_tray->available()) {
         e->ignore();
         saveSession();
@@ -1200,7 +1152,6 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         }
         return;
     }
-    // ...or, with that turned off, exit for real.
     e->ignore();
     exitApplication(true);
 }

@@ -1,4 +1,5 @@
 #include "QueuePanel.h"
+#include "Containers.h"
 #include "Controls.h"
 #include "Feedback.h"
 #include "core/Autoplayer.h"
@@ -22,7 +23,6 @@
 #include <algorithm>
 
 namespace {
-// How far the playing sheet is: a thin rounded bar.
 class ProgressStrip : public QWidget {
 public:
     ProgressStrip() { setFixedHeight(4); }
@@ -51,7 +51,6 @@ private:
     double m_value = 0;
 };
 
-// One sheet waiting: its grip (drag it to another place), its number, its name, and an x.
 class QueueRow : public QWidget {
 public:
     QueueRow(int index, const QString& name, int count) : m_index(index) {
@@ -89,7 +88,6 @@ protected:
         QWidget::mousePressEvent(e);
     }
     void mouseMoveEvent(QMouseEvent* e) override {
-        // Dragged far enough (from anywhere on the row but its x): it moves.
         if (!(e->buttons() & Qt::LeftButton) || m_pressAt.isNull()
             || (e->position().toPoint() - m_pressAt).manhattanLength() < QApplication::startDragDistance())
             return;
@@ -121,7 +119,6 @@ private:
     QLabel* m_grip;
 };
 
-// The rows, taking drops: a line shows where the dragged sheet will go.
 class QueueList : public QWidget {
 public:
     explicit QueueList(QueuePanel* panel) : m_panel(panel) { setAcceptDrops(true); }
@@ -157,7 +154,6 @@ protected:
         if (!ok) return;
         e->acceptProposedAction();
         QPointer<QueuePanel> panel = m_panel;
-        // After the drag has ended: the rows are rebuilt by the move.
         QMetaObject::invokeMethod(this, [panel, from, before] { if (panel) panel->dropRow(from, before); }, Qt::QueuedConnection);
     }
     void paintEvent(QPaintEvent*) override {
@@ -182,10 +178,10 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(6);
-    // Header: Queue · its count, whether it moves on by itself, Add and Clear.
     auto* head = new QHBoxLayout;
     head->setSpacing(6);
-    m_title = makeLabel("Queue", 12, QFont::Medium, "2");
+    head->addWidget(new IconView("list", 14, "2"), 0, Qt::AlignVCenter);
+    m_title = makeLabel("Queue", 13, QFont::DemiBold, "1");
     head->addWidget(m_title);
     m_count = makeLabel("", 12, QFont::Normal, "3");
     m_count->setObjectName("queueCount");
@@ -230,7 +226,6 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     head->addWidget(m_clear);
     v->addLayout(head);
 
-    // Now playing: its name, where it is, and Previous / Next.
     m_now = new QWidget;
     m_now->setObjectName("queueNow");
     auto* nv = new QVBoxLayout(m_now);
@@ -272,7 +267,6 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     nv->addWidget(m_nowState);
     v->addWidget(m_now);
 
-    // Up next.
     m_list = new QueueList(this);
     m_list->setObjectName("queue");
     m_rows = new QVBoxLayout(m_list);

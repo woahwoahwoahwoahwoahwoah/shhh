@@ -11,8 +11,6 @@
 namespace SheetText {
 
 namespace {
-// Words that turn up around sheets and in sentences, never as notation of their own (three
-// letters or more: shorter ones, like "to" or "in", are also two notes written together).
 const QSet<QString>& commonWords() {
     static const QSet<QString> w = {
         "the", "and", "for", "you", "your", "with", "this", "that", "from", "have", "are", "was", "not", "but", "all", "can", "her",
@@ -26,7 +24,6 @@ const QSet<QString>& commonWords() {
     return w;
 }
 
-// Neighbors on a row of the keyboard: notation often runs along one (tyuio, asdf, zxcv), words don't.
 bool adjacentKeys(QChar a, QChar b) {
     static const QStringList rows = {QStringLiteral("1234567890"), QStringLiteral("qwertyuiop"), QStringLiteral("asdfghjkl"), QStringLiteral("zxcvbnm")};
     const QChar x = a.toLower(), y = b.toLower();
@@ -37,7 +34,6 @@ bool adjacentKeys(QChar a, QChar b) {
     return false;
 }
 
-// Share of a letter run's neighboring pairs that are keys side by side.
 double keyRunShare(const QString& token) {
     if (token.size() < 2) return 0;
     int n = 0;
@@ -50,7 +46,7 @@ bool capitalizedWord(const QString& token) {
     for (int i = 1; i < token.size(); ++i) if (!token[i].isLower()) return false;
     return true;
 }
-} // namespace
+}
 
 bool isNotationLine(const QString& raw) {
     const QString line = raw.trimmed();
@@ -69,7 +65,6 @@ bool isNotationLine(const QString& raw) {
         else ++other;
     }
     if (notes == 0) return false;
-    // Punctuation and letters notation doesn't use, past a stray one: words.
     if (other * 100 > nonSpace * 15) return false;
     int score = 0;
     if (brackets) score += 3;
@@ -97,7 +92,7 @@ bool isNotationLine(const QString& raw) {
         }
     }
     if (tokens.size() >= 3 && shortTokens * 10 >= int(tokens.size()) * 6) score += 2;
-    if (tokens.size() == 1 && tokens.first().size() <= 2) score += 2;   // a note or two on their own
+    if (tokens.size() == 1 && tokens.first().size() <= 2) score += 2;
     score += 2 * std::min(3, keyRuns);
     score += std::min(2, innerCaps);
     score -= 2 * std::min(4, words);
@@ -110,7 +105,6 @@ Recognized recognize(const QString& dropped) {
     const QString all = dropped.trimmed();
     if (all.isEmpty()) { out.reason = QStringLiteral("Nothing was dropped"); return out; }
 
-    // A shhh sheet file's contents.
     if (all.startsWith(u'{') && all.endsWith(u'}')) {
         QJsonParseError pe;
         const QJsonDocument doc = QJsonDocument::fromJson(all.toUtf8(), &pe);
@@ -137,7 +131,6 @@ Recognized recognize(const QString& dropped) {
         }
     }
 
-    // Notation, perhaps with lines of words around it.
     const QStringList lines = all.split(QRegularExpression(QStringLiteral("\\r\\n|\\r|\\n")));
     QVector<bool> notation(lines.size(), false);
     int first = -1, last = -1, notationChars = 0, allChars = 0, noteChars = 0;
@@ -158,12 +151,10 @@ Recognized recognize(const QString& dropped) {
                                     : QStringLiteral("That text reads as words, not as a piano sheet");
         return out;
     }
-    // Mostly words, with a line or two that could be notes: not a sheet.
     if (notationChars * 10 < allChars * 3) {
         out.reason = QStringLiteral("That's mostly words — only a little of it could be notes");
         return out;
     }
-    // The name: the first short line of words before the notes.
     for (int i = 0; i < first; ++i) {
         const QString l = lines[i].simplified();
         if (!l.isEmpty() && l.size() <= 80) { out.name = l; break; }
@@ -176,7 +167,7 @@ Recognized recognize(const QString& dropped) {
     }
     for (int i = 0; i < lines.size(); ++i)
         if ((i < first || i > last) && !lines[i].trimmed().isEmpty()) ++out.linesLeftOut;
-    if (!out.name.isEmpty()) --out.linesLeftOut;   // the name isn't lost: it names the sheet
+    if (!out.name.isEmpty()) --out.linesLeftOut;
     out.text = Notation::sanitize(kept.join(u'\n'));
     const Notation::Sheet parsed = Notation::parse(out.text);
     out.notes = int(parsed.events.size());
@@ -190,4 +181,4 @@ Recognized recognize(const QString& dropped) {
     return out;
 }
 
-} // namespace SheetText
+}

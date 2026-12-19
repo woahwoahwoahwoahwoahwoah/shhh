@@ -20,7 +20,6 @@
 #include <cmath>
 
 namespace {
-// A change to how the keys look: saved, and every piano on screen follows at once.
 void changeStyle(const std::function<void(ViewerStyle&)>& fn) {
     ViewerStyle v = ViewerStyle::current();
     fn(v);
@@ -31,7 +30,7 @@ QString clockText(qint64 ms) {
     const qint64 s = std::max<qint64>(0, ms / 1000);
     return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
 }
-} // namespace
+}
 
 PianoVisualizerPage::PianoVisualizerPage()
     : Page("piano", "Piano Visualizer", "The sheet on a piano of its own: every key lit as it sounds, the notes falling onto it, "
@@ -42,7 +41,6 @@ PianoVisualizerPage::PianoVisualizerPage()
     connect(floater, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("piano")); });
     header()->add(floater);
 
-    // ---------------------------------------------------------------- the piano
     auto* card = new Card(QMargins(18, 14, 18, 14), false, 10);
     card->setObjectName("pianoVisualizerCard");
     auto* top = new QHBoxLayout;
@@ -57,7 +55,6 @@ PianoVisualizerPage::PianoVisualizerPage()
     titles->addWidget(m_title);
     titles->addWidget(m_where);
     top->addLayout(titles, 1);
-    // Tempo: the Autoplayer's speed, as beats a minute when the sheet has a beat.
     m_bpmLabel = makeLabel("Tempo", 12, QFont::Medium, "2");
     top->addWidget(m_bpmLabel, 0, Qt::AlignVCenter);
     m_bpm = new NumberField(1, 999, 120, " BPM", 1);
@@ -131,7 +128,6 @@ PianoVisualizerPage::PianoVisualizerPage()
     body()->addWidget(buildSettings());
     finish();
 
-    // ------------------------------------------------------------------ wiring
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, [this] { refreshTransport(); });
     connect(&ap, &Autoplayer::sheetChanged, this, [this] { refreshTransport(); });
@@ -141,7 +137,6 @@ PianoVisualizerPage::PianoVisualizerPage()
     connect(&Preferences::instance(), &Preferences::changed, this, [this] { if (isVisible()) refreshTransport(); });
     connect(&PianoPreview::instance(), &PianoPreview::changed, this, [this] { refreshTransport(); });
     connect(&PianoPreview::instance(), &PianoPreview::positionChanged, this, [this] { if (isVisible()) { refreshTransport(); m_nowTimer->start(); } });
-    // The line under the keys follows the keys — at most every 60 ms, and only while it's seen.
     m_nowTimer = new QTimer(this);
     m_nowTimer->setSingleShot(true);
     m_nowTimer->setInterval(60);
@@ -238,9 +233,8 @@ QWidget* PianoVisualizerPage::buildSettings() {
     const ViewerStyle vs = ViewerStyle::current();
     const ViewerStyle def;
     auto* grid = new ResponsiveGrid(420, 2, 14);
-    grid->setItemAlignment(Qt::AlignTop);   // side by side, a shorter panel keeps its own height
+    grid->setItemAlignment(Qt::AlignTop);
 
-    // A row's control kept in step with the saved setting (it may change elsewhere too).
     auto value = [this](int min, int max, int now, int dflt, const QString& suffix, const char* name, std::function<int(const ViewerStyle&)> get,
                         std::function<void(ViewerStyle&, int)> set) {
         auto* c = new ValueControl(min, max, now, dflt, suffix, min, max, 1);
@@ -264,7 +258,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
         m_syncs << [s, get] { s->setIndex(get(ViewerStyle::current()), false); };
         return s;
     };
-    // A color of your own, or the theme's ("Theme" goes back to it).
     auto color = [this](const char* name, std::function<QColor(const ViewerStyle&)> shown, std::function<QColor(const ViewerStyle&)> own,
                         std::function<void(ViewerStyle&, const QColor&)> set) {
         auto* w = new QWidget;
@@ -290,7 +283,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
         return w;
     };
 
-    // ---- Keys
     {
         auto* p = new ::Panel("piano", "Keys", "Their style, colors and shape");
         p->setObjectName("pianoPanelKeys");
@@ -325,7 +317,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
                                                   [](const ViewerStyle& s) { return s.keyboardOpacity; }, [](ViewerStyle& s, int x) { s.keyboardOpacity = x; })));
         grid->add(p);
     }
-    // ---- Light and glow
     {
         auto* p = new ::Panel("sparkle", "Light and glow", "What a sounding key is lit with, and how it glows");
         p->setObjectName("pianoPanelGlow");
@@ -333,7 +324,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
                                             segments(ViewerStyle::keyHighlightNames(), int(vs.keyHighlight), "pianoKeyHighlight",
                                                      [](const ViewerStyle& s) { return int(s.keyHighlight); },
                                                      [](ViewerStyle& s, int i) { s.keyHighlight = ViewerStyle::KeyHighlight(std::clamp(i, 0, 1)); })));
-        // The light the floaters use (their own, if one was set in Settings; else the shared one).
         p->body()->addWidget(new ControlRow("Key light", "The light on a sounding key. Theme: the theme's own.",
                                             color("pianoKeyLight", [](const ViewerStyle& s) { return s.keyLightFor(true); },
                                                   [](const ViewerStyle& s) { return s.floaterKeyLight.isValid() ? s.floaterKeyLight : s.keyLight; },
@@ -356,7 +346,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
                                                    [](ViewerStyle& s, bool on) { s.glowNotes = on; })));
         grid->add(p);
     }
-    // ---- Motion
     {
         auto* p = new ::Panel("activity", "Motion", "How the notes move and the keys go down and up");
         p->setObjectName("pianoPanelMotion");
@@ -382,7 +371,6 @@ QWidget* PianoVisualizerPage::buildSettings() {
                                                   [](const ViewerStyle& s) { return s.releaseMs; }, [](ViewerStyle& s, int x) { s.releaseMs = x; })));
         grid->add(p);
     }
-    // ---- Labels and size
     {
         auto* p = new ::Panel("font", "Labels and size", "What the keys say, and how big they are");
         p->setObjectName("pianoPanelLabels");

@@ -66,7 +66,6 @@ QKeySequence AppShortcuts::stored(const QString& id) const {
     const QVariant v = Paths::settings().value(QStringLiteral("shortcuts/") + id);
     if (!v.isValid()) return d->fallback;
     const QKeySequence k = QKeySequence::fromString(v.toString(), QKeySequence::PortableText);
-    // Something unreadable (edited by hand): the default, rather than nothing.
     if (k.isEmpty() && !v.toString().isEmpty()) return d->fallback;
     if (k.isEmpty() && d->required) return d->fallback;
     return k.isEmpty() ? QKeySequence() : QKeySequence(first(k));
@@ -115,7 +114,6 @@ QString AppShortcuts::caps(const QString& id) const {
 QString AppShortcuts::hint(const QString& id) const {
     QString c = caps(id);
     if (c.isEmpty()) return {};
-    // "Ctrl Shift F" → "Ctrl+Shift+F" (the key itself may be a space-free symbol: "Ctrl ," → "Ctrl+,")
     const int last = int(c.lastIndexOf(QLatin1Char(' ')));
     if (last < 0) return c;
     return c.left(last).replace(QLatin1Char(' '), QLatin1Char('+')) + QLatin1Char('+') + c.mid(last + 1);
@@ -137,7 +135,6 @@ QString AppShortcuts::unusable(const QKeySequence& keys) {
     const QString name = caps(keys).replace(QLatin1Char(' '), QLatin1Char('+'));
     if (isModifierKey(key)) return QStringLiteral("Add a key to the modifiers (Ctrl, Alt, Shift)");
     if (m & Qt::MetaModifier) return QStringLiteral("%1 — Windows-key combinations belong to Windows").arg(name);
-    // Windows' own: they'd never reach shhh, or would stop doing what you expect everywhere.
     static const QList<QKeySequence> windows = {
         QKeySequence("Alt+F4"), QKeySequence("Alt+Tab"), QKeySequence("Alt+Shift+Tab"), QKeySequence("Ctrl+Alt+Tab"),
         QKeySequence("Ctrl+Alt+Del"), QKeySequence("Ctrl+Shift+Esc"), QKeySequence("Ctrl+Esc"), QKeySequence("Alt+Esc"),
@@ -145,13 +142,11 @@ QString AppShortcuts::unusable(const QKeySequence& keys) {
         QKeySequence("Ctrl+F4")};
     for (const QKeySequence& w : windows)
         if (first(w) == c) return QStringLiteral("%1 belongs to Windows").arg(name);
-    // Text keys every field relies on.
     static const QList<QKeySequence> text = {QKeySequence("Ctrl+C"), QKeySequence("Ctrl+V"), QKeySequence("Ctrl+X"),
                                              QKeySequence("Ctrl+A"), QKeySequence("Ctrl+Insert"), QKeySequence("Shift+Insert"),
                                              QKeySequence("Shift+Del")};
     for (const QKeySequence& t : text)
         if (first(t) == c) return QStringLiteral("%1 copies, cuts, pastes or selects text — it keeps that job").arg(name);
-    // Without Ctrl or Alt, any key but a function key would go off while you type (or move around).
     const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F24;
     if (!(m & (Qt::ControlModifier | Qt::AltModifier)) && !function)
         return QStringLiteral("%1 would go off while you type — add Ctrl or Alt").arg(name);
@@ -171,15 +166,13 @@ QString AppShortcuts::conflict(const QString& id, const QKeySequence& keys) cons
             if (mine.contains(theirs))
                 return QStringLiteral("%1 is already the shortcut for “%2”").arg(caps(theirs).replace(' ', '+'), other.title);
     }
-    // The floaters' hotkey works system-wide: shhh would never see these keys.
     const QKeySequence floaters = FloaterManager::instance().hotkey();
     if (!floaters.isEmpty() && mine.contains(QKeySequence(first(floaters))))
         return QStringLiteral("%1 shows and hides the floaters (Settings › Floaters)").arg(caps(floaters).replace(' ', '+'));
-    // A function key on its own that plays notes (Playback keys).
     for (const QKeySequence& k : mine) {
         const QKeyCombination c = first(k);
         if (c.keyboardModifiers() != Qt::NoModifier || c.key() < Qt::Key_F1 || c.key() > Qt::Key_F24) continue;
-        const quint32 vk = 0x70 + quint32(c.key() - Qt::Key_F1);   // VK_F1…
+        const quint32 vk = 0x70 + quint32(c.key() - Qt::Key_F1);
         if (Preferences::instance().isAnyBound(vk))
             return QStringLiteral("%1 is one of your playback keys (Settings › Playback keys)").arg(Keys::name(vk));
     }
@@ -208,7 +201,6 @@ QString AppShortcuts::set(const QString& id, const QKeySequence& keys) {
 QString AppShortcuts::reset(const QString& id) {
     const Def* d = find(id);
     if (!d) return QStringLiteral("There's no such shortcut");
-    // The default comes back — unless something else took its keys meanwhile.
     if (const QString clash = conflict(id, d->fallback); !clash.isEmpty()) return clash;
     Paths::settings().remove(QStringLiteral("shortcuts/") + id);
     Paths::settings().sync();

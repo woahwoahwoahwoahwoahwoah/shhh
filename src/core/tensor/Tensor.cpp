@@ -100,7 +100,6 @@ Shape withoutLast(const Shape& s, int64_t count) { return std::vector<int64_t>(s
 template <class A, class B> void convert(const Tensor& from, const Tensor& to) {
     const A* a = static_cast<const A*>(from.data_ptr());
     B* b = static_cast<B*>(to.data_ptr());
-    // Turned on its side (the last two dimensions swapped): in small squares, kind to the cache.
     const int64_t d = from.dim();
     if (d >= 2 && to.strides()[size_t(d - 1)] == 1 && from.strides()[size_t(d - 2)] == 1 && from.strides()[size_t(d - 1)] != 1
         && from.size(-1) > 8 && from.size(-2) > 8) {
@@ -156,7 +155,6 @@ void copyNumbers(const Tensor& from, const Tensor& to) {
     }
 }
 
-// The strides that show the same numbers in another shape, when there are any.
 bool restride(const Shape& sizes, const Shape& strides, const Shape& to, Shape* out) {
     out->vec().assign(to.size(), 0);
     if (sizes.size() == 0) {
@@ -178,9 +176,8 @@ bool restride(const Shape& sizes, const Shape& strides, const Shape& to, Shape* 
     }
     return view == -1;
 }
-} // namespace
+}
 
-// ------------------------------------------------------------------ views
 bool Tensor::is_contiguous() const {
     int64_t n = 1;
     for (size_t i = m_sizes.size(); i-- > 0;) {
@@ -333,7 +330,6 @@ std::vector<Tensor> Tensor::split_with_sizes(const Shape& sizes, int64_t d) cons
     return out;
 }
 
-// ------------------------------------------------------------------ copies
 Tensor Tensor::clone() const {
     const Tensor out = empty(m_sizes, m_type);
     copyNumbers(*this, out);
@@ -363,7 +359,6 @@ Tensor Tensor::index_select(int64_t d, const Tensor& index) const {
     return out;
 }
 
-// ------------------------------------------------------------------ number by number
 Tensor Tensor::cos() const { return unary(*this, [](float x) { return std::cos(x); }); }
 Tensor Tensor::exp() const { return unary(*this, [](float x) { return std::exp(x); }); }
 Tensor Tensor::log() const { return unary(*this, [](float x) { return std::log(x); }); }
@@ -430,9 +425,7 @@ std::ostream& operator<<(std::ostream& out, const Tensor& t) {
     return out << "]";
 }
 
-// ------------------------------------------------------------------ over dimensions
 namespace {
-// Sums (of the numbers, or of their squares from `center`) over `dims`, worked in double.
 Tensor reduced(const Tensor& x, const Shape& dims, bool keep, const Tensor* center) {
     needFloat(x);
     std::vector<bool> gone(size_t(x.dim()), dims.size() == 0);
@@ -443,7 +436,7 @@ Tensor reduced(const Tensor& x, const Shape& dims, bool keep, const Tensor* cent
     Shape strides = sums.strides();
     for (size_t d = 0; d < kept.size(); ++d) if (gone[d]) strides[d] = 0;
     const float* a = x.data_ptr<float>();
-    const float* c = center ? center->data_ptr<float>() : nullptr;      // of `sums`' shape, one after the other
+    const float* c = center ? center->data_ptr<float>() : nullptr;
     double* o = sums.data_ptr<double>();
     const Walk<2> walk(x.sizes(), {&x.strides(), &strides});
     const auto one = [&](const auto& off, int64_t n, const auto& s) {
@@ -466,7 +459,6 @@ Tensor reduced(const Tensor& x, const Shape& dims, bool keep, const Tensor* cent
         } else if (m) for (int64_t i = 0; i < n; ++i) { const double v = p[i * s[0]] - m[i * s[1]]; q[i * s[1]] += v * v; }
         else for (int64_t i = 0; i < n; ++i) q[i * s[1]] += p[i * s[0]];
     };
-    // Over the cores only where no two pieces add to the same sum: the last dimension alone gone.
     bool apart = !gone.empty() && gone.back();
     for (size_t d = 0; d + 1 < gone.size(); ++d) apart &= !gone[d] || x.sizes()[d] == 1;
     if (apart && walk.outer > 1) walk.run(one);
@@ -488,7 +480,7 @@ int64_t counted(const Tensor& x, const Shape& dims) {
     for (int64_t d : dims) n *= x.size(d);
     return n;
 }
-} // namespace
+}
 
 Tensor Tensor::sum() const { return scaled(reduced(*this, Shape(), false, nullptr), 1); }
 Tensor Tensor::sum(const Shape& dims, bool keep) const { return scaled(reduced(*this, dims, keep, nullptr), 1); }
@@ -544,7 +536,6 @@ Tensor Tensor::cumsum(int64_t d) const {
     return out.transpose(d, -1).contiguous();
 }
 
-// ------------------------------------------------------------------ making tensors
 Tensor empty(const Shape& sizes, TensorOptions o) {
     size_t n = sizeOf(o.type);
     for (int64_t s : sizes) {
@@ -631,4 +622,4 @@ Tensor diag_embed(const Tensor& x) {
     return out;
 }
 
-} // namespace at
+}

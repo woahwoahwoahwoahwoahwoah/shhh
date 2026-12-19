@@ -38,7 +38,6 @@ bool Preview::play(const Performance& p, double fromSeconds, QString* error) {
     if (error) *error = QStringLiteral("The preview plays on Windows");
     return false;
 #endif
-    // Piano on the two channels the hands use; notes as on/off messages at their times.
     m_events.clear();
     for (int ch = 0; ch < 2; ++ch) send(quint32(0xC0 | ch));
     for (const PerformedNote& n : p.notes) {
@@ -54,7 +53,6 @@ bool Preview::play(const Performance& p, double fromSeconds, QString* error) {
         if (at >= fromSeconds) m_events << Event{at, quint32(0xB1) | (64u << 8) | (quint32(pd.down ? 127 : 0) << 16)};
     }
     std::stable_sort(m_events.begin(), m_events.end(), [](const Event& a, const Event& b) {
-        // Note-offs first at one moment, so a repeated note sounds again.
         return a.at != b.at ? a.at < b.at : (a.message & 0xF0) < (b.message & 0xF0);
     });
     m_next = 0;
@@ -81,7 +79,6 @@ void Preview::audition(int midi, int velocity) {
         send(quint32(0x80) | (pitch << 8));
         if (--m_auditions <= 0) {
             m_auditions = 0;
-            // Closed again when nothing else plays.
             if (!playing() && m_out) {
                 midiOutReset(static_cast<HMIDIOUT>(m_out));
                 midiOutClose(static_cast<HMIDIOUT>(m_out));
@@ -122,7 +119,7 @@ void Preview::closeOutput() {
     if (playing()) return;
 #ifdef Q_OS_WIN
     if (m_out) {
-        send(quint32(0xB0) | (123u << 8));   // every note off
+        send(quint32(0xB0) | (123u << 8));
         midiOutReset(static_cast<HMIDIOUT>(m_out));
         midiOutClose(static_cast<HMIDIOUT>(m_out));
         m_out = nullptr;
@@ -144,7 +141,6 @@ void Preview::stop() {
     m_timer.stop();
 #ifdef Q_OS_WIN
     if (m_out) {
-        // Every note and the pedal off, on both channels, before closing.
         for (int ch = 0; ch < 2; ++ch) {
             send(quint32(0xB0 | ch) | (64u << 8));
             send(quint32(0xB0 | ch) | (123u << 8));
@@ -157,4 +153,4 @@ void Preview::stop() {
     if (was) emit stopped();
 }
 
-} // namespace Transcribe
+}

@@ -12,7 +12,6 @@
 
 namespace Audio {
 
-// ---------------------------------------------------------------- waveform
 double Waveform::loudest() const {
     int peak = 0;
     for (char c : peaks) peak = std::max(peak, std::abs(int(qint8(c))));
@@ -27,7 +26,6 @@ double Waveform::clippedShare() const {
     return double(clipped) / blocks();
 }
 
-// ---------------------------------------------------------------- settings
 QString engineTitle(Engine e) {
     switch (e) {
     case Engine::Advanced: return QStringLiteral("Shhh Audio Engine");
@@ -89,12 +87,11 @@ Settings Settings::load(const QString& group) {
     Settings s;
     s.group = group;
     s.engine = engineOf(q.value(key("engine")).toString(), Engine::Advanced);
-    if (group == QLatin1String("audioReader") && s.engine == Engine::Off) s.engine = Engine::Advanced;   // (only a video can be read without its sound)
+    if (group == QLatin1String("audioReader") && s.engine == Engine::Off) s.engine = Engine::Advanced;
     s.shortestSureMs = q.value(key("shortestSureMs"), 20).toInt();
     s.detection = q.value(key("detection"), 50).toInt();
     s.sustain = q.value(key("sustain"), 50).toInt();
     s.shortestMs = q.value(key("shortestMs"), 70).toInt();
-    // The first default (120 ms) left out real fast notes: it's 70 ms now, unless you chose another.
     if (q.value(key("version"), 1).toInt() < 2 && s.shortestMs == 120) s.shortestMs = 70;
     s.attackless = q.value(key("attackless"), false).toBool();
     s.lowest = q.value(key("lowest"), kLowestMidi).toInt();
@@ -106,6 +103,8 @@ Settings Settings::load(const QString& group) {
     s.saveMidi = q.value(key("saveMidi"), true).toBool();
     s.midiFolder = q.value(key("midiFolder")).toString();
     s.foldOutOfRange = q.value(key("foldOutOfRange"), true).toBool();
+    s.keys = q.value(key("keys"), 61).toInt();
+    if (!Midi::Options::keyChoices().contains(s.keys)) s.keys = 61;
     s.transpose = q.value(key("transpose"), 0).toInt();
     s.brackets = Midi::Brackets::load(group);
     clampSettings(&s);
@@ -130,13 +129,13 @@ void Settings::save() const {
     q.setValue(key("saveMidi"), saveMidi);
     q.setValue(key("midiFolder"), midiFolder);
     q.setValue(key("foldOutOfRange"), foldOutOfRange);
+    q.setValue(key("keys"), keys);
     q.setValue(key("transpose"), transpose);
     brackets.save(group);
     q.setValue(key("version"), 2);
     q.sync();
 }
 
-// ------------------------------------------------------------------- notes
 QString noteName(int midi) {
     static const char* names[] = {"C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"};
     return QString::fromUtf8(names[((midi % 12) + 12) % 12]) + QString::number(midi / 12 - 1);
@@ -144,7 +143,6 @@ QString noteName(int midi) {
 
 QString Note::name() const { return noteName(midi); }
 
-// ------------------------------------------------------------------- beats
 double Beats::beatAt(double t) const {
     const int n = int(times.size());
     if (n < 2) {
@@ -197,7 +195,6 @@ Beats Beats::fromJson(const QJsonObject& o) {
     return b;
 }
 
-// ----------------------------------------------------------- transcription
 int Transcription::indexOf(int id) const {
     for (int i = 0; i < notes.size(); ++i) if (notes[i].id == id) return i;
     return -1;
@@ -256,7 +253,6 @@ QJsonObject Transcription::toJson() const {
     return out;
 }
 
-// What a reader first came up with: compact, as a long piece has thousands of notes.
 QByteArray Heard::pack() const {
     QCborArray ns, ps;
     for (const Note& n : notes)
@@ -337,7 +333,6 @@ Transcription Transcription::fromJson(const QJsonObject& o) {
     return t;
 }
 
-// ------------------------------------------------------------------ record
 QJsonObject Record::toJson() const {
     return QJsonObject{{"id", id}, {"title", title}, {"sourcePath", sourcePath}, {"sourceName", sourceName}, {"sourceHash", sourceHash},
                        {"sourceSize", double(sourceSize)}, {"seconds", seconds}, {"format", format},
@@ -358,7 +353,6 @@ Record Record::fromJson(const QJsonObject& o) {
     r.format = o.value("format").toString();
     r.created = QDateTime::fromString(o.value("created").toString(), Qt::ISODateWithMs);
     r.modified = QDateTime::fromString(o.value("modified").toString(), Qt::ISODateWithMs);
-    // (Its name until it became the Shhh Audio Engine.)
     r.engine = o.value("engine").toString().replace(QLatin1String("Advanced AI Engine"), engineTitle(Engine::Advanced));
     r.status = o.value("status").toString();
     r.error = o.value("error").toString();
@@ -372,8 +366,7 @@ Record Record::fromJson(const QJsonObject& o) {
     return r;
 }
 
-// ------------------------------------------------------------ analysis.bin
-static constexpr quint32 kMagic = 0x41414853;   // "SHAA"
+static constexpr quint32 kMagic = 0x41414853;
 static constexpr quint32 kVersion = 1;
 
 QByteArray packAnalysis(const Activations& a, const Waveform& w) {
@@ -410,4 +403,4 @@ bool unpackAnalysis(const QByteArray& data, Activations* a, Waveform* w) {
     return true;
 }
 
-} // namespace Audio
+}

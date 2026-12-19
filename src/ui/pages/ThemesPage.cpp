@@ -1,5 +1,4 @@
 #include "Pages.h"
-#include "GlassSection.h"
 #include "ui/Glass.h"
 
 #include <QScrollArea>
@@ -75,7 +74,6 @@ protected:
         roundRect(p, QRectF(sheet.right() - 30, sheet.top() + 6, 22, 9), 3, m.accent);
         Logo::draw(p, QRectF(prev.left() + 8, prev.top() + 5, 12, 12), m.accent);
         roundRect(p, QRectF(prev.center().x() - 30, prev.top() + 6, 60, 10), 3, m.panel, m.border);
-        // Where it comes from: shhh's own (protected), yours, or an extension's.
         {
             const QString badge = m.builtin() ? QStringLiteral("BUILT-IN") : m.custom() ? QStringLiteral("YOURS") : QStringLiteral("EXTENSION");
             const QFont f = uiFont(9, QFont::DemiBold);
@@ -133,7 +131,6 @@ public:
         card->body()->addLayout(head);
         card->body()->addSpacing(14);
 
-        // Live preview using the real highlighter, so it shows exactly what the editors will.
         auto* preview = new SheetEditor;
         preview->setViewer(true);
         preview->setPlainText(QStringLiteral("t y u [tu] {i[op]a} | o p || a s ||||| d\n"
@@ -192,8 +189,6 @@ private:
     QList<Row> m_rows;
 };
 
-
-// A theme card with a "more" button for its actions (edit, duplicate, delete).
 class ThemeTile : public QWidget {
 public:
     ThemeTile(const Palette& pal, ThemesPage* page) {
@@ -232,7 +227,6 @@ protected:
         m_more->move(width() - m_more->width() - 22, 22);
         m_more->raise();
     }
-    // Right-click: Edit and Delete for themes you made. Built-in themes can't be changed, so they have no menu.
     void contextMenuEvent(QContextMenuEvent* e) override {
         if (!m_custom) { e->ignore(); return; }
         Menu m(m_page);
@@ -250,7 +244,6 @@ private:
     bool m_custom = false;
 };
 
-// "Create theme" tile.
 class NewThemeTile : public Interactive {
 public:
     NewThemeTile() {
@@ -283,9 +276,8 @@ protected:
     }
 };
 
-} // namespace
+}
 
-// ================================================================= ThemesPage
 ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     setObjectName("themesSettings");
     setAcceptDrops(true);
@@ -293,7 +285,6 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     m_body->setContentsMargins(0, 0, 0, 0);
     m_body->setSpacing(24);
 
-    // ------------------------------------------------------------- gallery
     auto* themes = new QWidget;
     themes->setObjectName("themeGallery");
     m_gallery = themes;
@@ -317,7 +308,6 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     connect(create, &QAbstractButton::clicked, this, [this] { editTheme({}); });
     themesHead->addWidget(create);
     tv->addLayout(themesHead);
-    // Shown while theme files are dragged over the page.
     auto* drop = new Card(QMargins(18, 14, 18, 14), false, 0);
     drop->setObjectName("themeDropHint");
     {
@@ -335,7 +325,6 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     tv->addWidget(m_grid);
     m_body->addWidget(themes);
 
-    // -------------------------------------------------------------- editor
     m_editor = new ThemeEditor;
     m_editor->hide();
     m_body->addWidget(m_editor);
@@ -376,7 +365,6 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
         return box.clickedButton() == replace ? 0 : box.clickedButton() == keep ? 1 : 2;
     };
 
-    // ---------------------------------------------------- motion and layout
     auto* ui = new SettingsGroup("Motion and layout");
     m_motion = ui;
     auto* motion = new Toggle(!Theme::motion());
@@ -394,11 +382,6 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     ui->add(new SettingRow("Compact sidebar", "Show navigation as icons only.  Ctrl+B", collapse));
     m_body->addWidget(ui);
 
-    // ------------------------------------------------- glass and background
-    m_glass = new GlassSection;
-    m_body->addWidget(m_glass);
-
-    // -------------------------------------------------------- syntax colors
     auto* syntax = new SyntaxColorsSection;
     syntax->setObjectName("syntaxColors");
     m_syntax = syntax;
@@ -430,7 +413,6 @@ void ThemesPage::reveal(QWidget* w) {
         if (auto* area = qobject_cast<QScrollArea*>(p)) { area->ensureWidgetVisible(w, 0, 40); return; }
 }
 
-// The editor takes the place of the gallery and the other appearance settings while it's open.
 void ThemesPage::showEditor(bool on) {
     m_editor->setVisible(on);
     m_gallery->setVisible(!on);
@@ -439,7 +421,7 @@ void ThemesPage::showEditor(bool on) {
 }
 
 void ThemesPage::editTheme(const QString& id) {
-    if (creatorOpen() && !canCloseEditor()) return;   // the theme open now has unsaved changes and the user kept them
+    if (creatorOpen() && !canCloseEditor()) return;
     m_editor->open(id);
     showEditor(true);
     QTimer::singleShot(Theme::ms(260) + 20, this, [this] { reveal(m_editor); });
@@ -477,7 +459,7 @@ bool ThemesPage::saveCreator(bool use) {
 
 bool ThemesPage::deleteTheme(const QString& id, bool ask) {
     const Palette* p = Theme::instance().find(id);
-    if (!p || !p->custom()) return false;   // built-in themes are never deleted
+    if (!p || !p->custom()) return false;
     const QString name = p->name;
     if (ask && !Library::confirm(this, "Delete theme", QStringLiteral("Delete the theme “%1”?").arg(name),
                                  QStringLiteral("This can't be undone — export it first to keep a copy.%1")
@@ -486,14 +468,14 @@ bool ThemesPage::deleteTheme(const QString& id, bool ask) {
         return false;
     if (creatorOpen() && m_editor->editingId() == id) closeCreator();
     if (!Theme::instance().removeCustom(id)) return false;
-    SyntaxColors::instance().setOverridesFor(id, {});   // its note colors go with it
+    SyntaxColors::instance().setOverridesFor(id, {});
     toast(QStringLiteral("Theme “%1” deleted").arg(name), "trash");
     return true;
 }
 
 bool ThemesPage::renameTheme(const QString& id, const QString& name) {
     const Palette* p = Theme::instance().find(id);
-    if (!p || !p->custom()) return false;   // built-ins keep their names
+    if (!p || !p->custom()) return false;
     QString next = name;
     if (next.isEmpty()) {
         const auto asked = Library::askText(this, "Rename theme", "Name", p->name, "Rename");
@@ -502,7 +484,6 @@ bool ThemesPage::renameTheme(const QString& id, const QString& name) {
     }
     QString err;
     if (!Theme::instance().rename(id, next, &err)) { notifyError(err); return false; }
-    // The editor shows the new name, keeping whatever else is unsaved.
     if (creatorOpen() && m_editor->editingId() == id) {
         const bool wasDirty = m_editor->dirty();
         const Palette keep = m_editor->draft();
@@ -523,7 +504,7 @@ bool ThemesPage::renameTheme(const QString& id, const QString& name) {
 QString ThemesPage::duplicateTheme(const QString& id) {
     const QString copy = Theme::instance().duplicate(id);
     if (copy.isEmpty()) { notifyError("Couldn't duplicate the theme"); return {}; }
-    SyntaxColors::instance().setOverridesFor(copy, SyntaxColors::instance().overridesFor(id));   // note colors come along
+    SyntaxColors::instance().setOverridesFor(copy, SyntaxColors::instance().overridesFor(id));
     toast(QStringLiteral("“%1” created — a copy you can change").arg(Theme::instance().find(copy)->name), "copy");
     if (creatorOpen()) closeCreator();
     editTheme(copy);
@@ -564,8 +545,6 @@ QStringList ThemesPage::importThemeFiles(const QStringList& chosen) {
         const auto theme = Theme::fromFile(f.read(2 << 20), &why);
         if (!theme) { notifyError(QStringLiteral("%1 wasn't imported: %2").arg(file, why)); continue; }
         Palette p = theme->palette;
-        // A name already taken: your own theme can be replaced (asked first); a built-in or an
-        // extension's never is — the imported one gets a name of its own.
         const Palette* same = nullptr;
         for (const Palette& t : Theme::instance().themes()) if (t.name.compare(p.name, Qt::CaseInsensitive) == 0) same = &t;
         if (same && same->custom()) {
@@ -611,10 +590,9 @@ void ThemesPage::dropEvent(QDropEvent* e) {
     for (const QUrl& u : e->mimeData()->urls()) if (u.isLocalFile()) paths << u.toLocalFile();
     if (paths.isEmpty()) return;
     e->acceptProposedAction();
-    QTimer::singleShot(0, this, [this, paths] { importThemeFiles(paths); });   // after the drop: importing may ask
+    QTimer::singleShot(0, this, [this, paths] { importThemeFiles(paths); });
 }
 
-// Leaving Settings with unsaved theme changes keeps them in the editor; say so once.
 void ThemesPage::hideEvent(QHideEvent* e) {
     QWidget::hideEvent(e);
     if (editorDirty() && window() && window()->isVisible())

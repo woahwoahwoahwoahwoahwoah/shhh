@@ -34,7 +34,7 @@ QByteArray tempoBytes(quint32 us) {
     us = std::clamp<quint32>(us, 1, 0xFFFFFF);
     return QByteArray().append(char((us >> 16) & 0xFF)).append(char((us >> 8) & 0xFF)).append(char(us & 0xFF));
 }
-} // namespace
+}
 
 QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
     constexpr int ppq = 960;
@@ -46,8 +46,6 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
         first = t.notes.first().start;
         for (const Note& n : t.notes) first = std::min(first, n.start);
     }
-    // Where each moment falls, in beats: through the beats found, or at one steady tempo from
-    // the downbeat (from the first note when there's no beat at all).
     const bool follow = o.followBeat && b.steady();
     const double bpm = b.bpm > 0 ? b.bpm : 120.0;
     std::function<double(double)> beatOf;
@@ -59,12 +57,10 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
         const double anchor = b.isEmpty() ? first : b.times.value(b.downbeat, first);
         beatOf = [anchor, bpm](double s) { return (s - anchor) * bpm / 60.0; };
     }
-    // The first bar: the one the first note falls in.
     const double firstBeat = beatOf(first);
     const double origin = downbeat + per * std::floor((firstBeat - downbeat) / per + 1e-9);
     auto tickOf = [&](double s) { return qint64(std::llround((beatOf(s) - origin) * ppq)); };
 
-    // Track 0: the title, the time signature and the tempo map.
     QByteArray conductor;
     meta(conductor, 0, 0x03, o.title.toUtf8().left(120));
     meta(conductor, 0, 0x58, QByteArray().append(char(per)).append(char(2)).append(char(24)).append(char(8)));
@@ -73,7 +69,7 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
     for (const Note& n : t.notes) lastEnd = std::max(lastEnd, n.end);
     if (follow) {
         const int count = int(b.times.size());
-        auto interval = [&](int k) {   // seconds from beat k to beat k+1 (the spacing goes on past the ends)
+        auto interval = [&](int k) {
             if (k < 0) return b.times[1] - b.times[0];
             if (k >= count - 1) return b.times[count - 1] - b.times[count - 2];
             return b.times[k + 1] - b.times[k];
@@ -93,7 +89,6 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
     }
     meta(conductor, 0, 0x2F, {});
 
-    // Whose note it is, of those there are: a note with no color of its own goes with the nearer hand.
     QVector<int> parts;
     for (const Note& n : t.notes) if (n.hand >= 0 && !parts.contains(n.hand)) parts << n.hand;
     std::sort(parts.begin(), parts.end());
@@ -101,13 +96,11 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
     if (parts.isEmpty()) parts << 0;
     auto partOf = [&parts](const Note& n) { const int i = int(parts.indexOf(n.hand)); return i >= 0 ? i : n.midi < 60 ? 0 : int(parts.size()) - 1; };
 
-    // The piano. One pitch never overlaps itself: a note ends where the next of its
-    // pitch starts; the same pitch twice at the same moment sounds once.
-    struct Ev { qint64 tick; bool on; int pitch, velocity, part; };   // pitch < 0: the pedal of that number, pressed (velocity 127) or let go (0)
+    struct Ev { qint64 tick; bool on; int pitch, velocity, part; };
     QVector<Ev> evs;
     QVector<Note> notes = t.notes;
     std::stable_sort(notes.begin(), notes.end(), [](const Note& x, const Note& y) { return x.start != y.start ? x.start < y.start : x.midi < y.midi; });
-    QHash<int, int> open;   // pitch → index in evs of its last note-off
+    QHash<int, int> open;
     for (const Note& n : notes) {
         const int pitch = std::clamp(n.midi, 0, 127);
         const qint64 on = std::max<qint64>(0, tickOf(n.start));
@@ -140,7 +133,7 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& o, int* ppqOut) {
     chunk(file, "MThd", header);
     chunk(file, "MTrk", conductor);
     for (int part = 0; part < parts.size(); ++part) {
-        const int channel = part < 9 ? part : part + 1;   // (the tenth is the drums')
+        const int channel = part < 9 ? part : part + 1;
         QByteArray piano;
         meta(piano, 0, 0x03, parts.size() == 1 ? QByteArrayLiteral("Piano") : parts.size() == 2 ? (part ? QByteArrayLiteral("Right hand") : QByteArrayLiteral("Left hand"))
                                                                                               : QByteArrayLiteral("Part ") + QByteArray::number(part + 1));
@@ -204,7 +197,7 @@ Transcribe::SheetConversion toSheet(const Transcription& t, const Record& r, con
     o.followBeat = s.followBeat;
     o.title = nameFor(r);
     return Transcribe::sheetFromMidi(toMidi(t, o), r.sourceName.isEmpty() ? QStringLiteral("recording") : r.sourceName, nameFor(r),
-                                     s.foldOutOfRange, s.transpose, replaceSheetId, s.brackets);
+                                     s.foldOutOfRange, s.transpose, replaceSheetId, s.brackets, s.keys);
 }
 
 int quantize(Transcription* t, const QList<int>& ids, int division, double strength) {
@@ -230,4 +223,4 @@ int quantize(Transcription* t, const QList<int>& ids, int division, double stren
     return moved;
 }
 
-} // namespace Audio
+}

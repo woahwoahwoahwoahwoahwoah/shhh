@@ -13,8 +13,8 @@ namespace {
 constexpr int kDefaultHold = 30;
 constexpr int kMaxBindings = Preferences::kMaxKeys;
 
-const char* const kListKeys[] = {"keys/triggerList", "keys/restartList", "keys/repeatList", "keys/previousList", "keys/pauseList"};
-const char* const kLegacyKeys[] = {"keys/trigger", "keys/restart", "", "", ""};
+const char* const kListKeys[] = {"keys/triggerList", "keys/restartList", "keys/repeatList", "keys/previousList", "keys/pauseList", "keys/startList"};
+const char* const kLegacyKeys[] = {"keys/trigger", "keys/restart", "", "", "", ""};
 constexpr int kConfigVersion = 3;
 
 QList<quint32> readKeys(QSettings& s, const char* listKey, const char* legacyKey, quint32 fallback) {
@@ -25,7 +25,7 @@ QList<quint32> readKeys(QSettings& s, const char* listKey, const char* legacyKey
             const quint32 vk = v.trimmed().toUInt(&ok);
             if (ok && Keys::validate(vk).isEmpty() && !out.contains(vk)) out << vk;
         }
-    } else if (s.contains(legacyKey)) { // single binding saved by shhh 2.0
+    } else if (s.contains(legacyKey)) {
         const quint32 vk = s.value(legacyKey).toUInt();
         if (vk != Keys::kNone && Keys::validate(vk).isEmpty()) out << vk;
     } else if (fallback != Keys::kNone) {
@@ -53,7 +53,7 @@ QString joinKeys(const QList<quint32>& keys) {
     for (quint32 vk : keys) parts << QString::number(vk);
     return parts.join(',');
 }
-} // namespace
+}
 
 Preferences& Preferences::instance() {
     static Preferences p;
@@ -62,23 +62,19 @@ Preferences& Preferences::instance() {
 
 Preferences::Preferences() {
     QSettings& s = Paths::settings();
-    const quint32 defaults[] = {Keys::kDefaultTrigger, Keys::kDefaultRestart, Keys::kRepeat, Keys::kPrevious, Keys::kPause};
+    const quint32 defaults[] = {Keys::kDefaultTrigger, Keys::kDefaultRestart, Keys::kRepeat, Keys::kPrevious, Keys::kPause, Keys::kStart};
     const int savedVersion = s.value("config/version", 0).toInt();
     for (int a = 0; a < kActionCount; ++a) {
         m_keys[a] = readKeys(s, kListKeys[a], kLegacyKeys[a], defaults[a]);
-        for (int b = 0; b < a; ++b)   // no key may do two things
+        for (int b = 0; b < a; ++b)
             m_keys[a].removeIf([this, b](quint32 vk) { return m_keys[b].contains(vk); });
     }
     if (m_keys[0].isEmpty()) m_keys[0] << Keys::kDefaultTrigger;
-    // Migration to version 3: '-' plays the next note like '=', but only when the trigger keys
-    // are still the old default ('=' alone) and '-' isn't used for anything else.
     if (savedVersion < 3 && m_keys[0] == QList<quint32>{Keys::kDefaultTrigger} && !isAnyBound(Keys::kMinus))
         m_keys[0] << Keys::kMinus;
     if (!s.contains("config/version") && !s.contains(kListKeys[0]) && !isAnyBound(Keys::kMinus) && m_keys[0].size() < kMaxBindings
         && !m_keys[0].contains(Keys::kMinus))
-        m_keys[0] << Keys::kMinus;   // a new installation: '-' and '='
-    // Automatic is the default. Settings from before it was saved the old default (Manual) whether
-    // or not it was chosen, so they start in Automatic once; a mode chosen after that is kept.
+        m_keys[0] << Keys::kMinus;
     m_playbackMode = modeFromKey(s.value("playback/mode", "automatic").toString());
     m_detail = DetailLevel(std::clamp(s.value("ui/detailLevel", 0).toInt(), 0, 2));
     m_speed = std::clamp(s.value("playback/speed", 100).toInt(), kSpeedMin, kSpeedMax);
@@ -92,7 +88,6 @@ Preferences::Preferences() {
     for (const QString& v : s.value("repeater/keys").toString().split(',', Qt::SkipEmptyParts))
         if (const quint32 vk = v.toUInt(); vk && isTrigger(vk) && !m_repeater.keys.contains(vk)) m_repeater.keys << vk;
     m_previousPlays = s.value("keys/previousPlays", true).toBool();
-    // Original timing is the default until the timing is switched by hand.
     m_originalChosen = s.value("playback/originalChosen", false).toBool();
     m_original = m_originalChosen ? s.value("playback/original", true).toBool() : true;
     m_holdNote = s.value("keys/holdNote", true).toBool();
@@ -101,8 +96,6 @@ Preferences::Preferences() {
     m_holdToRun = s.value("playback/holdToRun", false).toBool();
     m_manualHoldToPlay = s.value("playback/manualHoldToPlay", false).toBool();
     m_instantPress = s.value("playback/instantPress", false).toBool();
-    // Scheduling belongs to Automatic and is on by default (version 2). Settings saved before that
-    // hold the old default (off), not a choice: they're turned on once.
     m_autoScheduling = s.value("playback/autoScheduling", true).toBool();
     m_autoResume = s.value("playback/autoResume", true).toBool();
     if (s.value("playback/schedulingVersion", 1).toInt() < 2) m_autoScheduling = true;
@@ -112,6 +105,16 @@ Preferences::Preferences() {
     m_autoCountdown = std::clamp(s.value("playback/autoCountdown", 3).toInt(), 0, 10);
     m_keepInRange = s.value("pitch/keepInRange", true).toBool();
     m_chordKeyLengths = s.value("playback/chordKeyLengths", true).toBool();
+    m_noDoubles = s.value("playback/noDoubles", false).toBool();
+    m_sustain = s.value("playback/sustain", false).toBool();
+    m_sustainCutoffMs = std::clamp(s.value("playback/sustainCutoffMs", 4000).toInt(), kSustainMinMs, kSustainMaxMs);
+    m_fullKeyboard = s.value("midi/keys88", false).toBool();
+    m_velocity = QJsonDocument::fromJson(s.value("midi/velocity").toByteArray()).object();
+    m_keepMidiPlaying = s.value("midi/keepPlaying", true).toBool();
+    m_smartTranspose = s.value("pitch/smartTranspose", false).toBool();
+    m_checkUpdates = s.value("updates/check", true).toBool();
+    m_skippedUpdate = s.value("updates/skip").toString();
+    m_onboarded = s.value("onboarding/done", s.contains("playback/mode")).toBool();
     m_historyOn = s.value("history/enabled", true).toBool();
     m_historyDays = s.value("history/retentionDays", 0).toInt();
     if (!historyRetentionChoices().contains(m_historyDays)) m_historyDays = 0;
@@ -130,7 +133,6 @@ Preferences::Preferences() {
     }
     m_activeProfile = s.value("profiles/active").toString();
     if (m_activeProfile.isEmpty()) {
-        // Settings from before profiles existed become a profile of their own.
         const int hold = std::clamp(s.value("playback/holdMs", kDefaultHold).toInt(), 5, 500);
         const int repeat = std::clamp(s.value("playback/repeat", 1).toInt(), 1, 10);
         m_activeProfile = "normal";
@@ -170,7 +172,7 @@ void Preferences::save() {
     if (m_batch > 0) { m_pendingSave = true; return; }
     m_pendingSave = false;
     QSettings& s = Paths::settings();
-    m_repeater.keys.removeIf([this](quint32 vk) { return !isTrigger(vk); });   // a key no longer a trigger can't repeat
+    m_repeater.keys.removeIf([this](quint32 vk) { return !isTrigger(vk); });
     for (int a = 0; a < kActionCount; ++a) s.setValue(kListKeys[a], joinKeys(m_keys[a]));
     s.setValue("config/version", kConfigVersion);
     s.setValue("playback/mode", modeKey(m_playbackMode));
@@ -201,6 +203,20 @@ void Preferences::save() {
     s.setValue("playback/autoCountdown", m_autoCountdown);
     s.setValue("pitch/keepInRange", m_keepInRange);
     s.setValue("playback/chordKeyLengths", m_chordKeyLengths);
+    s.setValue("playback/noDoubles", m_noDoubles);
+    s.setValue("playback/sustain", m_sustain);
+    s.setValue("playback/sustainCutoffMs", m_sustainCutoffMs);
+    s.setValue("midi/keys88", m_fullKeyboard);
+    s.setValue("midi/velocity", QJsonDocument(m_velocity).toJson(QJsonDocument::Compact));
+    s.setValue("midi/keepPlaying", m_keepMidiPlaying);
+    s.setValue("pitch/smartTranspose", m_smartTranspose);
+    s.remove("midi/smartTranspose");
+    s.remove("midi/outputDelayMs");
+    s.remove("midi/inputMinVelocity");
+    s.remove("midi/inputGuardMs");
+    s.setValue("updates/check", m_checkUpdates);
+    s.setValue("updates/skip", m_skippedUpdate);
+    s.setValue("onboarding/done", m_onboarded);
     s.setValue("history/enabled", m_historyOn);
     s.setValue("history/retentionDays", m_historyDays);
     s.setValue("playback/queue", m_queue.join(','));
@@ -247,6 +263,7 @@ QString Preferences::actionName(Action a) {
     case Action::Repeat: return QStringLiteral("Repeat note");
     case Action::Previous: return QStringLiteral("Previous note");
     case Action::Pause: return QStringLiteral("Pause / resume");
+    case Action::Start: return QStringLiteral("Start / Stop Autoplayer");
     }
     return {};
 }
@@ -332,8 +349,6 @@ NaturalPlaying NaturalPlaying::fromJson(const QJsonObject& o) {
     n.doublePercent = std::clamp(o.value("doublePercent").toInt(0), 0, 10);
     n.difficultyMisses = o.value("difficultyMisses").toBool(false);
     n.difficultyStrength = std::clamp(o.value("difficultyStrength").toInt(50), 0, 100);
-    // Manual's own. Settings saved before it had them shared Automatic's ("in Manual playback
-    // too", on by default): Manual starts from those, on when that was.
     const bool earlier = !o.contains("manual");
     const QJsonObject m = earlier ? o : o.value("manual").toObject();
     n.manual.enabled = earlier ? n.enabled && o.value("manualToo").toBool(true) : m.value("enabled").toBool(false);
@@ -398,7 +413,6 @@ AnyKeyInput AnyKeyInput::fromJson(const QJsonObject& o) {
     a.enabled = o.value("enabled").toBool(false);
     const QString k = o.value("keys").toString();
     a.keys = k == QLatin1String("letters") ? KeySet::Letters : k == QLatin1String("custom") ? KeySet::Custom : KeySet::Piano;
-    // Your own keys: each typed once, letters as lowercase, no spaces.
     QString clean;
     for (const QChar c : o.value("custom").toString().left(64)) {
         const QChar l = c.toLower();
@@ -439,6 +453,19 @@ void Preferences::setAutoCountdownSec(int seconds) {
 }
 void Preferences::setKeepInRange(bool on) { if (on != m_keepInRange) { m_keepInRange = on; save(); } }
 void Preferences::setChordKeyLengths(bool on) { if (on != m_chordKeyLengths) { m_chordKeyLengths = on; save(); } }
+void Preferences::setNoDoubles(bool on) { if (on != m_noDoubles) { m_noDoubles = on; save(); } }
+void Preferences::setSimulateSustain(bool on) { if (on != m_sustain) { m_sustain = on; save(); } }
+void Preferences::setSustainCutoffMs(int ms) {
+    ms = std::clamp(ms, kSustainMinMs, kSustainMaxMs);
+    if (ms != m_sustainCutoffMs) { m_sustainCutoffMs = ms; save(); }
+}
+void Preferences::setFullKeyboard(bool on) { if (on != m_fullKeyboard) { m_fullKeyboard = on; save(); } }
+void Preferences::setVelocity(const QJsonObject& v) { if (v != m_velocity) { m_velocity = v; save(); } }
+void Preferences::setKeepMidiPlaying(bool on) { if (on != m_keepMidiPlaying) { m_keepMidiPlaying = on; save(); } }
+void Preferences::setSmartTranspose(bool on) { if (on != m_smartTranspose) { m_smartTranspose = on; save(); } }
+void Preferences::setCheckUpdates(bool on) { if (on != m_checkUpdates) { m_checkUpdates = on; save(); } }
+void Preferences::setSkippedUpdate(const QString& version) { if (version != m_skippedUpdate) { m_skippedUpdate = version; save(); } }
+void Preferences::setOnboarded(bool on) { if (on != m_onboarded) { m_onboarded = on; save(); } }
 void Preferences::setHistoryEnabled(bool on) { if (on != m_historyOn) { m_historyOn = on; save(); } }
 void Preferences::setHistoryRetentionDays(int days) {
     if (!historyRetentionChoices().contains(days) || days == m_historyDays) return;
@@ -543,7 +570,6 @@ void Preferences::setOctave(int octaves) {
     if (octaves != m_octave) { m_octave = octaves; save(); }
 }
 
-// ---------------------------------------------------------------- profiles
 QVector<PlaybackProfile> Preferences::profiles() const { return builtinProfiles() + m_custom; }
 
 PlaybackProfile Preferences::activeProfile() const {
@@ -614,7 +640,6 @@ bool Preferences::removeProfile(const QString& id) {
 void Preferences::editActive(const std::function<void(PlaybackProfile&)>& change) {
     PlaybackProfile* p = customProfile(m_activeProfile);
     if (!p) {
-        // A built-in profile stays as shipped: the change goes into a copy called "Custom".
         PlaybackProfile copy = activeProfile();
         change(copy);
         m_activeProfile = createProfile(QStringLiteral("Custom"), copy);
@@ -630,7 +655,6 @@ void Preferences::setHoldMs(int ms) { editActive([ms](PlaybackProfile& p) { p.ho
 void Preferences::setRepeat(int times) { editActive([times](PlaybackProfile& p) { p.repeat = times; }); }
 void Preferences::setRunSpacingMs(int ms) { editActive([ms](PlaybackProfile& p) { p.runSpacingMs = ms; }); }
 
-// ----------------------------------------------------------------- startup
 void Preferences::setStartPage(const QString& page) {
     if (!QStringList{"dashboard", "autoplayer", "sheets", "last"}.contains(page) || page == m_startPage) return;
     m_startPage = page;
@@ -640,7 +664,7 @@ void Preferences::setStartPage(const QString& page) {
 void Preferences::setLastPage(const QString& page) {
     if (page == m_lastPage || page.isEmpty()) return;
     m_lastPage = page;
-    Paths::settings().setValue("startup/lastPage", page);   // frequent and cosmetic: no changed() storm
+    Paths::settings().setValue("startup/lastPage", page);
 }
 
 void Preferences::setReopenLastSheet(bool on) { if (on != m_reopenLast) { m_reopenLast = on; save(); } }
@@ -666,6 +690,7 @@ void Preferences::resetPlayback() {
     m_keys[2] = {Keys::kRepeat};
     m_keys[3] = {Keys::kPrevious};
     m_keys[4] = {Keys::kPause};
+    m_keys[5] = {Keys::kStart};
     m_playbackMode = PlaybackMode::Automatic;
     m_speed = 100;
     m_repeater = KeyRepeater{};
@@ -682,10 +707,16 @@ void Preferences::resetPlayback() {
     m_autoCountdown = 3;
     m_keepInRange = true;
     m_chordKeyLengths = true;
+    m_noDoubles = false;
+    m_sustain = false;
+    m_sustainCutoffMs = 4000;
+    m_fullKeyboard = false;
+    m_velocity = {};
+    m_keepMidiPlaying = true;
+    m_smartTranspose = false;
     m_startDelay = 0;
     m_original = true;
     m_originalChosen = false;
-    // Humanization off, as in a new installation (its amounts stay as you tuned them).
     m_natural.enabled = false;
     m_natural.manual.enabled = false;
     m_activeProfile = "normal";

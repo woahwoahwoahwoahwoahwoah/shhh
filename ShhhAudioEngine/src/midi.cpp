@@ -106,7 +106,7 @@ void delta(std::vector<Byte>& bytes, int64_t ticks) {
 bool earlier(const Note& a, const Note& b) {
     return std::tie(a.start, a.end, a.pitch) < std::tie(b.start, b.end, b.pitch);
 }
-} // namespace
+}
 
 Notes resolveOverlaps(Notes notes) {
     std::stable_sort(notes.begin(), notes.end(), earlier);
@@ -208,7 +208,6 @@ void writeMidi(const Path& path, const Notes& notes) {
     }
     std::stable_sort(events.begin(), events.end(),
                      [](auto& a, auto& b) { return a.tick != b.tick ? a.tick < b.tick : a.b < b.b; });
-    // Format 0, 960 ticks per quarter note, 120 BPM and acoustic grand piano.
     std::vector<Byte> data = {0, 255, 81, 3, 7, 161, 32, 0, 192, 0};
     int64_t tick = 0;
     for (auto e : events) {
@@ -228,4 +227,4 @@ void writeMidi(const Path& path, const Notes& notes) {
     file.write(reinterpret_cast<const char*>(data.data()), data.size());
     file.close();
 }
-} // namespace ShhhAudioEngine
+}

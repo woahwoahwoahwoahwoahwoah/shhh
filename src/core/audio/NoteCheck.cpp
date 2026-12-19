@@ -14,8 +14,6 @@ constexpr double kPi = 3.14159265358979323846;
 
 double frequency(int midi) { return 440.0 * std::pow(2.0, (midi - 69) / 12.0); }
 double decibels(double ratio) { return 20.0 * std::log10(std::max(ratio, 1e-9)); }
-// A string's overtones are a little sharper than whole multiples: the more so the higher the
-// overtone, and the higher the string.
 double partialOf(int midi, int h) {
     const double stretch = std::clamp(0.00012 * std::exp((midi - 45) * 0.05), 0.00008, 0.0007);
     return h * frequency(midi) * std::sqrt(1.0 + stretch * h * h);
@@ -27,7 +25,6 @@ QString clockText(double s) {
 }
 QString msText(double s) { return QStringLiteral("%1 ms").arg(int(std::lround(std::abs(s) * 1000))); }
 
-// Magnitude spectra of pieces of the recording, the last few kept: notes of a chord ask for the same ones.
 class Spectra {
 public:
     explicit Spectra(const QVector<qint16>& x) : m_x(x), m_slots(kSlots) {}
@@ -103,10 +100,9 @@ private:
     std::vector<float> m_re, m_im;
 };
 
-// How far off a wrongly heard key usually is: octaves, a semitone, an octave and a fifth.
 const QVector<int> kUsualMistakes{12, -12, 1, -1, 24, 19, -19};
 
-struct Peak { double level = 0; double contrast = 0; bool top = false; };   // its strength; over its surroundings (dB); a peak of its own
+struct Peak { double level = 0; double contrast = 0; bool top = false; };
 
 double levelAt(const std::vector<float>& mag, int n, double f) {
     const double bin = double(kSampleRate) / n;
@@ -126,7 +122,6 @@ Peak peakAt(const std::vector<float>& mag, int n, double f) {
     for (int i = from; i <= to; ++i) if (mag[size_t(i)] > mag[size_t(best)]) best = i;
     p.level = mag[size_t(best)];
     p.top = mag[size_t(best)] >= mag[size_t(best - 1)] && mag[size_t(best)] >= mag[size_t(best + 1)];
-    // What's around it: the middle of the strengths within about a sixth of its frequency either side.
     float around[64];
     int count = 0;
     const int reach = std::clamp(int(0.16 * best), 8, 200), step = std::max(1, reach / 24);
@@ -141,8 +136,6 @@ Peak peakAt(const std::vector<float>& mag, int n, double f) {
     return p;
 }
 
-// Whether one of `others`' overtones falls within `apart` hertz of `f`. How far a string's overtones
-// are stretched differs from piano to piano: the higher ones could be anywhere near.
 bool explained(double f, double apart, const QVector<int>& others) {
     for (int m : others) {
         const double g0 = frequency(m);
@@ -154,13 +147,13 @@ bool explained(double f, double apart, const QVector<int>& others) {
 }
 
 struct Support {
-    double score = 0;        // 0–1: how much of what its sound should show is there and new
-    int own = 0;             // overtones no other note explains
+    double score = 0;
+    int own = 0;
     int present = 0, rising = 0;
-    int alone = 0;           // present, and no note sounding could have left them there
-    int lowest = 0;          // the lowest of its own overtones (1: its fundamental)
-    double rise = 0;         // dB, the own ones on average
-    bool known = false;      // there was something to measure
+    int alone = 0;
+    int lowest = 0;
+    double rise = 0;
+    bool known = false;
 };
 
 class Checker {
@@ -177,9 +170,6 @@ private:
     using Stopped = std::function<bool()>;
     using Tell = std::function<void(double)>;
 
-    // The other keys around a moment: all that sound, and of those the ones struck at it (or so shortly
-    // before that the sound "before" doesn't hold them yet). Only these can be why an overtone rises:
-    // a note held on only fades.
     struct Others { QVector<int> all, struck; };
     Others othersAt(double start, int exceptId, double window) const {
         Others o;
@@ -196,7 +186,6 @@ private:
         return o;
     }
 
-    // The keys struck within a moment's reach: an overtone shared with one of them can't time a note.
     QVector<int> struckAround(double at, int midi, int exceptId) const {
         QVector<int> keys;
         const auto from = std::lower_bound(m_notes.cbegin(), m_notes.cend(), at - 0.15, [](const Note& n, double v) { return n.start < v; });
@@ -209,10 +198,7 @@ private:
         return midi < 55 && length > 0.3 ? 8192 : 4096;
     }
 
-    // How far the sound right after `start`, against the sound right before it, is this key's.
     Support support(int midi, double start, double length, int exceptId) { return support(midi, start, length, othersAt(start, exceptId, windowFor(midi, length) / double(kSampleRate))); }
-    // `ringing`: overtones a key held on from before shares may be measured against as well, where they rose
-    // here (it only fades, so it isn't what made them). Only when nothing else says anything.
     Support support(int midi, double start, double length, Others others, bool ringing = false) {
         Support out;
         others.all.removeAll(midi);
@@ -220,7 +206,7 @@ private:
         const int n = windowFor(midi, length);
         const double bin = double(kSampleRate) / n, f0 = frequency(midi);
         const qint64 moment = qint64(start * kSampleRate);
-        const std::vector<float> after = m_spectra.at(n, moment + 128);   // (a copy: the next one may take its place)
+        const std::vector<float> after = m_spectra.at(n, moment + 128);
         const std::vector<float>& before = m_spectra.at(n, moment - n - 256);
         const double loudest = *std::max_element(after.begin() + 2, after.end());
         if (loudest < 1e-4) return out;
@@ -249,9 +235,6 @@ private:
             out.score = weights > 0 ? sum / weights : 0;
             return out;
         }
-        // All of its overtones are those of a note struck with it (an octave above it, say). Struck as well,
-        // they stand out of that note's row: stronger than the ones between them. Every note that could
-        // make them has its say: the least of those is what's left for this key.
         double least = 99;
         for (int m : others.struck) {
             const double g0 = frequency(m);
@@ -268,7 +251,7 @@ private:
                     if (g > top) continue;
                     QVector<int> rest = ringing ? others.struck : others.all;
                     rest.removeAll(m);
-                    if (explained(g, std::max(2.4 * bin, g * 0.012), rest)) continue;   // (another note's as well: it says nothing)
+                    if (explained(g, std::max(2.4 * bin, g * 0.012), rest)) continue;
                     if (ringing && decibels(std::max(levelAt(after, n, g), 1e-6) / std::max(levelAt(before, n, g), 1e-6)) < 4) continue;
                     beside += decibels(std::max(levelAt(after, n, g), 1e-5));
                     ++known;
@@ -286,8 +269,6 @@ private:
         return out;
     }
 
-    // When the key's sound really starts, near `start`: the steepest rise of its own overtones.
-    // `strength`: how steep, in dB over 23 ms. False when it can't be told apart from other notes.
     bool onset(int midi, double start, double reach, const QVector<int>& others, double* when, double* strength) {
         constexpr int n = 1024, hop = 64;
         const double bin = double(kSampleRate) / n, f0 = frequency(midi);
@@ -311,7 +292,7 @@ private:
         int best = -1;
         double most = 0;
         for (int i = 4; i + 4 < energy.size(); ++i)
-            if (const double d = energy[i + 4] - energy[i - 4]; d > most) { most = d; best = i; }   // over 8 hops: 23 ms
+            if (const double d = energy[i + 4] - energy[i - 4]; d > most) { most = d; best = i; }
         if (best < 0) return false;
         *when = double(center + qint64(best - steps - 8) * hop) / kSampleRate;
         *strength = most;
@@ -342,15 +323,14 @@ private:
     const Activations& m_a;
     Settings m_s;
     Spectra m_spectra;
-    QVector<Note> m_notes;                      // by start
+    QVector<Note> m_notes;
     double m_longest = 0;
-    QHash<int, Support> m_seen;                 // how far each note is in the sound
-    QSet<int> m_settled;                        // notes a finding already concerns
-    QVector<Finding::Change> m_right;           // marked doubtful, and plainly there
-    QVector<QPair<double, int>> m_taken;        // moments and keys findings already speak for
+    QHash<int, Support> m_seen;
+    QSet<int> m_settled;
+    QVector<Finding::Change> m_right;
+    QVector<QPair<double, int>> m_taken;
 };
 
-// Every note: is it in the sound, and is it that key?
 void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const Tell& tell) {
     for (int i = 0; i < m_notes.size() && !stopped(); ++i) {
         if (i % 32 == 0) tell(0.45 * i / double(m_notes.size()));
@@ -359,8 +339,6 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
         m_seen.insert(x.id, s);
         if (x.edited || x.added || !s.known) continue;
         const bool doubted = x.confidence != Confidence::High;
-        // Its overtones may be there as every second or third one of a lower key's: then those between
-        // them start too, and nothing is left for it to have made.
         int lower = 0;
         Support between;
         const Others around = othersAt(x.start, x.id, windowFor(x.midi, x.length()) / double(kSampleRate));
@@ -399,7 +377,6 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
             continue;
         }
         if (s.score > 0.3) continue;
-        // Barely anything of its own. Another key's sound instead? The usual mistakes: an octave, a semitone.
         int better = 0;
         Support best;
         if (s.own >= 2)
@@ -426,7 +403,6 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
             m_taken << qMakePair(x.start, better);
             continue;
         }
-        // Or nothing but another note's overtones.
         int under = 0;
         double louder = 0;
         for (const Note& m : m_notes) {
@@ -437,8 +413,6 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
         if (s.score > 0.12 || x.attack > 0.93) continue;
         if (!under) {
             if (!doubted || s.own < 3) continue;
-            // The same key may still ring from before: then its overtones are there, and don't rise much when
-            // it's struck again. That says nothing against a note heard well.
             const double window = windowFor(x.midi, x.length()) / double(kSampleRate);
             bool rang = false;
             if (s.alone >= 2 && x.strength >= 0.55) for (int j = i - 1; j >= 0 && m_notes[j].start > x.start - m_longest - window - 0.1; --j) rang |= m_notes[j].midi == x.midi && m_notes[j].end > x.start - window;
@@ -447,10 +421,9 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
         Finding f;
         f.kind = Finding::Kind::Extra;
         f.at = x.start;
-        // Octaves in the left hand are how pianos are played, and can't be told from overtones by their sound.
         const bool bassOctave = under && x.midi == under + 12 && under < 52;
         f.sure = std::clamp((under ? 0.62 : 0.5) + (doubted ? 0.14 : -0.1) + (0.12 - s.score) + 0.25 * (0.8 - x.attack) - 0.9 * std::max(0.0, x.strength - 0.55) - (bassOctave ? 0.2 : 0.0), 0.3, 0.95);
-        if (!f.likely()) continue;                               // (not sure enough to doubt a note the model heard)
+        if (!f.likely()) continue;
         f.title = QStringLiteral("%1 probably wasn't played").arg(x.name());
         f.why = under ? QStringLiteral("What's heard of it is no more than %1's own overtones would make, and %1 starts with it.").arg(noteName(under))
                       : QStringLiteral("None of its own overtones start here in the recording.");
@@ -463,7 +436,6 @@ void Checker::checkPitches(QVector<Finding>& out, const Stopped& stopped, const 
     }
 }
 
-// What the model half-heard and left out: kept only where the recording itself shows it.
 void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const Tell& tell) {
     const int frames = m_a.frames;
     if (frames < 3 || m_a.note.size() != qsizetype(frames) * kKeys || m_a.onset.size() != qsizetype(frames) * kKeys) return;
@@ -476,14 +448,14 @@ void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const T
         for (int k = lo; k <= hi; ++k) {
             const int v = now[k];
             if (v < 0.28 * starts || v < was[k] || v <= next[k]) continue;
-            int most = 0;                                        // how strongly the key then sounds
+            int most = 0;
             for (int g = f; g < std::min(frames, f + 9); ++g) most = std::max(most, int(m_a.noteRow(g)[k]));
             if (most < 0.45 * sounds) continue;
             all << Candidate{f, k, 0.6 * std::min(1.0, v / starts) + 0.4 * std::min(1.0, most / sounds)};
         }
     }
     std::sort(all.begin(), all.end(), [](const Candidate& p, const Candidate& q) { return p.heard != q.heard ? p.heard > q.heard : p.frame != q.frame ? p.frame < q.frame : p.key < q.key; });
-    QHash<int, QVector<int>> onKey;                              // the notes on each key
+    QHash<int, QVector<int>> onKey;
     for (int i = 0; i < m_notes.size(); ++i) onKey[m_notes[i].midi] << i;
     QHash<int, int> perWindow;
     for (int i = 0; i < all.size() && !stopped(); ++i) {
@@ -500,8 +472,7 @@ void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const T
             if (n.start > at && (!next || n.start < next->start)) next = &n;
         }
         for (const auto& t : m_taken) there |= t.second == midi && std::abs(t.first - at) < 0.075;
-        if (there || ++perWindow[int(at * 8)] > 10) continue;    // (a burst of noise isn't music)
-        // How long it goes on sounding.
+        if (there || ++perWindow[int(at * 8)] > 10) continue;
         int end = c.frame + 1, quiet = 0;
         while (end < frames && quiet < 6) { quiet = m_a.noteRow(end)[c.key] < 0.6 * sounds ? quiet + 1 : 0; ++end; }
         double until = std::max(at + m_s.shortestMs / 1000.0, frameTime(end - quiet));
@@ -511,7 +482,6 @@ void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const T
         if (!s.known) continue;
         if (during) {
             if (during->edited || during->added || at - during->start < 0.09 || m_settled.contains(during->id)) continue;
-            // Struck again while it sounds: its overtones jump up once more.
             double when = at, strength = 0;
             if (!onset(midi, at, 0.05, struckAround(at, midi, during->id), &when, &strength) || strength < 7 || s.rising < 2 || s.rise < 4) continue;
             if (when - during->start < 0.06 || during->end - when < 0.04) continue;
@@ -533,22 +503,17 @@ void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const T
             m_taken << qMakePair(at, midi);
             continue;
         }
-        // A semitone from a note starting right there is nearly always that note's own spread.
         bool beside = false;
         for (int d : {-1, 1}) for (int j : onKey.value(midi + d)) beside |= std::abs(m_notes[j].start - at) < 0.06;
-        // Overtones only it can make, plainly starting here: at least two, or its fundamental alone. Those
-        // it shares with a note struck with it say nothing: that one makes them anyway.
         const bool shown = s.own >= 2 ? s.rising >= 2 && s.score >= 0.45 : s.own == 1 && s.lowest == 1 && s.score >= 0.8 && c.heard >= 0.95;
         if (!shown || c.heard < 0.8 || (beside && s.score < 0.85)) continue;
-        // Low keys a semitone apart nearly coincide: the one the sound fits best, or none.
         bool nearer = false;
         if (midi < 52) for (int d : {-1, 1}) { const Support o = support(midi + d, at, until - at, 0); nearer |= o.own >= s.own && o.score >= s.score; }
         if (nearer) continue;
-        // Its start, measured; with the notes it starts with, if there are any, so a chord stays one.
         double started = at, strength = 0;
         const bool measured = onset(midi, at, 0.07, struckAround(at, midi, 0), &started, &strength) && strength >= 9;
         if (!measured) started = at;
-        const double reach = measured ? 0.03 : 0.06;             // (low notes are heard late)
+        const double reach = measured ? 0.03 : 0.06;
         const Note* with = nullptr;
         for (const Note& n : m_notes) if (std::abs(n.start - started) < reach && (!with || std::abs(n.start - started) < std::abs(with->start - started))) with = &n;
         if (with) started = with->start;
@@ -575,7 +540,6 @@ void Checker::findMissing(QVector<Finding>& out, const Stopped& stopped, const T
     }
 }
 
-// A key that wasn't played where another is missing, the usual mistake apart: one wrong note, not two.
 void Checker::joinPitches(QVector<Finding>& out) const {
     for (int i = 0; i < out.size(); ++i) {
         if (out[i].kind != Finding::Kind::Extra) continue;
@@ -603,7 +567,6 @@ void Checker::joinPitches(QVector<Finding>& out) const {
     }
 }
 
-// When they start, and which start together.
 void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Tell& tell) {
     struct Measured { bool known = false; double when = 0, strength = 0; };
     QVector<Measured> at(m_notes.size());
@@ -612,14 +575,12 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
         const Note& x = m_notes[i];
         const Support s = m_seen.value(x.id);
         if (!s.known || s.score < 0.45 || !s.own) continue;
-        // Other notes of the same moment: overtones shared with them say nothing of this one.
         const QVector<int> others = struckAround(x.start, x.midi, x.id);
         Measured m;
         m.known = onset(x.midi, x.start, 0.12, others, &m.when, &m.strength) && m.strength >= 9;
         at[i] = m;
     }
     if (stopped()) return;
-    // The model's clock and this one's differ by a hair, the same for every note: taken out.
     QVector<double> offsets;
     for (int i = 0; i < m_notes.size(); ++i) if (at[i].known) offsets << at[i].when - m_notes[i].start;
     double usual = 0;
@@ -627,7 +588,6 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
         std::nth_element(offsets.begin(), offsets.begin() + offsets.size() / 2, offsets.end());
         usual = std::clamp(offsets[offsets.size() / 2], -0.03, 0.03);
     }
-    // Notes written close together but not as one moment: one chord, if they sound as one.
     const double tolerance = Midi::Options{}.chordToleranceMs / 1000.0;
     for (int i = 0; i < m_notes.size();) {
         int j = i + 1;
@@ -638,7 +598,7 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
             double first = 1e9, last = -1e9;
             bool free = true, repeats = false;
             QSet<int> keys;
-            QHash<int, int> votes;                               // the moment most of them have
+            QHash<int, int> votes;
             int best = i;
             for (int k = i; k < j; ++k) {
                 const Note& n = m_notes[k];
@@ -675,13 +635,12 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
         }
         i = j;
     }
-    // And notes that start at another moment than written.
     for (int i = 0; i < m_notes.size(); ++i) {
         const Note& x = m_notes[i];
         if (!at[i].known || at[i].strength < 12 || x.edited || x.added || m_settled.contains(x.id)) continue;
         const double off = at[i].when - usual - x.start;
         if (std::abs(off) < 0.045 || x.start + off < 0) continue;
-        bool room = x.end - (x.start + off) >= 0.04;             // not past its own end, nor onto the same key's neighbors
+        bool room = x.end - (x.start + off) >= 0.04;
         for (int j = std::max(0, i - 40); j < std::min(int(m_notes.size()), i + 40); ++j)
             room &= j == i || m_notes[j].midi != x.midi || std::abs(m_notes[j].start - (x.start + off)) > 0.09;
         if (!room) continue;
@@ -713,7 +672,6 @@ QVector<Finding> Checker::run(const std::atomic_bool* cancel, const std::functio
         f.kind = Finding::Kind::Right;
         f.at = m_right.first().start;
         f.sure = 0.9;
-        // (A note another finding moves or splits isn't "right as it is".)
         for (const Finding::Change& c : m_right) if (!m_settled.contains(c.id)) f.changes << c;
         const int count = int(f.changes.size());
         f.title = count == 1 ? QStringLiteral("%1, marked unsure, is right").arg(noteName(f.changes.first().midi)) : QStringLiteral("%1 notes marked unsure are right").arg(count);
@@ -726,7 +684,7 @@ QVector<Finding> Checker::run(const std::atomic_bool* cancel, const std::functio
     tell(1.0);
     return out;
 }
-} // namespace
+}
 
 QVector<int> Finding::notes() const {
     QVector<int> ids;
@@ -743,14 +701,14 @@ QVector<Finding> checkNotes(const Transcription& t, const Activations& a, const 
 bool stillApplies(const Transcription& t, const Finding& f) {
     bool unchecked = false;
     for (const Finding::Change& c : f.changes) {
-        if (!c.id) {   // a new note: not when it's there by now
+        if (!c.id) {
             for (const Note& n : t.notes) if (n.midi == c.midi && std::abs(n.start - c.start) < 0.03) return false;
             continue;
         }
         const Note* n = t.find(c.id);
         if (!n || n->midi != c.wasMidi || std::abs(n->start - c.wasStart) > 0.0005 || std::abs(n->end - c.wasEnd) > 0.0005) return false;
         if (f.kind == Finding::Kind::Right) unchecked |= !n->edited;
-        else if (n->edited) return false;   // you've been there since
+        else if (n->edited) return false;
     }
     return !f.changes.isEmpty() && (f.kind != Finding::Kind::Right || unchecked);
 }
@@ -782,4 +740,4 @@ bool applyFinding(Transcription* t, const Finding& f) {
     return true;
 }
 
-} // namespace Audio
+}

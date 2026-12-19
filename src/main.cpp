@@ -23,8 +23,12 @@
 #include "ui/components/Feedback.h"
 #include "ui/shell/TopBar.h"
 #include "ui/shell/Tray.h"
+#include "ui/shell/AboutDialog.h"
+#include "core/Updates.h"
+#include "core/library/SheetLibrary.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QScreen>
@@ -43,9 +47,6 @@
 
 #ifdef Q_OS_WIN
 namespace {
-// One shhh per data folder. Starting it again (from the Start menu, a shortcut, Explorer)
-// brings the running one forward, even from the tray, instead of starting a second copy
-// with its own tray icon and keyboard hook.
 UINT showMessage() {
     static const UINT m = RegisterWindowMessageW(L"shhh.show-running-instance");
     return m;
@@ -53,8 +54,6 @@ UINT showMessage() {
 WPARAM instanceKey() {
     return WPARAM(qHash(QDir(Paths::dataDir()).absolutePath().toLower()) & 0x7FFFFFFF);
 }
-// The copy that was started again waits on this event: the running one sets it once its
-// window is in front, so the new copy knows it worked (or tells the user it didn't).
 std::wstring shownEventName() { return QStringLiteral("Local\\shhh-shown-%1").arg(quint64(instanceKey())).toStdWString(); }
 void confirmShown() {
     const std::wstring name = shownEventName();
@@ -65,7 +64,6 @@ void confirmShown() {
 }
 class ShowRequestFilter : public QAbstractNativeEventFilter {
 public:
-    // Requests that arrive while shhh is still starting are answered once the window exists.
     void setOnShow(std::function<void()> fn) {
         m_onShow = std::move(fn);
         if (m_pending && m_onShow) { m_pending = false; QTimer::singleShot(0, m_onShow); }
@@ -73,7 +71,7 @@ public:
     bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override {
         const MSG* msg = static_cast<MSG*>(message);
         if (msg->message != showMessage() || msg->wParam != instanceKey()) return false;
-        if (m_onShow) QTimer::singleShot(0, m_onShow);   // once per broadcast, outside the native handler
+        if (m_onShow) QTimer::singleShot(0, m_onShow);
         else m_pending = true;
         return true;
     }
@@ -81,7 +79,7 @@ private:
     std::function<void()> m_onShow;
     bool m_pending = false;
 };
-} // namespace
+}
 #endif
 
 int main(int argc, char* argv[]) {
@@ -93,7 +91,6 @@ int main(int argc, char* argv[]) {
     QApplication::setApplicationVersion(SHHH_VERSION);
     QApplication::setStyle("Fusion");
     QApplication::setFont(uiFont(13));
-    // Hiding the window to the tray must never end the app; MainWindow decides when to quit.
     QApplication::setQuitOnLastWindowClosed(false);
 
     Theme::instance().apply();
@@ -103,17 +100,14 @@ int main(int argc, char* argv[]) {
 
 #ifdef Q_OS_WIN
     if (!screenshots) {
-        // Held until this process ends â€” Windows releases it even after a crash, so a lock
-        // can never be left behind to block the next start.
         const std::wstring name = QStringLiteral("Local\\shhh-instance-%1").arg(quint64(instanceKey())).toStdWString();
         HANDLE mutex = CreateMutexW(nullptr, FALSE, name.c_str());
         const DWORD error = GetLastError();
-        // Already running (ACCESS_DENIED: running as another user level, e.g. as administrator).
         if (!mutex || error == ERROR_ALREADY_EXISTS || error == ERROR_ACCESS_DENIED) {
             if (mutex) CloseHandle(mutex);
             const std::wstring eventName = shownEventName();
             HANDLE shown = CreateEventW(nullptr, FALSE, FALSE, eventName.c_str());
-            AllowSetForegroundWindow(ASFW_ANY);         // so the running copy may come to the front
+            AllowSetForegroundWindow(ASFW_ANY);
             PostMessageW(HWND_BROADCAST, showMessage(), instanceKey(), 0);
             const bool cameForward = shown && WaitForSingleObject(shown, 4000) == WAIT_OBJECT_0;
             if (shown) CloseHandle(shown);
@@ -132,7 +126,6 @@ int main(int argc, char* argv[]) {
     app.installNativeEventFilter(&showFilter);
 #endif
 
-    // The splash follows the real startup: each status is shown while that work happens.
     std::unique_ptr<SplashWindow> splash;
     if (!screenshots && !args.contains("--no-splash")) {
         splash = std::make_unique<SplashWindow>();
@@ -145,14 +138,23 @@ int main(int argc, char* argv[]) {
         splash->setStatus(QString::fromLatin1(status));
         splash->wait(dwell);
     };
-    Preferences::instance();      // settings, key bindings, pitch
-    SyntaxColors::instance();     // the user's syntax colors
+    Preferences::instance();
+    SyntaxColors::instance();
     stage("Loading components", 220);
-    SheetStore::instance();       // the sheet library (cleaning older sheets if needed)
-    Autoplayer::instance();       // playback engine and the last loaded sheet
-    Recovery::instance();         // unsaved edits left from a run that didn't close normally
-    // Never leave a key held down or the hook installed when the app exits.
+    SheetStore::instance();
+    Autoplayer::instance();
+    Recovery::instance();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, [] { Autoplayer::instance().stop(); });
+    if (splash) {
+        stage("Loading the Sheet Library", 0);
+        auto ready = std::make_shared<bool>(false);
+        SheetLibrary::instance().loadAsync([ready] { *ready = true; });
+        QElapsedTimer waited;
+        waited.start();
+        while (!*ready && waited.elapsed() < 8000) splash->wait(40);
+    } else if (!screenshots) {
+        SheetLibrary::instance().loadAsync();
+    }
     stage("Preparing the interface", 120);
     MainWindow window;
 #ifdef Q_OS_WIN
@@ -161,15 +163,30 @@ int main(int argc, char* argv[]) {
         confirmShown();
     });
 #endif
-    stage("Checking for updates", 300);   // placeholder: no update service yet
+    if (!screenshots && Preferences::instance().checkUpdates()) {
+        stage("Checking for updates", 120);
+        Updates::check(&window, [&window](const Updates::Result& r) {
+            AboutDialog::remember(r);
+            if (r.kind != Updates::Result::Newer || r.release.version == Preferences::instance().skippedUpdate()) return;
+            auto* wait = new QTimer(&window);
+            wait->setInterval(400);
+            QObject::connect(wait, &QTimer::timeout, &window, [&window, wait, release = r.release, left = 30]() mutable {
+                if (!window.isVisible() && --left > 0) return;
+                wait->stop();
+                wait->deleteLater();
+                UpdateDialog::showFor(&window, release);
+            });
+            wait->start();
+        });
+    }
     if (splash) splash->finishInto(&window);
     else window.show();
+    if (!screenshots && !Preferences::instance().onboarded())
+        QTimer::singleShot(900, &window, [&window] { if (!Preferences::instance().onboarded()) GetStartedDialog::showFor(&window); });
 
-    // Dev aid: `shhh --screenshots <dir>` renders every section in every theme
-    // (window contents only) and exits. The user's saved theme is restored.
     if (screenshots) {
         const QString dir = args[shotsArg + 1];
-        {   // splash frames
+        {
             SplashWindow s;
             s.setStatus("Loading components");
             s.show();
@@ -187,7 +204,7 @@ int main(int argc, char* argv[]) {
             const QString id = theme.id;
             for (const QString& key : MainWindow::pageOrder()) {
                 steps->append([&window, id, key] { Theme::instance().setTheme(id); window.go(key, false); });
-                steps->append([] {});   // the theme's cross-fade finishes first
+                steps->append([] {});
                 steps->append(shot(id + "_" + key));
             }
         }
@@ -308,7 +325,6 @@ int main(int argc, char* argv[]) {
         });
         steps->append([] {});
         steps->append([] {});
-        // Whole pages, below the fold too: the session column, Settings, and the viewer with a label.
         auto full = [&window, dir](const QString& page, const QString& name) {
             return [&window, dir, page, name] {
                 for (QScrollArea* area : window.findChildren<QScrollArea*>())
@@ -400,14 +416,13 @@ int main(int argc, char* argv[]) {
         steps->append([&window] { if (auto* h = window.findChild<HumanizerPage*>()) h->showAutomatic(false); navigateTo("settings"); window.findChild<SettingsPage*>()->showCategory("viewer"); emit Bus::instance().revealSetting("floaters"); });
         steps->append([] {});
         steps->append(shot("midnight_settings_floaters"));
-        // Natural: its tab, and the Autoplayer following a player â€” three notes right, one wrong.
         steps->append([&window] { window.go("humanizer", false); if (auto* h = window.findChild<HumanizerPage*>()) h->showNaturalMode(); });
         steps->append([] {});
         steps->append(full("humanizer", "full_humanizer_natural_mode"));
         steps->append([&window] {
             auto& ap = Autoplayer::instance();
             ap.setMode(Autoplayer::Mode::Natural);
-            ap.allowSelfTarget = true;   // shhh is in front while the pictures are taken
+            ap.allowSelfTarget = true;
             window.go("autoplayer", false);
             ap.start();
             auto& kl = KeyListener::instance();
@@ -424,7 +439,6 @@ int main(int argc, char* argv[]) {
         });
         steps->append([] {});
         steps->append([] {
-            // A wrong key for the next note: the note turns red and waits.
             auto& ap = Autoplayer::instance();
             const QString next = ap.sheet().events.value(ap.position()).display();
             const quint32 vk = next.contains(QLatin1Char('z'), Qt::CaseInsensitive) ? 'X' : 'Z';
@@ -464,7 +478,6 @@ int main(int argc, char* argv[]) {
         });
         steps->append([] {});
         steps->append([] {});
-        // A menu with a submenu, as it appears on screen (composited, not a widget grab).
         steps->append([&window] {
             Preferences::instance().setAlwaysOnTop(true);
             auto* m = new Menu(&window);
@@ -501,7 +514,6 @@ int main(int argc, char* argv[]) {
             if (m) { m->close(); m->deleteLater(); }
             Preferences::instance().setAlwaysOnTop(false);
         });
-        // Playback analysis, Settings by category, the viewer's Save bar, searching Collections.
         steps->append([&window] { window.go("statistics", false); });
         steps->append([] {});
         steps->append(full("statistics", "full_statistics"));

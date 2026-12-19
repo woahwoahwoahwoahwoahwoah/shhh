@@ -1,0 +1,579 @@
+#include "VelocityPanel.h"
+#include "core/Bus.h"
+#include "core/Preferences.h"
+#include "ui/Theme.h"
+#include "ui/components/Containers.h"
+#include "ui/components/Controls.h"
+#include "ui/components/Feedback.h"
+
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <cmath>
+
+using Velocity::Point;
+
+VelocityCurve::VelocityCurve(bool editable, QWidget* parent) : QWidget(parent), m_editable(editable) {
+    m_points = Velocity::Settings::defaultCurve();
+    setMinimumSize(editable ? QSize(360, 200) : QSize(120, 48));
+    setSizePolicy(QSizePolicy::Expanding, editable ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+    setCursor(editable ? Qt::CrossCursor : Qt::PointingHandCursor);
+    setMouseTracking(editable);
+    setToolTip(editable ? QStringLiteral("Drag a point to move it · double-click to add one · right-click a point to remove it")
+                        : QStringLiteral("Velocity through the sheet — click to edit the curve"));
+}
+
+void VelocityCurve::setPoints(const QVector<Point>& points) {
+    m_points = points.size() >= 2 ? points : Velocity::Settings::defaultCurve();
+    std::sort(m_points.begin(), m_points.end(), [](const Point& a, const Point& b) { return a.x < b.x; });
+    update();
+}
+
+QRectF VelocityCurve::plot() const {
+    return m_editable ? QRectF(rect()).adjusted(40, 12, -14, -26) : QRectF(rect()).adjusted(4, 4, -4, -4);
+}
+
+QPointF VelocityCurve::at(const Point& p) const {
+    const QRectF r = plot();
+    return {r.left() + p.x * r.width(), r.bottom() - (p.v - 1) / 126.0 * r.height()};
+}
+
+Point VelocityCurve::valueAt(const QPointF& pos) const {
+    const QRectF r = plot();
+    return {std::clamp((pos.x() - r.left()) / r.width(), 0.0, 1.0),
+            std::clamp(int(std::lround(1 + (r.bottom() - pos.y()) / r.height() * 126.0)), 1, 127)};
+}
+
+int VelocityCurve::pointAt(const QPointF& pos) const {
+    for (int i = 0; i < m_points.size(); ++i)
+        if (QLineF(at(m_points[i]), pos).length() <= 9) return i;
+    return -1;
+}
+
+void VelocityCurve::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Palette& t = Theme::p();
+    const QRectF r = plot();
+    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(t.raised, 0.6), t.border);
+    p.setFont(uiFont(10));
+    for (const int v : {32, 64, 96, 127}) {
+        const double y = r.bottom() - (v - 1) / 126.0 * r.height();
+        p.setPen(QPen(withAlpha(t.text3, 0.25), 1, Qt::DotLine));
+        p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
+        if (m_editable) {
+            p.setPen(t.text3);
+            p.drawText(QRectF(2, y - 8, r.left() - 8, 16), Qt::AlignRight | Qt::AlignVCenter, QString::number(v));
+        }
+    }
+    if (m_editable) {
+        p.setPen(t.text3);
+        p.drawText(QRectF(r.left(), r.bottom() + 6, r.width() / 2, 16), Qt::AlignLeft, QStringLiteral("Start of the sheet"));
+        p.drawText(QRectF(r.center().x(), r.bottom() + 6, r.width() / 2, 16), Qt::AlignRight, QStringLiteral("End"));
+    }
+    QPainterPath curve;
+    const int steps = std::max(40, int(r.width() / 3));
+    for (int i = 0; i <= steps; ++i) {
+        const double x = double(i) / steps;
+        const QPointF q(r.left() + x * r.width(), r.bottom() - (Velocity::curveAt(m_points, x) - 1) / 126.0 * r.height());
+        if (i == 0) curve.moveTo(q);
+        else curve.lineTo(q);
+    }
+    QPainterPath fill = curve;
+    fill.lineTo(r.bottomRight());
+    fill.lineTo(r.bottomLeft());
+    fill.closeSubpath();
+    p.fillPath(fill, withAlpha(t.accent, 0.12));
+    p.setPen(QPen(t.accent, m_editable ? 2.2 : 1.6));
+    p.drawPath(curve);
+    if (!m_editable) return;
+    for (int i = 0; i < m_points.size(); ++i) {
+        const QPointF c = at(m_points[i]);
+        p.setPen(QPen(t.accent, 2));
+        p.setBrush(i == m_drag ? t.accent : t.panel);
+        p.drawEllipse(c, 5.5, 5.5);
+    }
+}
+
+void VelocityCurve::mousePressEvent(QMouseEvent* e) {
+    if (!m_editable) {
+        if (e->button() == Qt::LeftButton) emit clicked();
+        return;
+    }
+    const int i = pointAt(e->position());
+    if (e->button() == Qt::RightButton) {
+        if (i > 0 && i < m_points.size() - 1) {
+            m_points.remove(i);
+            update();
+            emit changed();
+        }
+        return;
+    }
+    if (e->button() == Qt::LeftButton && i >= 0) {
+        m_drag = i;
+        update();
+    }
+}
+
+void VelocityCurve::mouseMoveEvent(QMouseEvent* e) {
+    if (!m_editable) return;
+    if (m_drag < 0) {
+        setCursor(pointAt(e->position()) >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
+        return;
+    }
+    Point v = valueAt(e->position());
+    const int last = int(m_points.size()) - 1;
+    if (m_drag == 0) v.x = 0;
+    else if (m_drag == last) v.x = 1;
+    else v.x = std::clamp(v.x, m_points[m_drag - 1].x + 0.01, m_points[m_drag + 1].x - 0.01);
+    m_points[m_drag] = v;
+    update();
+    emit changed();
+}
+
+void VelocityCurve::mouseReleaseEvent(QMouseEvent*) {
+    if (m_drag < 0) return;
+    m_drag = -1;
+    update();
+}
+
+void VelocityCurve::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (!m_editable || e->button() != Qt::LeftButton) return;
+    const int i = pointAt(e->position());
+    if (i > 0 && i < m_points.size() - 1) {
+        m_points.remove(i);
+    } else if (i < 0) {
+        const Point v = valueAt(e->position());
+        if (v.x <= 0.005 || v.x >= 0.995 || m_points.size() >= 24) return;
+        m_points << v;
+        std::sort(m_points.begin(), m_points.end(), [](const Point& a, const Point& b) { return a.x < b.x; });
+    } else {
+        return;
+    }
+    update();
+    emit changed();
+}
+
+VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, QWidget* parent) : QDialog(parent) {
+    setWindowTitle(QStringLiteral("Velocity curve"));
+    setObjectName(QStringLiteral("velocityCurveDialog"));
+    applyNativeTitleBar(this);
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(22, 20, 22, 18);
+    v->setSpacing(10);
+    v->addWidget(makeLabel(QStringLiteral("Velocity curve"), 18, QFont::DemiBold, "1", false, true));
+    v->addWidget(makeLabel(QStringLiteral("How hard the notes play, from the start of the sheet to its end (or through every so many notes, "
+                                          "when the curve repeats). Higher is louder: 1 is the softest, 127 the hardest. Drag a point to move "
+                                          "it, double-click to add one, right-click a point to remove it."),
+                           12, QFont::Normal, "3", true));
+    m_curve = new VelocityCurve(true);
+    m_curve->setObjectName(QStringLiteral("velocityCurveEditor"));
+    m_curve->setPoints(points);
+    v->addWidget(m_curve, 1);
+    m_readout = makeLabel({}, 12, QFont::Medium, "2");
+    m_readout->setObjectName(QStringLiteral("velocityCurveReadout"));
+    v->addWidget(m_readout);
+    auto readout = [this] {
+        const auto pts = m_curve->points();
+        QStringList at;
+        for (const Point& p : pts) at << QStringLiteral("%1% → %2").arg(int(std::lround(p.x * 100))).arg(p.v);
+        m_readout->setText(QStringLiteral("%1 points: %2").arg(pts.size()).arg(at.join(QStringLiteral(" · "))));
+    };
+    connect(m_curve, &VelocityCurve::changed, this, readout);
+    readout();
+    auto* foot = new QHBoxLayout;
+    foot->setSpacing(8);
+    auto* reset = new Button(QStringLiteral("Reset"), "undo", Button::Ghost);
+    reset->setObjectName(QStringLiteral("velocityCurveReset"));
+    reset->setToolTip(QStringLiteral("Back to the curve shhh starts with"));
+    connect(reset, &QAbstractButton::clicked, this, [this, readout] {
+        m_curve->setPoints(Velocity::Settings::defaultCurve());
+        readout();
+    });
+    foot->addWidget(reset);
+    foot->addStretch();
+    auto* cancel = new Button(QStringLiteral("Cancel"), {}, Button::Secondary);
+    cancel->setObjectName(QStringLiteral("velocityCurveCancel"));
+    connect(cancel, &QAbstractButton::clicked, this, &QDialog::reject);
+    foot->addWidget(cancel);
+    auto* use = new Button(QStringLiteral("Use this curve"), "check", Button::Primary);
+    use->setObjectName(QStringLiteral("velocityCurveUse"));
+    connect(use, &QAbstractButton::clicked, this, &QDialog::accept);
+    foot->addWidget(use);
+    v->addLayout(foot);
+    resize(620, 440);
+}
+
+QVector<Point> VelocityCurveDialog::points() const { return m_curve->points(); }
+
+namespace {
+int orderOf(Velocity::Mode m) { return int(Velocity::modeOrder().indexOf(m)); }
+bool hasMore(const Velocity::Settings& s) {
+    switch (s.mode) {
+    case Velocity::Mode::Random:
+    case Velocity::Mode::Curve:
+    case Velocity::Mode::Speed: return true;
+    case Velocity::Mode::Dynamic: return s.shape == Velocity::Shape::Wave;
+    case Velocity::Mode::Constant:
+    case Velocity::Mode::Sheet: break;
+    }
+    return false;
+}
+QGridLayout* grid(QWidget* w) {
+    auto* g = new QGridLayout(w);
+    g->setContentsMargins(0, 0, 0, 0);
+    g->setHorizontalSpacing(10);
+    g->setVerticalSpacing(8);
+    g->setColumnStretch(0, 1);
+    return g;
+}
+QLabel* fieldName(const QString& text) { return makeLabel(text, 12, QFont::Normal, "3"); }
+
+void fitStack(QStackedWidget* stack, int page) {
+    stack->setCurrentIndex(page);
+    for (int i = 0; i < stack->count(); ++i)
+        stack->widget(i)->setSizePolicy(QSizePolicy::Preferred, i == page ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+    stack->updateGeometry();
+}
+}
+
+VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_part(part) {
+    setObjectName(part == Part::Full ? QStringLiteral("velocityFull") : QStringLiteral("velocityPanel"));
+    const QString px = part == Part::Full ? QStringLiteral("full-") : QString();
+    auto name = [&px](const char* n) { return px + QString::fromLatin1(n); };
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+    m_shown = Velocity::current();
+    auto field = [&](int value, const char* objectName, const QString& tip) {
+        auto* f = new NumberField(1, 127, value);
+        f->setObjectName(name(objectName));
+        f->setToolTip(tip);
+        return f;
+    };
+    const bool more = part == Part::Full;
+    {
+        QStringList names;
+        for (const Velocity::Mode m : Velocity::modeOrder()) names << Velocity::modeName(m);
+        m_mode = new Dropdown(names, Velocity::modeName(m_shown.mode), "sound");
+        m_mode->setObjectName(name("velocityMode"));
+        m_mode->setDescriptions({QStringLiteral("A MIDI sheet's own velocities, key by key"),
+                                 QStringLiteral("Every note as hard as the others"),
+                                 QStringLiteral("Between two velocities, changing a little from note to note"),
+                                 QStringLiteral("A gradual shape through the sheet: rise, fall, swell or wave"),
+                                 QStringLiteral("Your own curve, drawn point by point"),
+                                 QStringLiteral("Harder as notes come faster, softer as they slow down")});
+        m_mode->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        v->addWidget(m_mode);
+        connect(m_mode, &Dropdown::changed, this, [this] {
+            const int i = m_mode->currentIndex();
+            if (i < 0 || i >= Velocity::modeOrder().size()) return;
+            Velocity::Settings s = m_shown;
+            s.mode = Velocity::modeOrder()[i];
+            save(s);
+            toast(QStringLiteral("MIDI velocity: %1").arg(Velocity::modeName(s.mode)), "sound");
+        });
+        m_pages = new QStackedWidget;
+        m_pages->setObjectName(name("velocityPages"));
+        auto page = [this] {
+            auto* w = new QWidget;
+            m_pages->addWidget(w);
+            return grid(w);
+        };
+        {
+            QGridLayout* g = page();
+            m_fallback = field(m_shown.constant, "velocityFallback",
+                               QStringLiteral("How hard notes play that have no velocity in the sheet: a typed sheet, Note Assist"));
+            g->addWidget(fieldName(QStringLiteral("Without its own")), 0, 0);
+            g->addWidget(m_fallback, 0, 1);
+            connect(m_fallback, &NumberField::valueChanged, this, [this](int value) {
+                Velocity::Settings s = m_shown;
+                s.constant = value;
+                save(s);
+            });
+        }
+        {
+            QGridLayout* g = page();
+            m_constant = new Slider(1, 127, m_shown.constant, 16);
+            m_constant->setObjectName(name("velocityConstant"));
+            m_constant->setDefaultValue(100);
+            m_constant->setRangeLabels(QStringLiteral("Soft"), QStringLiteral("Hard"));
+            m_constant->setToolTip(QStringLiteral("The velocity of every note: 1 is the softest, 127 the hardest"));
+            m_constantText = makeLabel({}, 12, QFont::Medium, "2");
+            m_constantText->setObjectName(name("velocityConstantText"));
+            g->addWidget(m_constant, 0, 0, 1, 2);
+            g->addWidget(m_constantText, 1, 0, 1, 2);
+            connect(m_constant, &Slider::valueChanged, this, [this](int value) {
+                m_constantText->setText(Velocity::describe(value));
+                Velocity::Settings s = m_shown;
+                s.constant = value;
+                save(s);
+            });
+        }
+        {
+            QGridLayout* g = page();
+            m_min = field(m_shown.randomMin, "velocityMin", QStringLiteral("The softest a note plays"));
+            m_max = field(m_shown.randomMax, "velocityMax", QStringLiteral("The hardest a note plays"));
+            g->addWidget(fieldName(QStringLiteral("Lowest")), 0, 0);
+            g->addWidget(m_min, 0, 1);
+            g->addWidget(fieldName(QStringLiteral("Highest")), 1, 0);
+            g->addWidget(m_max, 1, 1);
+            auto changed = [this] {
+                Velocity::Settings s = m_shown;
+                s.randomMin = std::min(m_min->value(), m_max->value());
+                s.randomMax = std::max(m_min->value(), m_max->value());
+                save(s);
+            };
+            connect(m_min, &NumberField::valueChanged, this, changed);
+            connect(m_max, &NumberField::valueChanged, this, changed);
+        }
+        {
+            QGridLayout* g = page();
+            const QStringList shapes{QStringLiteral("Rise"), QStringLiteral("Fall"), QStringLiteral("Swell"), QStringLiteral("Wave")};
+            m_shape = new Dropdown(shapes, shapes.value(int(m_shown.shape)));
+            m_shape->setObjectName(name("velocityShape"));
+            m_shape->setDescriptions({QStringLiteral("From soft to loud through the sheet"), QStringLiteral("From loud to soft"),
+                                      QStringLiteral("Up to the middle of the sheet and back"), QStringLiteral("Up and down, again and again")});
+            m_from = field(m_shown.from, "velocityFrom", QStringLiteral("Where the shape starts (and, for Swell and Wave, where it comes back to)"));
+            m_to = field(m_shown.to, "velocityTo", QStringLiteral("Where the shape goes to"));
+            g->addWidget(fieldName(QStringLiteral("Shape")), 0, 0);
+            g->addWidget(m_shape, 0, 1);
+            g->addWidget(fieldName(QStringLiteral("From")), 1, 0);
+            g->addWidget(m_from, 1, 1);
+            g->addWidget(fieldName(QStringLiteral("To")), 2, 0);
+            g->addWidget(m_to, 2, 1);
+            auto changed = [this] {
+                Velocity::Settings s = m_shown;
+                s.shape = Velocity::Shape(std::max(0, m_shape->currentIndex()));
+                s.from = m_from->value();
+                s.to = m_to->value();
+                save(s);
+            };
+            connect(m_shape, &Dropdown::changed, this, changed);
+            connect(m_from, &NumberField::valueChanged, this, changed);
+            connect(m_to, &NumberField::valueChanged, this, changed);
+        }
+        {
+            QGridLayout* g = page();
+            const bool inline_ = part == Part::Full;
+            m_curve = new VelocityCurve(inline_);
+            m_curve->setObjectName(name("velocityCurve"));
+            m_curve->setPoints(m_shown.curve);
+            g->addWidget(m_curve, 0, 0, 1, 2);
+            if (inline_) {
+                m_curve->setMinimumHeight(180);
+                connect(m_curve, &VelocityCurve::changed, this, [this] {
+                    Velocity::Settings s = m_shown;
+                    s.curve = m_curve->points();
+                    save(s);
+                });
+                auto* reset = new Button(QStringLiteral("Reset curve"), "undo", Button::Ghost, true);
+                reset->setObjectName(name("velocityCurveReset"));
+                connect(reset, &QAbstractButton::clicked, this, [this] {
+                    Velocity::Settings s = m_shown;
+                    s.curve = Velocity::Settings::defaultCurve();
+                    save(s);
+                });
+                g->addWidget(reset, 1, 0, 1, 2, Qt::AlignLeft);
+            } else {
+                auto* edit = new Button(QStringLiteral("Edit curve…"), "pen", Button::Ghost, true);
+                edit->setObjectName(name("velocityCurveEdit"));
+                edit->setToolTip(QStringLiteral("Add, move and remove the curve's points"));
+                auto open = [this] {
+                    VelocityCurveDialog d(m_shown.curve, window());
+                    if (d.exec() != QDialog::Accepted) return;
+                    Velocity::Settings s = m_shown;
+                    s.curve = d.points();
+                    save(s);
+                    toast(QStringLiteral("Velocity curve: %1 points").arg(s.curve.size()), "sound");
+                };
+                connect(edit, &QAbstractButton::clicked, this, open);
+                connect(m_curve, &VelocityCurve::clicked, this, open);
+                g->addWidget(edit, 1, 0, 1, 2, Qt::AlignLeft);
+            }
+        }
+        {
+            QGridLayout* g = page();
+            m_speedMin = field(m_shown.speedMin, "velocitySpeedMin", QStringLiteral("How hard notes play when they come slowly"));
+            m_speedMax = field(m_shown.speedMax, "velocitySpeedMax", QStringLiteral("How hard notes play when they come fast"));
+            g->addWidget(fieldName(QStringLiteral("Softest")), 0, 0);
+            g->addWidget(m_speedMin, 0, 1);
+            g->addWidget(fieldName(QStringLiteral("Hardest")), 1, 0);
+            g->addWidget(m_speedMax, 1, 1);
+            auto changed = [this] {
+                Velocity::Settings s = m_shown;
+                s.speedMin = std::min(m_speedMin->value(), m_speedMax->value());
+                s.speedMax = std::max(m_speedMin->value(), m_speedMax->value());
+                save(s);
+            };
+            connect(m_speedMin, &NumberField::valueChanged, this, changed);
+            connect(m_speedMax, &NumberField::valueChanged, this, changed);
+        }
+        v->addWidget(m_pages);
+    }
+    if (more) {
+        m_moreBox = new QWidget;
+        auto* mv = new QVBoxLayout(m_moreBox);
+        mv->setContentsMargins(0, 0, 0, 0);
+        mv->setSpacing(8);
+        m_moreTitle = makeLabel({}, 12, QFont::Medium, "2");
+        m_moreTitle->setObjectName(name("velocityMoreTitle"));
+        mv->addWidget(m_moreTitle);
+        m_more = new QStackedWidget;
+        m_more->setObjectName(name("velocityMorePages"));
+        auto page = [this] {
+            auto* w = new QWidget;
+            m_more->addWidget(w);
+            return grid(w);
+        };
+        page();
+        page();
+        {
+            QGridLayout* g = page();
+            m_step = new NumberField(1, 126, m_shown.randomStep);
+            m_step->setObjectName(name("velocityStep"));
+            m_step->setToolTip(QStringLiteral("The most a note's velocity differs from the note before it: small, and it wanders gently; "
+                                              "large, and notes can be far apart"));
+            g->addWidget(fieldName(QStringLiteral("Most change per note")), 0, 0);
+            g->addWidget(m_step, 0, 1);
+            connect(m_step, &NumberField::valueChanged, this, [this](int n) {
+                Velocity::Settings s = m_shown;
+                s.randomStep = n;
+                save(s);
+            });
+        }
+        {
+            QGridLayout* g = page();
+            m_wave = new NumberField(2, 512, m_shown.waveNotes, QStringLiteral(" notes"));
+            m_wave->setObjectName(name("velocityWave"));
+            m_wave->setToolTip(QStringLiteral("Notes from one crest of the wave to the next"));
+            g->addWidget(fieldName(QStringLiteral("A wave every")), 0, 0);
+            g->addWidget(m_wave, 0, 1);
+            connect(m_wave, &NumberField::valueChanged, this, [this](int n) {
+                Velocity::Settings s = m_shown;
+                s.waveNotes = n;
+                save(s);
+            });
+        }
+        {
+            QGridLayout* g = page();
+            m_every = new NumberField(1, 4096, std::max(1, m_shown.curveEvery), QStringLiteral(" notes"));
+            m_every->setObjectName(name("velocityEvery"));
+            m_every->setSpecialValueText(QStringLiteral("Whole sheet"));
+            m_every->setToolTip(QStringLiteral("Whole sheet: the curve runs once, from the first note to the last · a number: it starts again "
+                                               "every so many notes"));
+            g->addWidget(fieldName(QStringLiteral("Across")), 0, 0);
+            g->addWidget(m_every, 0, 1);
+            connect(m_every, &NumberField::valueChanged, this, [this](int n) {
+                Velocity::Settings s = m_shown;
+                s.curveEvery = n <= 1 ? 0 : n;
+                save(s);
+            });
+        }
+        {
+            QGridLayout* g = page();
+            int row = 0;
+            auto slider = [&](Slider*& out, const char* objectName, const QString& label, const QString& low, const QString& high,
+                              const QString& tip, int Velocity::Settings::*member) {
+                auto* head = new QHBoxLayout;
+                head->setSpacing(6);
+                head->addWidget(fieldName(label), 1);
+                auto* value = makeLabel({}, 12, QFont::Medium, "2");
+                value->setObjectName(name(objectName) + QStringLiteral("Value"));
+                value->setFixedSize(QFontMetrics(value->font()).horizontalAdvance(QStringLiteral("100%")) + 6,
+                                    std::max(18, QFontMetrics(value->font()).height() + 2));
+                value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                head->addWidget(value);
+                g->addLayout(head, row++, 0, 1, 2);
+                out = new Slider(0, 100, m_shown.*member, 25);
+                out->setObjectName(name(objectName));
+                out->setDefaultValue(Velocity::Settings{}.*member);
+                out->setRangeLabels(low, high);
+                out->setToolTip(tip);
+                g->addWidget(out, row++, 0, 1, 2);
+                connect(out, &Slider::valueChanged, value, [value](int n) { value->setText(QStringLiteral("%1%").arg(n)); });
+                value->setText(QStringLiteral("%1%").arg(m_shown.*member));
+                connect(out, &Slider::committed, this, [this, member](int n) {
+                    Velocity::Settings s = m_shown;
+                    s.*member = n;
+                    save(s);
+                });
+            };
+            slider(m_sensitivity, "velocitySensitivity", QStringLiteral("Sensitivity"), QStringLiteral("Gentle"), QStringLiteral("Strong"),
+                   QStringLiteral("How much a change of speed changes the velocity: strong, and a little faster is already a lot louder"),
+                   &Velocity::Settings::speedSensitivity);
+            slider(m_response, "velocityResponse", QStringLiteral("Response speed"), QStringLiteral("Slow"), QStringLiteral("Quick"),
+                   QStringLiteral("How fast the velocity follows the speed: quick, and the next note is already there; slow, and it moves over several notes"),
+                   &Velocity::Settings::speedResponse);
+            slider(m_smoothing, "velocitySmoothing", QStringLiteral("Smoothing"), QStringLiteral("None"), QStringLiteral("Much"),
+                   QStringLiteral("How many notes the speed is measured over: much, and one quick or slow note hardly counts"),
+                   &Velocity::Settings::speedSmoothing);
+            auto* reset = new Button(QStringLiteral("Reset to defaults"), "undo", Button::Ghost, true);
+            reset->setObjectName(name("velocitySpeedReset"));
+            reset->setToolTip(QStringLiteral("Softest, hardest, sensitivity, response speed and smoothing as shhh starts with them"));
+            connect(reset, &QAbstractButton::clicked, this, [this] {
+                const Velocity::Settings d;
+                Velocity::Settings s = m_shown;
+                s.speedMin = d.speedMin;
+                s.speedMax = d.speedMax;
+                s.speedSensitivity = d.speedSensitivity;
+                s.speedResponse = d.speedResponse;
+                s.speedSmoothing = d.speedSmoothing;
+                save(s);
+                toast(QStringLiteral("Playing speed velocity reset"), "undo");
+            });
+            g->addWidget(reset, row++, 0, 1, 2, Qt::AlignLeft);
+        }
+        mv->addWidget(m_more);
+        v->addWidget(m_moreBox);
+    }
+    connect(&Preferences::instance(), &Preferences::changed, this, &VelocityPanel::sync);
+    sync();
+}
+
+void VelocityPanel::save(const Velocity::Settings& s) {
+    m_shown = s;
+    Preferences::instance().setVelocity(s.toJson());
+    sync();
+}
+
+void VelocityPanel::sync() {
+    m_shown = Velocity::current();
+    const Velocity::Settings& s = m_shown;
+    const int page = std::max(0, orderOf(s.mode));
+    if (m_mode) {
+        m_mode->setCurrent(Velocity::modeName(s.mode), false);
+        fitStack(m_pages, page);
+        m_fallback->setValue(s.constant, false);
+        m_constant->setValue(s.constant, false);
+        m_constantText->setText(Velocity::describe(s.constant));
+        m_min->setValue(s.randomMin, false);
+        m_max->setValue(s.randomMax, false);
+        m_shape->setCurrent(Velocity::shapeName(s.shape), false);
+        m_from->setValue(s.from, false);
+        m_to->setValue(s.to, false);
+        m_curve->setPoints(s.curve);
+        m_speedMin->setValue(s.speedMin, false);
+        m_speedMax->setValue(s.speedMax, false);
+    }
+    if (m_more) {
+        fitStack(m_more, page);
+        m_moreTitle->setText(QStringLiteral("Velocity · %1").arg(Velocity::modeName(s.mode)));
+        m_step->setValue(s.randomStep, false);
+        m_wave->setValue(s.waveNotes, false);
+        m_every->setValue(std::max(1, s.curveEvery), false);
+        m_sensitivity->setValue(s.speedSensitivity, false);
+        m_response->setValue(s.speedResponse, false);
+        m_smoothing->setValue(s.speedSmoothing, false);
+        for (Slider* bar : {m_sensitivity, m_response, m_smoothing})
+            if (auto* shown = findChild<QLabel*>(bar->objectName() + QStringLiteral("Value"))) shown->setText(QStringLiteral("%1%").arg(bar->value()));
+        const bool any = hasMore(s);
+        m_moreBox->setVisible(any);
+    }
+}

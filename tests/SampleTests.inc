@@ -1,7 +1,4 @@
-﻿// Real recordings and printed music in samples\ (not part of the regular run: SHHH_TEST_ONLY=samples).
-// Every file there goes through the whole of Audio Reader or Piano Sheet, as the app runs them, and
-// what came out is reported â€” and written to SHHH_SAMPLES_OUT for checking by eye and by ear.
-#include <QDirIterator>
+﻿#include <QDirIterator>
 
 namespace {
 QString samplesDir() {
@@ -10,8 +7,6 @@ QString samplesDir() {
     return QDir(QStringLiteral(SHHH_SOURCE_DIR)).filePath("samples");
 }
 
-// The sheet in the Autoplayer, as Play in Autoplayer loads it: every event planned, on the timing
-// it came with, about as long as the music it came from.
 void checkPlays(const QString& sheetId, double seconds) {
     auto& ap = Autoplayer::instance();
     QString err;
@@ -28,7 +23,6 @@ void checkPlays(const QString& sheetId, double seconds) {
 
 QString mmss(double s) { return QStringLiteral("%1:%2").arg(int(s) / 60).arg(int(s) % 60, 2, 10, QLatin1Char('0')); }
 
-// The model's own start strength and how much the key's sound dipped before a note (for studying splits).
 QString startFeatures(const Audio::Activations& a, const Audio::Note& n) {
     using namespace Audio;
     if (a.isEmpty()) return {};
@@ -48,14 +42,12 @@ void reportAudio(const QString& name, const Audio::Transcription& t, const Audio
     std::printf("    beat: %.1f BPM, %d a bar, confidence %.2f (%s), %d beats\n", t.beats.bpm, t.beats.beatsPerBar, t.beats.confidence,
                 qPrintable(t.beats.source), int(t.beats.times.size()));
     for (const QString& l : t.limits) std::printf("    limit: %s\n", qPrintable(l));
-    // Where the notes are: every part of the recording, not only its start.
     const int buckets = std::max(1, int(std::ceil(t.duration / 15.0)));
     QVector<int> per(buckets, 0);
     for (const Note& n : t.notes) per[std::clamp(int(n.start / 15.0), 0, buckets - 1)]++;
     QStringList parts;
     for (int b = 0; b < buckets; ++b) parts << QStringLiteral("%1:%2").arg(mmss(b * 15.0)).arg(per[b]);
     std::printf("    notes every 15 s: %s\n", qPrintable(parts.join(' ')));
-    // How many sound at once, and the range.
     int lo = 127, hi = 0, maxPoly = 0;
     QVector<double> ends;
     for (const Note& n : t.notes) {
@@ -77,7 +69,7 @@ void reportAudio(const QString& name, const Audio::Transcription& t, const Audio
                                 startFeatures(act, n)).toUtf8());
     }
 }
-} // namespace
+}
 
 static void testSamplesAudio(const QString& tmp) {
     using namespace Audio;
@@ -93,7 +85,6 @@ static void testSamplesAudio(const QString& tmp) {
     for (const QString& path : files) {
         const QString name = QFileInfo(path).completeBaseName();
         std::printf(" %s\n", qPrintable(QFileInfo(path).fileName()));
-        // Playing it (the page plays the recording itself): it loads and its position moves.
         {
             Playback pb;
             bool ready = false, failed = false;
@@ -118,7 +109,6 @@ static void testSamplesAudio(const QString& tmp) {
             CHECK(ready && moved > 0.8);
             pb.close();
         }
-        // Decoding alone: how long, how fast, what came out.
         {
             QElapsedTimer t;
             t.start();
@@ -134,8 +124,6 @@ static void testSamplesAudio(const QString& tmp) {
                         ok ? "" : qPrintable(QStringLiteral(": ") + err));
             CHECK(ok && samples > kSampleRate);
         }
-        // The whole reading, as the page runs it, watched for stalls. SHHH_SAMPLES_SETTINGS
-        // ("shortestMs=60,detection=40") tries other settings; SHHH_SAMPLES_TAG names the outputs.
         Settings settings = Settings::load();
         settings.saveMidi = false;
         settings.engine = qEnvironmentVariable("SHHH_SAMPLES_ENGINE") == QLatin1String("advanced") ? Engine::Advanced : Engine::Legacy;
@@ -187,7 +175,6 @@ static void testSamplesAudio(const QString& tmp) {
         const Transcription& tr = job.transcription();
         reportAudio(outName, tr, job.waveform(), out, job.activations());
         CHECK(tr.notes.size() > 50);
-        // The MIDI and the sheet, as Export and Transcribe make them.
         MidiOptions mo;
         mo.title = name;
         const QByteArray midi = toMidi(tr, mo);
@@ -198,7 +185,6 @@ static void testSamplesAudio(const QString& tmp) {
         const SheetEntry* sheet = SheetStore::instance().find(sc.sheetId);
         CHECK(sheet && !sheet->text.isEmpty());
         if (sheet) {
-            // The sheet parses and plays: every event timed.
             const Notation::Sheet parsed = Notation::parse(sheet->text);
             std::printf("    sheet: %d events, %d lines, %d errors\n", int(parsed.events.size()), int(sheet->text.count('\n') + 1), parsed.errorCount());
             CHECK(parsed.playable());
@@ -213,7 +199,6 @@ static void testSamplesAudio(const QString& tmp) {
                 QFile s(out + "/" + outName + ".sheet.txt");
                 if (s.open(QIODevice::WriteOnly)) s.write(sheet->text.toUtf8());
             }
-            // The timeline, as the page shows it.
             AudioRoll roll;
             roll.resize(2400, 900);
             roll.setData(&tr, &job.waveform(), &job.activations());
@@ -252,7 +237,6 @@ static void testSamplesPdf(const QString& tmp) {
                 for (int p = 0; p < pdf.pageCount(); ++p) pdf.render(p, 110).save(QStringLiteral("%1/%2.page%3.png").arg(out, name).arg(p + 1));
         }
         if (qEnvironmentVariable("SHHH_SAMPLES_OCR") == "1") {
-            // The text on each page as Windows reads it, and the tempo marks found in it.
             PdfFile pdf;
             QString e;
             if (pdf.open(path, &e))
@@ -269,10 +253,8 @@ static void testSamplesPdf(const QString& tmp) {
         }
         Settings set = Settings::load();
         set.saveMidi = false;
-        if (const int dpi = qEnvironmentVariableIntValue("SHHH_SAMPLES_PDF_DPI")) set.detail = dpi;   // 300 or 400 (0: auto)
+        if (const int dpi = qEnvironmentVariableIntValue("SHHH_SAMPLES_PDF_DPI")) set.detail = dpi;
         QString err;
-        // Read before (SHHH_SAMPLES_DATA kept it): interpreted again from what the recognizer
-        // read, as Read again does â€” unless SHHH_SAMPLES_RECOGNIZE=1.
         QString recordId;
         const QString hash = sha256Of(path);
         for (const Record& r : TranscriptionStore::instance().all())
@@ -304,7 +286,6 @@ static void testSamplesPdf(const QString& tmp) {
             recordId = job.record().id;
         }
         if (!out.isEmpty()) {
-            // What the recognizer wrote, for reading by eye.
             QDirIterator xml(TranscriptionStore::instance().folderOf(recordId), {"*.xml", "*.mxl"}, QDir::Files, QDirIterator::Subdirectories);
             while (xml.hasNext()) {
                 const QString f = xml.next();
@@ -319,7 +300,6 @@ static void testSamplesPdf(const QString& tmp) {
         for (const Tempo& tp : s.tempos) std::printf("    tempo %.0f from measure %d (%s)\n", tp.bpm, tp.measure + 1, qPrintable(tp.source));
         for (const Issue& is : s.issues) std::printf("    issue m%d: %s\n", is.measure + 1, qPrintable(is.text));
         if (!out.isEmpty()) {
-            // Measure by measure, staff by staff: what was read, to set beside the page.
             QFile list(out + "/" + name + ".score.txt");
             if (list.open(QIODevice::WriteOnly)) {
                 for (int m = 0; m < s.measures.size(); ++m) {
@@ -341,7 +321,6 @@ static void testSamplesPdf(const QString& tmp) {
             QFile mid(out + "/" + name + ".mid");
             if (mid.open(QIODevice::WriteOnly)) mid.write(midi);
         }
-        // The sheet, through the same import Transcribe uses.
         const SheetConversion c = convertToSheet(s, recordId, set);
         CHECK(c.ok);
         if (c.ok) {
@@ -349,7 +328,6 @@ static void testSamplesPdf(const QString& tmp) {
             const Notation::Sheet parsed = Notation::parse(sheet ? sheet->text : QString());
             std::printf("    sheet: %d notes, %d events, %d errors, %d folded, %d dropped\n", c.notes, int(parsed.events.size()), parsed.errorCount(), c.folded, c.dropped);
             CHECK(sheet && parsed.playable());
-            // From the first note to the last one's start, as the score plays.
             const Performance perf = perform(s, set.repeats);
             double first = 1e9, last = 0;
             for (const PerformedNote& n : perf.notes) { first = std::min(first, perf.seconds(n.start)); last = std::max(last, perf.seconds(n.start)); }
@@ -363,8 +341,6 @@ static void testSamplesPdf(const QString& tmp) {
     Q_UNUSED(tmp);
 }
 
-// SHHH_SAMPLES_SHOTS=<folder>: the pages themselves with the samples — reading the first recording
-// in Audio Reader to its review, and the PDF's review in Piano Sheet — as pictures.
 static void testSamplesPages(const QString& tmp) {
     const QString shots = qEnvironmentVariable("SHHH_SAMPLES_SHOTS");
     if (shots.isEmpty()) return;
@@ -404,7 +380,6 @@ static void testSamplesPages(const QString& tmp) {
             page->closeReview();
         }
     }
-    // The PDF read by testSamplesPdf (kept in the history), in review.
     const auto& records = Transcribe::TranscriptionStore::instance().all();
     if (!records.isEmpty()) {
         window.go("transcribe", false);

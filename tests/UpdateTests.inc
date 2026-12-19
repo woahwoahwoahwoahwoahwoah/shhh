@@ -1,10 +1,6 @@
-// Version 0.5.0: the playback thread, long notes, the Session box, resizing, scrolling menus,
-// glass in the theme editor, chord brackets, YouTube links, the note check, the notification logo.
-
 #include "core/PlaybackThread.h"
 #include "ui/library/BracketOptions.h"
 
-// Keeps the main thread busy without letting it see a single event, as a heavy repaint would.
 static void blockMainThread(int ms) {
     QElapsedTimer t;
     t.start();
@@ -23,7 +19,6 @@ static void testPlaybackThread() {
     bool there = false;
     thread.run([&] { there = thread.onThread(); });
     CHECK(there);
-    // Work happens in order, on its moment, and a cancelled kind never does.
     {
         QVector<int> order;
         qint64 late = 0;
@@ -63,13 +58,12 @@ static void testPlaybackThread() {
     CHECK(ap.loadSheet(id, &err) && ap.total() == 40);
     auto reset = [&] { sender.sent.clear(); sender.sentTo.clear(); sender.sentAt.clear(); };
 
-    // The main thread stands still for most of the sheet: every note still goes out on time.
     reset();
     CHECK(ap.start(&err));
     blockMainThread(1300);
-    CHECK_EQ(ap.position(), 0);                         // nothing heard of it here yet…
+    CHECK_EQ(ap.position(), 0);
     wait(700);
-    CHECK(ap.state() == Autoplayer::State::Finished);   // …and all of it accounted for once there's time
+    CHECK(ap.state() == Autoplayer::State::Finished);
     CHECK_EQ(sender.sent.join(' '), text.trimmed());
     CHECK(sender.sentAt.size() == 40);
     if (sender.sentAt.size() == 40) {
@@ -81,13 +75,12 @@ static void testPlaybackThread() {
         }
         const auto st = ap.timingStats();
         std::printf("    40 notes with the window blocked: worst %.2f ms off the plan (late by %.2f ms on average, %.2f at most)\n", worst, st.averageMs, st.worstMs);
-        CHECK(worst < 12);   // (a fraction of a millisecond on an idle computer; the tests may share this one)
+        CHECK(worst < 12);
         CHECK_EQ(st.notes, 40);
     }
     CHECK(!PlaybackHistory::instance().all().isEmpty() && PlaybackHistory::instance().all().first().notesPlayed == 40
           && PlaybackHistory::instance().all().first().completed);
 
-    // A section loop, counted, then on to the end — played and told alike.
     ap.setLoop(2, 4);
     ap.setLoopCount(3);
     ap.seek(0);
@@ -98,14 +91,13 @@ static void testPlaybackThread() {
     blockMainThread(900);
     wait(1500);
     CHECK(ap.state() == Autoplayer::State::Finished);
-    CHECK_EQ(sender.sent.size(), 46);                  // 40 notes, three of them twice more
+    CHECK_EQ(sender.sent.size(), 46);
     CHECK_EQ(told, 46);
     CHECK_EQ(sender.sent.mid(0, 14).join(""), QString("asdfgdfgdfghjk"));
     QObject::disconnect(conn);
     ap.setLoopCount(0);
     ap.clearLoop();
 
-    // The whole sheet looping, stopped by hand: nothing after the stop, nothing left down.
     prefs.setLoop(true);
     CHECK(ap.start(&err));
     wait(1750);
@@ -117,7 +109,6 @@ static void testPlaybackThread() {
     CHECK_EQ(int(sender.sent.size()), stoppedAt);
     prefs.setLoop(false);
 
-    // A new speed while it plays: from the next note on, none lost, none twice.
     reset();
     CHECK(ap.start(&err));
     wait(300);
@@ -131,7 +122,6 @@ static void testPlaybackThread() {
     CHECK_EQ(sender.sent.join(' '), text.trimmed());
     prefs.setSpeedPercent(100);
 
-    // The pause key stops the notes the moment it goes down, before the window hears of it.
     const quint32 pauseVk = prefs.keys(Preferences::Action::Pause).first();
     auto key = [&](quint32 vk, bool down) { thread.run([&] { kl.act(vk, down, false); }); };
     reset();
@@ -152,7 +142,6 @@ static void testPlaybackThread() {
     wait(2000);
     CHECK(ap.state() == Autoplayer::State::Finished && sender.sent.join(' ') == text.trimmed());
 
-    // Manual: the trigger key plays its note at once and holds it, with the window busy throughout.
     ap.setMode(Autoplayer::Mode::Manual);
     prefs.setHoldNote(true);
     const quint32 trigger = prefs.keys(Preferences::Action::Trigger).first();
@@ -162,9 +151,9 @@ static void testPlaybackThread() {
     key(trigger, true);
     CHECK_EQ(sender.keysDown(), 1);
     blockMainThread(120);
-    CHECK_EQ(sender.keysDown(), 1);                    // held with the key
+    CHECK_EQ(sender.keysDown(), 1);
     key(trigger, false);
-    CHECK_EQ(sender.keysDown(), 0);                    // and up with it
+    CHECK_EQ(sender.keysDown(), 0);
     key(trigger, true);
     key(trigger, false);
     sender.flush();
@@ -172,10 +161,9 @@ static void testPlaybackThread() {
     CHECK(sender.sentAt.first() - pressed < 5000);
     std::printf("    trigger key to note: %.2f ms\n", (sender.sentAt.first() - pressed) / 1000.0);
     for (int i = 0; i < 2; ++i) { emit kl.pressed(trigger, false, 0, KeyListener::nowMs()); emit kl.released(trigger); }
-    CHECK_EQ(ap.position(), 2);                        // told afterwards, once each
+    CHECK_EQ(ap.position(), 2);
     wait(60);
     CHECK(ap.position() == 2 && sender.sent.size() == 2 && ap.notesHeld() == 0);
-    // A jump in between is where the next press plays.
     CHECK(ap.seek(7));
     key(trigger, true);
     key(trigger, false);
@@ -197,7 +185,6 @@ static void testPlaybackThread() {
     reset();
 }
 
-// A note as long as several seconds stays on the Piano Visualizer until it's really over.
 static void testLongNotes() {
     section("long notes: on the piano and the note view for their whole length, gone when they're let go");
     auto& ap = Autoplayer::instance();
@@ -211,7 +198,6 @@ static void testLongNotes() {
     QString err;
     const QString id = SheetStore::instance().create("Long note", "t y u i", &err);
     CHECK(ap.loadSheet(id, &err));
-    // t sounds for 5 s under the others.
     const QString delays = DelayStore::instance().create("Long first note");
     DelayProfile dp = *DelayStore::instance().find(delays);
     NoteOverride o;
@@ -233,7 +219,7 @@ static void testLongNotes() {
     ap.setMode(Autoplayer::Mode::Automatic);
     CHECK(ap.start(&err));
     wait(60);
-    auto lit = [&] {   // the note's own column, just above its key
+    auto lit = [&] {
         const int pitch = Notation::pitchOf('t');
         const QRectF keys = piano.keysRect();
         const QPoint p(int(piano.layout().center(pitch)), int(keys.top() - 8));
@@ -244,15 +230,14 @@ static void testLongNotes() {
     CHECK(lit());
     QElapsedTimer t;
     t.start();
-    wait(2600);                               // long past the others, and past the 1.3 s it used to vanish after
+    wait(2600);
     CHECK(piano.noteRect(0).height() > 10);
     CHECK(lit());
     CHECK(SoundingKeys::instance().isActive(Notation::pitchOf('t')));
     wait(int(std::max<qint64>(0, 5600 - t.elapsed())));
-    CHECK(!SoundingKeys::instance().isActive(Notation::pitchOf('t')));   // over: the key is up
+    CHECK(!SoundingKeys::instance().isActive(Notation::pitchOf('t')));
     CHECK(!lit());
     ap.stop();
-    // Held with the trigger longer than the sheet has it: it stays until the key comes up.
     ap.setMode(Autoplayer::Mode::Manual);
     const bool holdNote = prefs.holdNote();
     prefs.setHoldNote(true);
@@ -275,7 +260,6 @@ static void testLongNotes() {
     sender.sent.clear();
 }
 
-// ------------------------------------------------------------ menus, the Session box, resizing
 static void wheelOver(QWidget* w, int delta) {
     const QPointF at(w->width() / 2.0, w->height() / 2.0);
     QWheelEvent e(at, w->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -289,14 +273,14 @@ static void testMenus() {
     window.show();
     wait(60);
     const QRect screen = window.screen()->availableGeometry();
-    for (int kind = 0; kind < 2; ++kind) {   // plain rows, then choices with descriptions (widgets)
+    for (int kind = 0; kind < 2; ++kind) {
         Menu m(&window);
         for (int i = 0; i < 40; ++i) {
             if (kind == 0) m.add(QStringLiteral("Item %1").arg(i + 1));
             else m.addChoice(QStringLiteral("Choice %1").arg(i + 1), QStringLiteral("What choice number %1 does, said in a line").arg(i + 1), i == 2, {});
         }
-        // From a point near the bottom of the screen: it opens there, all of it on the screen.
-        const QPoint at(screen.left() + 200, screen.bottom() - 120);
+        const bool pointerLeft = QCursor::pos().x() < screen.center().x();
+        const QPoint at(pointerLeft ? screen.center().x() + 60 : screen.left() + 40, screen.bottom() - 120);
         m.popup(at);
         wait(150);
         CHECK(m.scrolls() && screen.contains(m.geometry()));
@@ -308,18 +292,16 @@ static void testMenus() {
         if (!up || !down) { m.close(); continue; }
         const int first = m.actionGeometry(m.actions().first()).top();
         wheelOver(&m, -120);
-        CHECK(m.actionGeometry(m.actions().first()).top() < first - 40);   // three rows a notch
+        CHECK(m.actionGeometry(m.actions().first()).top() < first - 40);
         CHECK(up->isVisible());
         for (int i = 0; i < 40 && m.moreBelow(); ++i) wheelOver(&m, -120);
         CHECK(!m.moreBelow() && m.rect().contains(m.actionGeometry(m.actions().last())) && !down->isVisible());
-        // …and back up by resting on the arrow.
         QEnterEvent in(QPointF(5, 5), QPointF(5, 5), up->mapToGlobal(QPointF(5, 5)));
         QApplication::sendEvent(up, &in);
         for (int i = 0; i < 100 && m.moreAbove(); ++i) wait(60);
         CHECK(!m.moreAbove() && !up->isVisible() && m.rect().contains(m.actionGeometry(m.actions().first())));
         m.close();
     }
-    // A panel higher than the screen scrolls inside its menu.
     Menu big(&window);
     auto* panel = new QWidget;
     panel->setMinimumSize(260, screen.height() + 600);
@@ -357,7 +339,6 @@ static void testSessionBox() {
     for (const QSize size : {QSize(1280, 800), QSize(900, 640), QSize(1700, 1000)}) {
         window.resize(size);
         wait(250);
-        // The tabs share the whole width, within a pixel of each other.
         int least = INT_MAX, most = 0;
         for (int i = 0; i < tabs->count(); ++i) { least = std::min(least, tabs->tabRect(i).width()); most = std::max(most, tabs->tabRect(i).width()); }
         CHECK(most - least <= 1 && tabs->tabRect(0).left() == 0 && tabs->tabRect(tabs->count() - 1).right() == tabs->width() - 1);
@@ -368,12 +349,11 @@ static void testSessionBox() {
                 wait(30);
                 heights << box->height();
                 auto* area = qobject_cast<QScrollArea*>(box->findChild<QStackedWidget*>("sessionPages")->currentWidget());
-                CHECK(area && area->widget()->width() <= area->viewport()->width());   // nothing off its side
+                CHECK(area && area->widget()->width() <= area->viewport()->width());
             }
         }
     }
     CHECK_EQ(heights.size(), 1);
-    // Speed changed while playing: Normal appears beside it, the tempo stays whole.
     window.resize(1280, 800);
     ap.setMode(Autoplayer::Mode::Automatic);
     tabs->setIndex(1);
@@ -400,7 +380,6 @@ static void testSessionBox() {
     KeySender::instance().sent.clear();
 }
 
-// Not part of the suite: what happens while Note Configuration settles after its tab is changed.
 static void testProbe() {
     struct Log : QObject {
         QElapsedTimer t;
@@ -443,17 +422,16 @@ static void testProbe() {
     qApp->removeEventFilter(&log);
 }
 
-// Nothing wider than the window, no text cut off: how many things are wrong in what `page` shows now.
 static int misfits(Page* page, const QString& where) {
     for (int i = 0; i < 2; ++i) {
-        if (i) wait(600);   // (an animation, or a layout that's settling)
+        if (i) wait(600);
         if (page->widget()->width() <= page->viewport()->width() && clippedText(page->widget()).isEmpty()) return 0;
     }
     int wrong = 0;
     if (page->widget()->width() > page->viewport()->width()) {
         ++wrong;
         std::printf("  TOO WIDE %s: %d px in %d\n", qPrintable(where), page->widget()->width(), page->viewport()->width());
-        for (const QWidget* w : page->widget()->findChildren<QWidget*>()) {   // what holds it open: the innermost wide things
+        for (const QWidget* w : page->widget()->findChildren<QWidget*>()) {
             const int need = std::max(w->minimumWidth(), w->minimumSizeHint().width());
             if (!w->isVisible() || need < page->viewport()->width() * 2 / 5) continue;
             bool inner = true;
@@ -470,7 +448,6 @@ static int misfits(Page* page, const QString& where) {
     return wrong;
 }
 
-// Every page in windows from the smallest to a large one, the navigation bar folded and not.
 static void testResizing() {
     section("resizing: every page in windows of every size, with and without the navigation bar — nothing cut off");
     QString err;
@@ -498,7 +475,6 @@ static void testResizing() {
                     window.grab().save(QStringLiteral("%1/size_%2_%3_%4.png").arg(shots, key).arg(size.width()).arg(folded ? "folded" : "open"));
                 }
                 if (key == "humanizer") {
-                    // Preview, Presets and How it works beside the settings, not under them.
                     for (const bool automatic : {false, true}) {
                         static_cast<HumanizerPage*>(page)->showAutomatic(automatic);
                         wait(120);
@@ -514,7 +490,6 @@ static void testResizing() {
                 }
             }
         }
-    // What isn't seen at once: every category of the settings, the Theme Editor, a sheet being edited.
     auto grab = [&](const QString& name) { if (!shots.isEmpty()) { wait(120); window.grab().save(shots + "/" + name + ".png"); } };
     for (const QSize size : {QSize(900, 640), QSize(1080, 700)}) {
         window.resize(size);
@@ -559,8 +534,6 @@ static void testResizing() {
     SheetStore::instance().remove(sid);
 }
 
-
-// Every key of a plan at its own time: the file's timing, whatever brackets it's written with.
 static QVector<QPair<qint64, QString>> keyTimes(const Midi::Conversion& conv, int speed = 100) {
     static SheetPlan::Prepared prep;
     prep = SheetPlan::prepare(conv.text, conv.timing, 0);
@@ -588,7 +561,7 @@ static QVector<QPair<qint64, QString>> keyTimes(const Midi::Conversion& conv, in
 static void testBrackets() {
     section("brackets: [ ] and { } each on or off, in every importer — the notes, their order and their times the same");
     Midi::File f;
-    f.division = 500;                       // at 120 bpm a tick is a millisecond
+    f.division = 500;
     f.tempos = {{0, 500000}};
     Midi::Track tr;
     auto add = [&](qint64 at, int pitch, qint64 length) {
@@ -601,10 +574,10 @@ static void testBrackets() {
         tr.channels << 0;
         ++tr.notes;
     };
-    for (int p : {60, 64, 67}) add(0, p, 700);                              // a chord
-    add(1000, 60, 900); add(1040, 64, 860); add(1080, 67, 820); add(1120, 72, 780);   // a rolled one
-    add(2500, 69, 300);                                                     // a note on its own
-    for (int i = 0; i < 24; ++i) add(4000 + i * 50, 60 + i, 45);            // a fast scale: music, not one gesture
+    for (int p : {60, 64, 67}) add(0, p, 700);
+    add(1000, 60, 900); add(1040, 64, 860); add(1080, 67, 820); add(1120, 72, 780);
+    add(2500, 69, 300);
+    for (int i = 0; i < 24; ++i) add(4000 + i * 50, 60 + i, 45);
     f.tracks << tr;
     f.lastTick = 6000;
     auto with = [&](bool chords, bool runs, int gap = Midi::Brackets::kRunGap) {
@@ -615,19 +588,19 @@ static void testBrackets() {
         o.brackets.runGapMs = gap;
         return Midi::convert(f, o, "brackets.mid");
     };
-    CHECK(Midi::Options{}.brackets.chords && !Midi::Options{}.brackets.runs);   // as every import has been until now
+    CHECK(Midi::Options{}.brackets.chords && !Midi::Options{}.brackets.runs);
     const auto usual = with(true, false), both = with(true, true), none = with(false, false), only = with(false, true);
     CHECK(usual.text.contains("[tuo]") && !usual.text.contains('{') && usual.chords == 1 && usual.runs == 0);
     CHECK(both.text.contains("[tuo]") && both.text.contains("{tuos}") && both.runs == 1);
-    CHECK(both.text.count('{') == 1);                                        // the scale stays separate notes
+    CHECK(both.text.count('{') == 1);
     CHECK(!none.text.contains('[') && !none.text.contains('{') && none.chords == 0 && none.runs == 0);
     CHECK(!only.text.contains('['));
-    CHECK(!with(true, true, 20).text.contains('{'));                         // keys 40 ms apart, with at most 20 asked for
+    CHECK(!with(true, true, 20).text.contains('{'));
     auto bare = [](QString s) { return s.remove(QRegularExpression("[\\[\\]{}\\s]")); };
     const auto times = keyTimes(usual);
     CHECK_EQ(int(times.size()), int(f.notes.size()));
     for (const auto* c : {&both, &none, &only}) {
-        CHECK_EQ(bare(c->text), bare(usual.text));                           // the same keys in the same order
+        CHECK_EQ(bare(c->text), bare(usual.text));
         CHECK_EQ(c->notes, usual.notes);
         for (int speed : {100, 50, 150}) {
             const auto a = keyTimes(usual, speed), b = keyTimes(*c, speed);
@@ -637,7 +610,6 @@ static void testBrackets() {
         }
     }
     CHECK(std::llabs(keyTimes(both).value(4).first - 1040) <= 1 && std::llabs(keyTimes(both).value(6).first - 1120) <= 1);
-    // Each importer keeps its own choice; the rows are the same three in all of them.
     Midi::Brackets b;
     b.chords = false;
     b.runs = true;
@@ -661,11 +633,10 @@ static void testBrackets() {
         chords->click();
         CHECK(told == 2 && last.runs && !last.chords);
         rows.setValue(Midi::Brackets{});
-        CHECK(told == 2 && chords->isChecked() && !runs->isChecked());       // shown, not announced
+        CHECK(told == 2 && chords->isChecked() && !runs->isChecked());
     }
 }
 
-// Glass on every theme and look: readable, quick to change, in the Theme Editor, and drawn by what floats.
 static void testGlass(const QString& tmp) {
     section("glass: every theme and look readable, settings in the Theme Editor, quick while dragged, menus and panels on it");
     auto& glass = Glass::instance();
@@ -673,7 +644,6 @@ static void testGlass(const QString& tmp) {
     const QString wasTheme = th.currentId();
     glass.reset();
     const QString shots = qEnvironmentVariable("SHHH_SHOTS");
-    // A picture with very light and very dark parts.
     QImage pic(1600, 1000, QImage::Format_RGB32);
     {
         QPainter p(&pic);
@@ -693,7 +663,6 @@ static void testGlass(const QString& tmp) {
     glass.setSettings(s);
     CHECK(glass.setPicture(path, &err));
 
-    // Readable: text on every layer over the picture's lightest and darkest parts, in every built-in theme and look.
     {
         int unreadable = 0;
         for (const Palette& t : th.themes()) {
@@ -703,7 +672,7 @@ static void testGlass(const QString& tmp) {
                 glass.setSettings(n);
                 const double v = glass.veil(t);
                 for (const QColor& light : {QColor(Qt::white), QColor(Qt::black)}) {
-                    if (t.dark != (light == QColor(Qt::white))) continue;    // the parts that work against this theme's text
+                    if (t.dark != (light == QColor(Qt::white))) continue;
                     auto over = [&](const QColor& below, const QColor& base, Glass::Layer l) {
                         QColor c = glass.tint(base, l, t);
                         const double a = c.alphaF();
@@ -715,7 +684,7 @@ static void testGlass(const QString& tmp) {
                     const QList<QPair<QColor, QColor>> seen = {{chrome, t.bg}, {page, t.sheet}, {over(page, t.panel, Glass::Layer::Card), t.panel},
                                                                {over(under, t.menu, Glass::Layer::Floating), t.menu}};
                     for (const auto& [on, plain] : seen) {
-                        const double need = std::min(4.5, Theme::contrast(t.text, plain) * 0.85);   // (the very lightest spot; blurred, it's softer still)
+                        const double need = std::min(4.5, Theme::contrast(t.text, plain) * 0.85);
                         if (Theme::contrast(t.text, on) < need) {
                             ++unreadable;
                             std::printf("    UNREADABLE %s, %s: %.1f, needs %.1f\n", qPrintable(t.name), look.name, Theme::contrast(t.text, on), need);
@@ -726,7 +695,6 @@ static void testGlass(const QString& tmp) {
         }
         CHECK_EQ(unreadable, 0);
     }
-    // Placement: never stretched, never cut where it's meant to be whole, whatever the window.
     for (const QSize window : {QSize(820, 620), QSize(1280, 800), QSize(1920, 1080), QSize(2560, 900)})
         for (const QSize image : {QSize(1600, 1000), QSize(800, 2000), QSize(300, 200)}) {
             GlassSettings n = GlassSettings::defaults();
@@ -753,23 +721,22 @@ static void testGlass(const QString& tmp) {
     glass.setSettings(n);
     window.go("settings", false);
     emit Bus::instance().revealSetting("glass");
-    wait(700);
+    wait(400);
+    CHECK(!window.findChild<GlassSection*>("glassSettings"));
+    emit Bus::instance().editTheme(QString());
+    wait(500);
+    if (auto* editor = window.findChild<ThemeEditor*>("themeCreator")) { editor->showSection(3); wait(300); }
     auto shoot = [&](QWidget* w, const QString& name) {
         if (shots.isEmpty()) return;
         QDir().mkpath(shots);
         w->grab().save(shots + "/" + name + ".png");
     };
-    // Dragging a slider: each step on the whole window, quick.
-    // Judged by the processor time this thread spends on a step: the clock on the wall also measures
-    // whatever else the PC is busy with. (Both are shown.)
     auto spent = [] {
         FILETIME made, ended, kernel, user;
         GetThreadTimes(GetCurrentThread(), &made, &ended, &kernel, &user);
         auto ms = [](const FILETIME& f) { return double((quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e4; };
         return ms(kernel) + ms(user);
     };
-    // A fixed piece of drawing, timed the same way: how quick the PC is right now. (A laptop that's hot or on
-    // battery runs everything slower alike.)
     auto reference = [&] {
         QImage img(1200, 760, QImage::Format_ARGB32_Premultiplied);
         const double before = spent();
@@ -792,7 +759,6 @@ static void testGlass(const QString& tmp) {
     };
     auto paced = [&](const char* what, int steps, double most, const std::function<void(int)>& step) {
         QVector<double> took;
-        // (The first step makes things that are kept from then on.)
         step(steps);
         window.repaint();
         QCoreApplication::processEvents();
@@ -810,32 +776,39 @@ static void testGlass(const QString& tmp) {
         std::sort(took.begin(), took.end());
         const double ref = reference();
         std::printf("    %-34s %5.1f ms of work a step; by the clock %.1f ms (slowest %.1f); the reference drawing %.1f ms\n", what, work, took[took.size() / 2], took.last(), ref);
-        // The limits are for this PC at its quickest (the reference drawing in 11 ms); slower, they're as much longer.
         CHECK(work < most * std::max(1.0, ref / 11.0));
     };
-    auto* section_ = window.findChild<GlassSection*>("glassSettings");
-    CHECK(section_);
+    auto* section_ = window.findChild<GlassSection*>("editor-glassSettings");
+    CHECK(section_ && section_->isVisible());
     struct Bar { const char* name; double most; };
-    for (const Bar& b : {Bar{"glassBlur", 60}, Bar{"glassDim", 50}, Bar{"glassTransparency", 50}, Bar{"glassScale", 60}})
+    for (const Bar& b : {Bar{"editor-glassBlur", 60}, Bar{"editor-glassDim", 50}, Bar{"editor-glassTransparency", 50}, Bar{"editor-glassScale", 60}})
         if (auto* bar = window.findChild<Slider*>(b.name)) {
             const int was = bar->value();
             paced(b.name, 24, b.most, [&](int i) { bar->setValue(bar->minimum() + (i * 7) % (bar->maximum() - bar->minimum())); });
             bar->setValue(was);
             glass.commit();
         } else CHECK(false);
-    // The looks.
-    if (auto* chip = window.findChild<QAbstractButton*>("glassLook-Frosted")) {
+    {
+        int sliders = 0, fixed = 0;
+        for (Slider* bar : section_ ? section_->findChildren<Slider*>() : QList<Slider*>()) {
+            ++sliders;
+            for (QLabel* l : bar->parentWidget()->findChildren<QLabel*>(Qt::FindDirectChildrenOnly))
+                if (l->text().endsWith(QLatin1Char('%')) && l->minimumSize() == l->maximumSize()) { ++fixed; break; }
+        }
+        CHECK(sliders >= 7 && fixed == sliders);
+        if (fixed != sliders) std::printf("  FAILINFO %d of %d glass slider numbers have a fixed size\n", fixed, sliders);
+    }
+    if (auto* chip = window.findChild<QAbstractButton*>("editor-glassLook-Frosted")) {
         chip->click();
         CHECK(glass.settings().lookIndex() == 2 && chip->isChecked());
         chip->click();
-        CHECK(chip->isChecked());                                            // chosen again: still chosen
-        window.findChild<Slider*>("glassIntensity")->setValue(12);
-        CHECK(glass.settings().lookIndex() == -1 && !chip->isChecked());     // your own mix now
+        CHECK(chip->isChecked());
+        window.findChild<Slider*>("editor-glassIntensity")->setValue(12);
+        CHECK(glass.settings().lookIndex() == -1 && !chip->isChecked());
         glass.commit();
     } else CHECK(false);
     shoot(&window, "glass_settings_window");
 
-    // In the Theme Editor: the same settings, in step, beside the preview; live edits quick, with and without glass.
     th.setTheme("midnight");
     emit Bus::instance().editTheme(QString());
     wait(500);
@@ -849,7 +822,7 @@ static void testGlass(const QString& tmp) {
         if (bar) {
             bar->setValue(35);
             CHECK(glass.settings().transparency == 35);
-            CHECK(!ed->dirty());                                             // glass isn't part of the theme
+            CHECK(!ed->dirty());
             glass.commit();
         }
         auto* preview = window.findChild<QWidget*>("themePreview");
@@ -860,7 +833,7 @@ static void testGlass(const QString& tmp) {
             off.enabled = false;
             glass.setSettings(off);
             wait(60);
-            CHECK(preview->grab().toImage() != on);                          // the preview shows glass, and that it's off
+            CHECK(preview->grab().toImage() != on);
             off.enabled = true;
             glass.setSettings(off);
             wait(60);
@@ -878,7 +851,6 @@ static void testGlass(const QString& tmp) {
                 ed->setColor("text", QColor::fromHsv((i * 9) % 360, 20, 235 - i));
                 wait(16);
             });
-            // Letting go: everything there is, in the new colors — without a pause.
             QElapsedTimer rest;
             rest.start();
             th.preview(ed->draft());
@@ -888,7 +860,7 @@ static void testGlass(const QString& tmp) {
             wait(500);
             CHECK(th.settled());
             const QColor wanted = ed->draft().text;
-            auto* label = new QLabel("X", &window);                          // a new one, colored by the stylesheet alone
+            auto* label = new QLabel("X", &window);
             label->ensurePolished();
             CHECK(label->palette().color(QPalette::WindowText).rgb() == wanted.rgb());
             delete label;
@@ -908,7 +880,6 @@ static void testGlass(const QString& tmp) {
             CHECK_EQ(wrong, 0);
         }
     }
-    // Another theme, with every page there is built: quick, and the pages not on screen right when they're shown.
     {
         for (const QString& key : MainWindow::pageOrder()) { window.go(key, false); wait(60); }
         window.go("dashboard", false);
@@ -920,7 +891,7 @@ static void testGlass(const QString& tmp) {
             const double took = t.nsecsElapsed() / 1e6;
             std::printf("    to %s in %.0f ms (%d widgets)\n", to, took, int(QApplication::allWidgets().size()));
             CHECK(took < 600);
-            window.go("humanizer", false);                                   // at once, before the idle work got to it
+            window.go("humanizer", false);
             int wrong = 0, seen = 0;
             for (QLabel* l : window.findChildren<QLabel*>())
                 if (l->isVisible() && l->styleSheet().isEmpty() && l->property("tone").toString() == QLatin1String("2")) {
@@ -930,12 +901,11 @@ static void testGlass(const QString& tmp) {
             CHECK(seen > 5 && wrong == 0);
             window.go("dashboard", false);
             wait(1500);
-            for (QLabel* l : window.findChildren<QLabel*>())                 // the rest, by now
+            for (QLabel* l : window.findChildren<QLabel*>())
                 if (l->testAttribute(Qt::WA_WState_Polished) && l->styleSheet().isEmpty() && l->property("tone").toString() == QLatin1String("2"))
                     wrong += l->palette().color(QPalette::WindowText).rgb() != Theme::p().text2.rgb();
             CHECK_EQ(wrong, 0);
         }
-        // A theme with other corners: text fields round as everything else does, and go back.
         Palette round = *th.find("midnight");
         round.radius = 1.5;
         auto* field = new QLineEdit(&window);
@@ -943,7 +913,7 @@ static void testGlass(const QString& tmp) {
         wait(20);
         th.preview(round);
         CHECK(field->styleSheet().contains("border-radius: 11px"));
-        auto* later = new QLineEdit(&window);                                // one made meanwhile too
+        auto* later = new QLineEdit(&window);
         later->show();
         wait(20);
         CHECK(later->styleSheet().contains("border-radius: 11px"));
@@ -953,7 +923,6 @@ static void testGlass(const QString& tmp) {
         delete later;
         wait(100);
     }
-    // What floats carries its own piece of the backdrop: opaque, and not the plain menu color.
     {
         GlassSettings g = glass.settings();
         g.enabled = true;
@@ -1002,7 +971,7 @@ static void testUpdate(const QString& tmp, const QString& only = {}) {
     if (want("brackets")) testBrackets();
     if (want("glass")) testGlass(tmp);
     if (want("logo")) testLogo();
-    if (want("youtube")) testYouTube(tmp);
+    if (want("youtube")) testNoYouTube(tmp);
     if (want("audiocheck")) testAudioCheck(tmp);
     if (want("pdfcheck")) testScoreCheck(tmp);
     if (only == "probe") testProbe();

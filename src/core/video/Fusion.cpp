@@ -10,11 +10,9 @@ namespace Video {
 using Audio::Note;
 
 namespace {
-constexpr double kReach = 1.5;                       // how far apart picture and sound may be
+constexpr double kReach = 1.5;
 constexpr double kBin = 0.01;
 
-// How many of what was seen was heard, for every shift in time (sound later than picture), the keys
-// moved by some semitones.
 struct Fit { double later = 0, share = 0, chance = 0; };
 Fit fit(const QVector<Note>& seen, const QHash<int, QVector<double>>& heard, int semitones, int heardCount) {
     constexpr int kBins = int(2 * kReach / kBin) + 1;
@@ -25,7 +23,6 @@ Fit fit(const QVector<Note>& seen, const QHash<int, QVector<double>>& heard, int
         for (auto a = std::lower_bound(it->begin(), it->end(), v.start - kReach); a != it->end() && *a <= v.start + kReach; ++a)
             hist[size_t(std::clamp(int(std::lround((*a - v.start + kReach) / kBin)), 0, kBins - 1))] += 1;
     }
-    // (A picture lasts 17–40 ms: starts fall that much apart.)
     std::vector<double> smooth(kBins, 0.0);
     for (int i = 0; i < kBins; ++i) for (int o = -4; o <= 4; ++o) if (i + o >= 0 && i + o < kBins) smooth[size_t(i)] += hist[size_t(i + o)];
     int best = kBins / 2;
@@ -45,7 +42,6 @@ Fit fit(const QVector<Note>& seen, const QHash<int, QVector<double>>& heard, int
 }
 
 double middleVelocity(const QVector<QPair<double, int>>& struck, double at) {
-    // As hard as what was struck around it.
     QVector<int> near;
     auto it = std::lower_bound(struck.begin(), struck.end(), qMakePair(at - 1.5, 0));
     for (; it != struck.end() && it->first < at + 1.5; ++it) near << it->second;
@@ -59,7 +55,7 @@ void byTime(QVector<Note>* notes) {
     std::stable_sort(notes->begin(), notes->end(), [](const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.midi < b.midi; });
     for (int i = 0; i < notes->size(); ++i) (*notes)[i].id = i + 1;
 }
-} // namespace
+}
 
 Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard, bool advanced) {
     Blend out;
@@ -68,7 +64,6 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     out.seenOnly = int(out.notes.size());
     if (seen.notes.size() < 4 || heard.size() < 4) return out;
 
-    // ---- Lined up: the shift in time, and in octaves, at which most of what was seen was heard.
     QHash<int, QVector<double>> starts;
     for (const Note& n : heard) starts[n.midi] << n.start;
     for (auto& v : starts) std::sort(v.begin(), v.end());
@@ -77,11 +72,10 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     int octaves = 0;
     for (int o : {-1, 1, -2, 2, -3, 3}) {
         const Fit f = fit(seen.notes, starts, 12 * o, count);
-        // (Octaves are heard above a note that wasn't played: it has to fit a good deal better.)
         if (f.share > 0.35 && f.share > 1.5 * best.share + 0.05) { best = f; octaves = o; }
     }
     out.agreement = std::min(1.0, best.share);
-    if (best.share < 0.35 || best.share < best.chance + 0.2) return out;   // another performance, other music, or a talking voice
+    if (best.share < 0.35 || best.share < best.chance + 0.2) return out;
     out.together = true;
     out.later = best.later;
     out.octaves = octaves;
@@ -91,7 +85,6 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     for (Note& n : v) { n.midi += 12 * octaves; n.start += best.later; n.end += best.later; }
     std::sort(a.begin(), a.end(), [](const Note& x, const Note& y) { return x.start < y.start; });
 
-    // ---- Each note seen with the one heard nearest to it, nearest pairs first.
     const double picture = strip.pictureSeconds(), apartAtMost = 0.1 + picture;
     struct Pair { double d; int v, a; };
     QVector<Pair> pairs;
@@ -105,19 +98,17 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     for (int i = 0; i < a.size(); ++i) if (seenOf[i] >= 0) struck << qMakePair(a[i].start, a[i].velocity);
 
     QVector<Note> notes;
-    QHash<int, QVector<int>> onKey;                  // midi → its notes, by start
+    QHash<int, QVector<int>> onKey;
     for (int i = 0; i < v.size(); ++i) {
         Note n = v[i];
         const double seenStart = n.start;
         if (heardOf[i] >= 0) {
             const Note& h = a[heardOf[i]];
-            // Struck: the sound knows to the millisecond — unless it's further off than a picture can be.
             if (std::abs(h.start - n.start) < picture + 0.03) n.start = h.start;
             n.velocity = h.velocity;
             n.attack = h.attack;
             n.strength = h.strength;
             n.second = h.second;
-            // Let go: the picture knows, to a picture; the sound can say where within it.
             if (advanced && std::abs(h.end - n.end) < 1.6 * picture) n.end = h.end;
             ++out.both;
         } else {
@@ -131,7 +122,6 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     for (int i = 0; i < notes.size(); ++i) onKey[notes[i].midi] << i;
     for (auto& list : onKey) {
         std::sort(list.begin(), list.end(), [&](int x, int y) { return notes[x].start < notes[y].start; });
-        // (Starts moved by the sound: the note before on the same key still ends first.)
         for (int i = 1; i < list.size(); ++i) {
             Note& before = notes[list[i - 1]];
             const Note& after = notes[list[i]];
@@ -139,10 +129,7 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
         }
     }
 
-    // ---- Heard, but no key lit up just then.
     QVector<Note> more;
-    // Whether this video shows where one note ends and the next begins on the same key: gaps between falling
-    // notes, or the key dark for a moment. Where it does, a held note without one is one note, whatever is heard.
     int told = seen.bars ? seen.splitByBars : 0;
     if (seen.bars) {
         QHash<int, double> ended;
@@ -154,15 +141,13 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
     for (int i = 0; i < a.size(); ++i) {
         if (seenOf[i] >= 0) continue;
         Note h = a[i];
-        const int was = h.midi - 12 * octaves;        // the key as the picture has it
+        const int was = h.midi - 12 * octaves;
         const double t = h.start - best.later;
         const bool visible = was >= strip.first && was <= strip.last;
         const double lit = visible ? seen.litAround(strip, was, t - 0.04, t + 0.12) : -1;
-        // While that key stayed lit: the same key played again, or a sound swelling.
         int holding = -1;
         for (int j : onKey.value(h.midi)) if (notes[j].start + 0.08 < h.start && notes[j].end > h.start + 0.04) holding = j;
         if (holding >= 0 && notes[holding].attack <= 0 && h.start - notes[holding].start < 0.35) {
-            // That note itself, heard late: its own start wasn't.
             Note& n = notes[holding];
             n.velocity = h.velocity;
             n.attack = h.attack;
@@ -192,7 +177,6 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
             continue;
         }
         if (lit >= 0.2 && h.attack >= (advanced ? 0.7 : 0.8)) {
-            // Heard well, and its key did change, just not enough to count alone: kept, for you to check.
             h.seen = lit;
             h.hand = -1;
             h.again.clear();
@@ -200,11 +184,8 @@ Blend blend(const Watched& seen, const Strip& strip, const QVector<Note>& heard,
             ++out.heardOnly;
             continue;
         }
-        if (lit >= 0) { ++out.unseen; continue; }     // its key was in the picture, and not lit: not played
-        // Outside the keyboard in the picture, or while that wasn't shown: only the sound knows. (A keyboard
-        // that ends within the picture has no keys beyond that.)
+        if (lit >= 0) { ++out.unseen; continue; }
         if ((was < strip.first && !strip.cutLow) || (was > strip.last && !strip.cutHigh) || h.attack < (advanced ? 0.6 : 0.8)) { ++out.unseen; continue; }
-        // An octave, a twelfth… above a key struck with it: its overtone, unless it's heard as clearly as can be.
         if (h.attack < 0.97 && was > strip.last
             && std::any_of(notes.cbegin(), notes.cend(), [&](const Note& n) { const int up = h.midi - n.midi; return (up == 12 || up == 19 || up == 24 || up == 28 || up == 31 || up == 36) && std::abs(n.start - h.start) < 0.08; })) { ++out.unseen; continue; }
         h.seen = -1;
@@ -248,4 +229,4 @@ Audio::Transcription refine(const Audio::Heard& all, const Audio::Transcription&
     return t;
 }
 
-} // namespace Video
+}

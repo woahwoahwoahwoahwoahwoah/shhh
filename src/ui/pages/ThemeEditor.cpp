@@ -26,9 +26,6 @@
 
 namespace ThemeEditorParts {
 
-// One color of the theme: swatch (presets, hex, any color), its name and what it colors, the
-// exact hex value to type, and a revert. A changed color is marked by a dot and the revert;
-// it flashes briefly when it changes, so the edit is seen even when it came from elsewhere.
 class ColorRow : public QWidget {
 public:
     std::function<void(const QColor&)> picked;
@@ -60,14 +57,13 @@ public:
         QObject::connect(m_hex, &QLineEdit::editingFinished, this, [this] {
             QString t = m_hex->text().trimmed();
             if (!t.startsWith('#')) t.prepend('#');
-            if (t.size() == 4) t = QStringLiteral("#%1%1%2%2%3%3").arg(t[1]).arg(t[2]).arg(t[3]);   // #abc → #aabbcc
+            if (t.size() == 4) t = QStringLiteral("#%1%1%2%2%3%3").arg(t[1]).arg(t[2]).arg(t[3]);
             const QColor c = QColor::fromString(t);
-            if (t.size() != 7 || !c.isValid()) {   // not a color: back to the one in use
+            if (t.size() != 7 || !c.isValid()) {
                 m_hex->setProperty("invalid", true);
                 m_hex->style()->unpolish(m_hex);
                 m_hex->style()->polish(m_hex);
                 m_hex->setText(m_color.name().toUpper());
-                // Red for a moment: the entry wasn't a color, and the color in use is back.
                 QTimer::singleShot(1200, m_hex, [hex = m_hex] {
                     hex->setProperty("invalid", false);
                     hex->style()->unpolish(hex);
@@ -88,7 +84,6 @@ public:
         m_flash = new Tween(this, [this](double v) { m_glow = v; update(); }, 700);
     }
     void setState(const QColor& c, const QColor& saved, bool modified) {
-        // Nothing new for this row: left alone (a drag changes one color, sixty times a second).
         if (m_set && c == m_color && saved == m_savedColor && modified == m_modified && (m_hex->hasFocus() || m_hex->text() == c.name().toUpper())) return;
         m_set = true;
         m_savedColor = saved;
@@ -113,7 +108,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
         if (m_glow > 0.01) roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(t.accent, 0.10 * m_glow));
-        if (m_modified) {   // a changed color: a dot at the start of its row
+        if (m_modified) {
             p.setPen(Qt::NoPen);
             p.setBrush(t.accent);
             p.drawEllipse(QPointF(4.5, height() / 2.0), 2.5, 2.5);
@@ -130,9 +125,6 @@ private:
     double m_glow = 0;
 };
 
-// shhh in the theme being edited: window frame, sidebar, a page with a card, tabs, a field
-// with selected text, notation in the theme's note colors, a switch, buttons, status chips
-// and a menu — every color and the theme's roundness and edge highlight, in place.
 class Preview : public QWidget {
 public:
     Preview() { setMinimumHeight(340); setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed); }
@@ -142,7 +134,6 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        // With Glass on, the theme as glass shows it: its edges, and surfaces over the backdrop.
         Glass& g = Glass::instance();
         const bool glass = g.active();
         using Layer = Glass::Layer;
@@ -170,13 +161,11 @@ protected:
             g.paintSample(p, r, 12 * m.radius, rect(), m_p, m.bg, Layer::Chrome);
             box(r, 12, QColor(), m.borderStrong);
         } else box(r, 12, m.bg, m.borderStrong);
-        // Title bar
         Logo::draw(p, QRectF(r.left() + 12, r.top() + 9, 16, 16), m.accent);
         text(QRectF(r.left() + 34, r.top() + 7, 80, 20), "shhh", m.text, 12, QFont::DemiBold);
         const QRectF search(r.center().x() - 70, r.top() + 7, 140, 20);
         box(search, 6, as(m.panel, Layer::Control), m.border);
         text(search.adjusted(10, 0, 0, 0), "Search", m.text3, 10);
-        // Sidebar: the active item, one under the pointer
         const QRectF side(r.left() + 8, r.top() + 36, std::clamp(r.width() * 0.24, 78.0, 118.0), r.height() - 44);
         const char* items[] = {"Dashboard", "Autoplayer", "Note Configuration", "Sheets", "Settings"};
         for (int i = 0; i < 5; ++i) {
@@ -189,7 +178,6 @@ protected:
             text(it.adjusted(20, 0, -2, 0), QFontMetrics(uiFont(10)).elidedText(items[i], Qt::ElideRight, int(it.width() - 22)),
                  i == 1 ? m.text : m.text2, 10, QFont::Medium);
         }
-        // The page
         const QRectF sheet(side.right() + 8, r.top() + 36, r.right() - side.right() - 16, r.height() - 44);
         box(sheet, 10, as(m.sheet, Layer::Workspace), m.border);
         text(QRectF(sheet.left() + 14, sheet.top() + 8, sheet.width() - 28, 22), "Autoplayer", m.text, 15, QFont::DemiBold);
@@ -199,7 +187,6 @@ protected:
         edge(card, 10);
         p.save();
         p.setClipRect(card.adjusted(1, 1, -1, -1));
-        // Tabs: the active one underlined in the accent
         double tx = card.left() + 12;
         for (const char* tab : {"Manual", "Automatic"}) {
             const bool on = QLatin1String(tab) == QLatin1String("Manual");
@@ -208,14 +195,12 @@ protected:
             tx += 78;
         }
         p.fillRect(QRectF(card.left() + 10, card.top() + 30.5, card.width() - 20, 1), m.border);
-        // A field with selected text
         const QRectF field(card.left() + 12, card.top() + 42, std::min(200.0, card.width() * 0.55), 26);
         box(field, 7, as(m.raised, Layer::Control), withAlpha(m.accent, 0.55));
         const QFontMetricsF fm(uiFont(11));
         const double sx = field.left() + 10 + fm.horizontalAdvance("Ode to ");
         p.fillRect(QRectF(sx - 1, field.top() + 5, fm.horizontalAdvance("Joy") + 2, field.height() - 10), m.selection);
         text(field.adjusted(10, 0, 0, 0), "Ode to Joy", m.text, 11);
-        // A switch, on
         const QRectF sw(field.right() + 14, field.top() + 5, 32, 16);
         if (sw.right() < card.right() - 8) {
             box(sw, 8, m.accent);
@@ -223,7 +208,6 @@ protected:
             p.drawEllipse(QPointF(sw.right() - 8, sw.center().y()), 5.5, 5.5);
             text(QRectF(sw.right() + 6, sw.top() - 2, card.right() - sw.right() - 12, 20), "Hold", m.text2, 10);
         }
-        // Notation in the theme's note colors
         double nx = card.left() + 12;
         const double ny = field.bottom() + 10;
         p.setFont(sheetFont(13));
@@ -237,7 +221,6 @@ protected:
             p.drawText(QPointF(nx, ny + nfm.ascent()), pc.s);
             nx += nfm.horizontalAdvance(pc.s);
         }
-        // Buttons and status
         const QRectF primary(card.left() + 12, card.bottom() - 40, 74, 28);
         box(primary, 7, m.accent);
         text(primary, "Start", m.onAccent, 11, QFont::DemiBold, Qt::AlignCenter);
@@ -257,7 +240,6 @@ protected:
             x += 60;
         }
         text(QRectF(card.left() + 12, ny + nfm.height() + 4, card.width() - 24, 14), "Muted hint text", m.text3, 10);
-        // A menu, the first item under the pointer
         const QRectF menu(card.right() - 118, card.top() + 40, 106, 62);
         if (menu.left() > field.right() + 60 || (menu.left() > card.left() + 220)) {
             if (glass) g.paintSample(p, menu, 9 * m.radius, rect(), m_p, m.menu, Layer::Floating);
@@ -267,7 +249,7 @@ protected:
             text(QRectF(menu.left() + 12, menu.top() + 31, 90, 24), "Another", m.text2, 10);
         }
         p.restore();
-        if (m_saved) {   // which one is shown
+        if (m_saved) {
             const QRectF badge(r.right() - 74, r.top() + 8, 64, 18);
             box(badge, 6, withAlpha(m.panel, 0.95), m.borderStrong);
             text(badge, "SAVED", m.text2, 9, QFont::DemiBold, Qt::AlignCenter);
@@ -279,7 +261,7 @@ private:
     bool m_saved = false;
 };
 
-} // namespace ThemeEditorParts
+}
 
 using namespace ThemeEditorParts;
 
@@ -289,23 +271,22 @@ bool sameColor(const QColor& a, const QColor& b) { return a.rgb() == b.rgb(); }
 QLabel* caption(const QString& text) { return makeLabel(text.toUpper(), 11, QFont::DemiBold, "3", false, false, 0.6); }
 }
 
-// ================================================================ ThemeEditor
 ThemeEditor::ThemeEditor(QWidget* parent) : QWidget(parent) {
     setObjectName("themeCreator");
     m_liveTimer.setSingleShot(true);
-    m_liveTimer.setInterval(15);   // edits in quick succession (a drag in the picker) reach the app together
+    m_liveTimer.setInterval(15);
     connect(&m_liveTimer, &QTimer::timeout, this, [this] { if (m_live) Theme::instance().preview(m_draft, true); });
     m_contrastTimer.setSingleShot(true);
     m_contrastTimer.setInterval(200);
     connect(&m_contrastTimer, &QTimer::timeout, this, [this] {
-        if (QGuiApplication::mouseButtons() != Qt::NoButton) m_contrastTimer.start();   // still held
+        if (QGuiApplication::mouseButtons() != Qt::NoButton) m_contrastTimer.start();
         else showReadability(true);
     });
     m_restTimer.setSingleShot(true);
     m_restTimer.setInterval(220);
     connect(&m_restTimer, &QTimer::timeout, this, [this] {
         if (!m_live) return;
-        if (QGuiApplication::mouseButtons() != Qt::NoButton) { m_restTimer.start(); return; }   // still held: a drag at rest isn't over
+        if (QGuiApplication::mouseButtons() != Qt::NoButton) { m_restTimer.start(); return; }
         Theme::instance().preview(m_draft);
     });
     confirmLowContrast = [this](int issues) {
@@ -327,7 +308,6 @@ void ThemeEditor::build() {
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(16);
 
-    // ------------------------------------------------------------- header
     auto* header = new Card(QMargins(16, 14, 16, 14), false, 8);
     header->setObjectName("themeEditorHeader");
     auto* top = new QHBoxLayout;
@@ -349,12 +329,11 @@ void ThemeEditor::build() {
     m_status->setObjectName("themeStatus");
     top->addWidget(m_status, 0, Qt::AlignVCenter);
     header->body()->addLayout(top);
-    // What this theme is, then the actions on a line of their own.
     m_subtitle = makeLabel("", 12, QFont::Normal, "3", true);
     m_subtitle->setContentsMargins(42, 0, 0, 0);
     header->body()->addWidget(m_subtitle);
     header->body()->addSpacing(2);
-    auto* actionRow = new EndsRow(8);   // (the buttons go under the switch in a narrow window)
+    auto* actionRow = new EndsRow(8);
     actionRow->layout()->setContentsMargins(42, 0, 0, 0);
     QHBoxLayout* actions = actionRow->right();
     auto* liveBox = new QHBoxLayout;
@@ -422,7 +401,6 @@ void ThemeEditor::build() {
     header->body()->addWidget(actionRow);
     v->addWidget(header);
 
-    // --------------------------------------------------------------- body
     auto* split = new ResponsiveRow(860, 20);
     auto* left = new QWidget;
     auto* lv = new QVBoxLayout(left);
@@ -445,7 +423,6 @@ void ThemeEditor::build() {
         m_rows.insert(key, row);
         return row;
     };
-    // Colors: the basic ones in groups, the rest under Advanced.
     {
         auto* page = new QWidget;
         auto* pv = new QVBoxLayout(page);
@@ -479,7 +456,6 @@ void ThemeEditor::build() {
         pv->addStretch(1);
         m_pages->addWidget(page);
     }
-    // Interface: dark or light, corner roundness, card edge highlight.
     {
         auto* page = new QWidget;
         auto* pv = new QVBoxLayout(page);
@@ -538,7 +514,6 @@ void ThemeEditor::build() {
         pv->addStretch(1);
         m_pages->addWidget(page);
     }
-    // Note colors: how sheet notation looks in this theme.
     {
         auto* page = new QWidget;
         auto* pv = new QVBoxLayout(page);
@@ -570,7 +545,6 @@ void ThemeEditor::build() {
         pv->addStretch(1);
         m_pages->addWidget(page);
     }
-    // Glass: the same settings as under the themes, here beside the preview they change.
     {
         auto* page = new QWidget;
         auto* pv = new QVBoxLayout(page);
@@ -593,7 +567,6 @@ void ThemeEditor::build() {
     }
     split->box()->addWidget(left, 11);
 
-    // ------------------------------------------------------------ preview
     auto* right = new QWidget;
     right->setMinimumWidth(340);
     auto* rv = new QVBoxLayout(right);
@@ -632,7 +605,6 @@ void ThemeEditor::build() {
     rv->addWidget(readCard);
     rv->addStretch(1);
     split->box()->addWidget(right, 9);
-    // Stacked (a narrow window): the preview comes first, so it stays in view while editing.
     connect(split, &ResponsiveRow::directionChanged, this, [split, left, right](bool horizontal) {
         split->box()->removeWidget(left);
         split->box()->removeWidget(right);
@@ -642,7 +614,6 @@ void ThemeEditor::build() {
     v->addWidget(split);
 }
 
-// ------------------------------------------------------------- state
 void ThemeEditor::open(const QString& id) {
     stopLivePreview();
     m_liveToggle->setCheckedSilently(false);
@@ -654,7 +625,6 @@ void ThemeEditor::open(const QString& id) {
         m_draft = *existing;
         m_draftNotes = SyntaxColors::instance().overridesFor(id);
     } else {
-        // Built-in and extension themes stay as they are: a new theme of your own starts from it.
         const Palette from = existing ? *existing : Theme::p();
         m_editingId.clear();
         m_basedOn = from.name;
@@ -715,7 +685,7 @@ void ThemeEditor::setColor(const QString& token, const QColor& c) {
 
 void ThemeEditor::setNoteColor(int role, const QColor& c) {
     const QColor def = noteDefault(role, m_draft);
-    if (!c.isValid() || sameColor(c, def)) m_draftNotes.remove(role);   // the theme's default
+    if (!c.isValid() || sameColor(c, def)) m_draftNotes.remove(role);
     else m_draftNotes.insert(role, c);
     changed(noteKey(role));
 }
@@ -774,14 +744,13 @@ void ThemeEditor::changed(const QString& property) {
 
 void ThemeEditor::showLive() {
     if (!m_live) return;
-    if (!m_liveTimer.isActive()) m_liveTimer.start();   // (not put off by the next change: steps keep coming through a drag)
+    if (!m_liveTimer.isActive()) m_liveTimer.start();
     m_restTimer.start();
 }
 
 void ThemeEditor::sync() {
     const bool isDirty = dirty();
-    auto say = [](auto* w, const QString& text) { if (w->text() != text) w->setText(text); };   // (the same words: no new layout)
-    // Header: what this is, and whether it's saved.
+    auto say = [](auto* w, const QString& text) { if (w->text() != text) w->setText(text); };
     m_status->setText(isNew() ? (isDirty ? QStringLiteral("New · unsaved changes") : QStringLiteral("New · not saved yet"))
                               : isDirty ? QStringLiteral("Unsaved changes") : QStringLiteral("Saved"));
     m_status->setTone(isDirty ? Tag::Warning : isNew() ? Tag::Info : Tag::Success);
@@ -793,7 +762,6 @@ void ThemeEditor::sync() {
     m_saveButton->setEnabled(isDirty || isNew());
     say(m_saveButton, isNew() ? QStringLiteral("Save theme") : QStringLiteral("Save"));
     m_saveButton->setToolTip(isNew() ? QStringLiteral("Save it as a theme of your own") : QStringLiteral("Save the changes into this theme"));
-    // Controls
     for (const ThemeToken& t : Theme::tokens())
         if (ColorRow* row = m_rows.value(QLatin1String(t.key))) row->setState(m_draft.*(t.member), m_saved.*(t.member), modified(QLatin1String(t.key)));
     for (int r = 0; r < int(SyntaxRole::Count); ++r)
@@ -811,8 +779,6 @@ void ThemeEditor::sync() {
     showReadability();
 }
 
-// The list is built again only when it says something else, and once changes pause: a drag changes
-// the figures at every step, and a new list has the whole page laid out again.
 void ThemeEditor::showReadability(bool atRest) {
     const auto issues = Theme::contrastIssues(m_draft);
     QString saying;
@@ -853,7 +819,6 @@ void ThemeEditor::syncPreview() {
 void ThemeEditor::showSection(int index) {
     index = std::clamp(index, 0, 3);
     m_sections->setIndex(index, false);
-    // Only the section shown sets the height: a short one isn't followed by a long one's empty room.
     for (int i = 0; i < m_pages->count(); ++i)
         m_pages->widget(i)->setSizePolicy(QSizePolicy::Preferred, i == index ? QSizePolicy::Preferred : QSizePolicy::Ignored);
     m_pages->setCurrentIndex(index);
@@ -865,13 +830,11 @@ void ThemeEditor::setCompareSaved(bool saved) {
     sync();
 }
 
-// ------------------------------------------------------------ saving
 bool ThemeEditor::save(bool use, QString* error) {
     m_draft.name = m_name->text().simplified();
     const auto issues = Theme::contrastIssues(m_draft);
-    // Hard-to-read themes can still be saved, but only after the user says so.
     if (!issues.isEmpty() && confirmLowContrast && !confirmLowContrast(int(issues.size()))) return false;
-    stopLivePreview();   // the saved theme takes over from the preview
+    stopLivePreview();
     Palette p = m_draft;
     p.id = m_editingId;
     QString err;
@@ -881,14 +844,17 @@ bool ThemeEditor::save(bool use, QString* error) {
         showLive();
         return false;
     }
-    SyntaxColors::instance().setOverridesFor(id, m_draftNotes);   // the note colors are saved with the theme
+    SyntaxColors::instance().setOverridesFor(id, m_draftNotes);
     const bool wasNew = isNew();
     m_editingId = id;
     m_basedOn.clear();
     m_draft = *Theme::instance().find(id);
     m_saved = m_draft;
     m_savedNotes = m_draftNotes;
-    if (use) Theme::instance().setTheme(id);
+    if (use) {
+        Glass::instance().carryTo(id);
+        Theme::instance().setTheme(id);
+    }
     showLive();
     sync();
     emit stateChanged();
@@ -904,14 +870,14 @@ bool ThemeEditor::saveAs(const QString& name, QString* error) {
     const Palette keepSaved = m_saved;
     const QHash<int, QColor> keepNotes = m_savedNotes;
     const QString from = m_editingId.isEmpty() ? m_basedOn : m_saved.name;
-    m_editingId.clear();   // always a new theme
+    m_editingId.clear();
     m_name->setText(name);
     m_draft.name = name;
     if (save(false, error)) {
         if (!from.isEmpty()) m_subtitle->setText(QStringLiteral("Your theme, saved from “%1” — which stays as it was.").arg(from));
         return true;
     }
-    m_editingId = keepId;   // nothing changed: still editing what was open
+    m_editingId = keepId;
     m_basedOn = keepBase;
     m_saved = keepSaved;
     m_savedNotes = keepNotes;
@@ -919,7 +885,6 @@ bool ThemeEditor::saveAs(const QString& name, QString* error) {
     return false;
 }
 
-// ------------------------------------------------------- live preview
 void ThemeEditor::setLivePreview(bool on) {
     m_live = on;
     m_liveToggle->setCheckedSilently(on);

@@ -9,10 +9,6 @@
 
 namespace Transcribe {
 
-// Windows.Media.Ocr, Windows.Graphics.Imaging.SoftwareBitmap and Windows.Storage.Streams.Buffer,
-// declared by hand from their binary interfaces (MinGW has no headers for them): ids and method
-// order as Windows' own metadata gives them. Only what shhh calls is used; the methods before
-// them keep each table in order. In a named namespace: see WinRt.h.
 namespace OcrAbi {
 struct WinRect { float X, Y, Width, Height; };
 
@@ -22,7 +18,6 @@ IOcrWord : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_Text(HSTRING* value) = 0;
 };
 
-// IVectorView<T>: only its layout is used (never asked for by id).
 template <typename T> struct IVectorViewOf : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE GetAt(UINT32 index, T** item) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Size(UINT32* size) = 0;
@@ -43,7 +38,6 @@ IOcrResult : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_Text(HSTRING* value) = 0;
 };
 
-// IAsyncOperation<OcrResult>: its own methods after IInspectable's.
 struct IAsyncOpOcrResult : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE put_Completed(void* handler) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Completed(void** handler) = 0;
@@ -85,7 +79,6 @@ IBufferFactoryAbi : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Create(UINT32 capacity, IBufferAbi** value) = 0;
 };
 
-// A buffer's bytes (a classic COM interface).
 MIDL_INTERFACE("905a0fef-bc53-11df-8c49-001e4fc686da")
 IBufferByteAccessAbi : public IUnknown {
     virtual HRESULT STDMETHODCALLTYPE Buffer(BYTE** value) = 0;
@@ -95,8 +88,8 @@ const IID kIOcrEngineStatics = {0x5bffa85a, 0x3384, 0x3540, {0x99, 0x40, 0x69, 0
 const IID kISoftwareBitmapStatics = {0xdf0385db, 0x672f, 0x4a9d, {0x80, 0x6e, 0xc2, 0x44, 0x2f, 0x34, 0x3e, 0x86}};
 const IID kIBufferFactory = {0x71af914d, 0xc10f, 0x484b, {0xbc, 0x50, 0x14, 0xbc, 0x62, 0x3b, 0x3a, 0x27}};
 const IID kIBufferByteAccess = {0x905a0fef, 0xbc53, 0x11df, {0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
-constexpr INT32 kBgra8 = 87;   // BitmapPixelFormat::Bgra8
-} // namespace OcrAbi
+constexpr INT32 kBgra8 = 87;
+}
 
 namespace {
 using namespace OcrAbi;
@@ -114,7 +107,6 @@ QString noRecognizer() {
                           "Language: add English with its optical character recognition)");
 }
 
-// In the apartment: Windows calls and plain data only.
 QString checkHere() {
     IOcrEngineStatics* statics = nullptr;
     if (FAILED(factory(L"Windows.Media.Ocr.OcrEngine", kIOcrEngineStatics, &statics)) || !statics)
@@ -136,7 +128,6 @@ QString recognizeHere(const uchar* bgra, int width, int height, int stride, QVec
     release(statics);
     if (!engine) return noRecognizer();
 
-    // The image as a bitmap Windows can read: a buffer of its pixels (blue, green, red, alpha).
     QString error;
     IBufferFactoryAbi* buffers = nullptr;
     IBufferAbi* buffer = nullptr;
@@ -201,7 +192,7 @@ QString recognizeHere(const uchar* bgra, int width, int height, int stride, QVec
     release(engine);
     return error;
 }
-} // namespace
+}
 
 bool textRecognitionAvailable(QString* why) {
     MtaUsage mta;
@@ -213,7 +204,6 @@ bool textRecognitionAvailable(QString* why) {
 
 QVector<TextLine> recognizeText(const QImage& image, QString* error) {
     if (image.isNull()) return {};
-    // No more than the recognizer takes on a side (10000 pixels).
     QImage img = image.convertToFormat(QImage::Format_RGB32);
     double scale = 1.0;
     const int longest = std::max(img.width(), img.height());
@@ -243,11 +233,11 @@ QVector<TextLine> recognizeText(const QImage& image, QString* error) {
     return lines;
 }
 
-} // namespace Transcribe
+}
 
 #else
 namespace Transcribe {
 bool textRecognitionAvailable(QString* why) { if (why) *why = QStringLiteral("Reading text needs Windows 10 or 11"); return false; }
 QVector<TextLine> recognizeText(const QImage&, QString* error) { if (error) *error = QStringLiteral("Reading text needs Windows 10 or 11"); return {}; }
-} // namespace Transcribe
+}
 #endif

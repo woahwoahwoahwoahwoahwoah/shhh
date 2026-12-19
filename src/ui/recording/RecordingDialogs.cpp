@@ -28,7 +28,6 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
-// ================================================================ helpers
 namespace Recordings {
 QString clock(qint64 ms) {
     const qint64 s = std::max<qint64>(0, ms) / 1000;
@@ -66,14 +65,14 @@ void pauseOrResume() {
 
 namespace {
 const QDateTime& launched() { static const QDateTime t = QDateTime::currentDateTime(); return t; }
-const bool launchedNow = (launched(), true);   // set as shhh starts, not on first use
+const bool launchedNow = (launched(), true);
 }
 
 bool unsaved(const Recording& r) { return r.sheetId.isEmpty() || !SheetStore::instance().find(r.sheetId); }
 
 const Recording* latestUnsaved() {
     Q_UNUSED(launchedNow);
-    const QVector<Recording>& all = RecordingStore::instance().all();   // newest first
+    const QVector<Recording>& all = RecordingStore::instance().all();
     if (all.isEmpty()) return nullptr;
     const Recording& r = all.first();
     return r.created.isValid() && r.created >= launched().addSecs(-1) && unsaved(r) ? &r : nullptr;
@@ -100,7 +99,7 @@ void setShowFloaterOnStart(bool on) { Paths::settings().setValue("recorder/showF
 void showFloater() {
     auto& floaters = FloaterManager::instance();
     for (FloaterWindow* w : floaters.openFloaters())
-        if (w->kindId() == QLatin1String("recorder")) {   // one is open: it comes into view, no second
+        if (w->kindId() == QLatin1String("recorder")) {
             if (!w->isVisible()) w->present();
             return;
         }
@@ -114,9 +113,8 @@ void stopAndReview(QWidget* from) {
     if (rec.notes.isEmpty()) { toast(QStringLiteral("Recording stopped: no notes were played"), "record"); return; }
     RecordingReview::showFor(from, rec, true);
 }
-} // namespace Recordings
+}
 
-// ======================================================= RecordingPreview
 RecordingPreview::RecordingPreview(QWidget* parent) : QWidget(parent) {
     setMinimumHeight(120);
     setMouseTracking(true);
@@ -172,7 +170,6 @@ void RecordingPreview::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(QRectF(x, y, w, std::max(2.0, row - 1)), 1.5, 1.5);
     }
     if (m_trimmable) {
-        // What's left out, dimmed; the handles.
         const QColor shade = withAlpha(t.dark ? QColor(0, 0, 0) : QColor(255, 255, 255), 0.55);
         p.fillRect(QRectF(area.left(), area.top(), xOf(m_from) - area.left(), area.height()), shade);
         p.fillRect(QRectF(xOf(m_to), area.top(), area.right() - xOf(m_to), area.height()), shade);
@@ -206,12 +203,10 @@ void RecordingPreview::mouseMoveEvent(QMouseEvent* e) {
 
 void RecordingPreview::mouseReleaseEvent(QMouseEvent*) { m_drag = 0; }
 
-// ========================================================== RecordingReview
 RecordingReview::RecordingReview(const Recording& recording, bool isNew, QWidget* parent)
     : QDialog(parent), m_rec(recording), m_isNew(isNew) {
     setWindowTitle(isNew ? QStringLiteral("Recording finished") : recording.name);
     setAttribute(Qt::WA_DeleteOnClose);
-    // shhh quitting with it open: the new recording is kept, never lost.
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { keepIfUnchosen(true); });
     resize(680, 470);
     applyNativeTitleBar(this);
@@ -308,7 +303,6 @@ RecordingReview::RecordingReview(const Recording& recording, bool isNew, QWidget
     };
     connect(sheetButton, &QAbstractButton::clicked, this, [asSheet] { asSheet(false); });
     connect(editButton, &QAbstractButton::clicked, this, [asSheet] { asSheet(true); });
-    // A new recording starts trimmed to its notes.
     if (isNew && !recording.notes.isEmpty()) {
         qint64 end = 0;
         for (const RecordedNote& n : recording.notes) end = std::max(end, n.start + n.length);
@@ -416,9 +410,8 @@ void RecordingReview::discard() {
     close();
 }
 
-void RecordingReview::reject() { close(); }   // Esc: as closing the window
+void RecordingReview::reject() { close(); }
 
-// shhh closing (or the window it's over) with a new recording not yet kept: it's kept as it is.
 void RecordingReview::keepIfUnchosen(bool quiet) {
     if (!m_isNew || m_done || m_kept || m_rec.notes.isEmpty()) return;
     m_done = true;
@@ -428,14 +421,11 @@ void RecordingReview::keepIfUnchosen(bool quiet) {
 
 void RecordingReview::closeEvent(QCloseEvent* e) {
     listen(false);
-    // Closed without a choice: a new recording is kept, not lost.
     keepIfUnchosen();
     m_done = true;
-    // Not QDialog's own close handling: it would call reject(), which closes (Esc goes there too).
     e->accept();
 }
 
-// =========================================================== RecordingsDialog
 RecordingsDialog::RecordingsDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(QStringLiteral("Recordings"));
     setAttribute(Qt::WA_DeleteOnClose);
@@ -472,7 +462,7 @@ RecordingsDialog::RecordingsDialog(QWidget* parent) : QDialog(parent) {
     scroll->setWidget(inner);
     v->addWidget(scroll, 1);
     connect(&RecordingStore::instance(), &RecordingStore::changed, this, &RecordingsDialog::rebuild);
-    connect(&SheetStore::instance(), &SheetStore::changed, this, &RecordingsDialog::rebuild);   // a sheet made or deleted
+    connect(&SheetStore::instance(), &SheetStore::changed, this, &RecordingsDialog::rebuild);
     connect(&Recorder::instance(), &Recorder::stateChanged, this, &RecordingsDialog::refreshRecorder);
     auto* tick = new QTimer(this);
     tick->setInterval(250);
@@ -483,7 +473,6 @@ RecordingsDialog::RecordingsDialog(QWidget* parent) : QDialog(parent) {
 }
 
 RecordingsDialog* RecordingsDialog::showFor(QWidget* parent) {
-    // One at a time: an open one comes forward.
     static QPointer<RecordingsDialog> open;
     if (open) { open->show(); open->raise(); open->activateWindow(); return open; }
     open = new RecordingsDialog(parent);
@@ -517,7 +506,7 @@ void RecordingsDialog::rebuild() {
         auto* t = new QVBoxLayout;
         t->setSpacing(2);
         const SheetEntry* sheet = r.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(r.sheetId);
-        {   // Its name, and whether it's a sheet yet — at a glance.
+        {
             auto* line = new QHBoxLayout;
             line->setSpacing(8);
             auto* name = new ElidedLabel;

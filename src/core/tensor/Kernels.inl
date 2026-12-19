@@ -1,6 +1,3 @@
-// See Kernels.h. WIDTH: the floats a vector register holds; KERNELS: the table's name.
-// Nothing from the standard library's templates here: a copy compiled for AVX2 must never be the one
-// the rest of shhh ends up calling.
 #include "Kernels.h"
 
 namespace at::kernels {
@@ -56,7 +53,6 @@ void multiply(int64_t depth, const float* a, const float* b, float* c, int64_t l
     }
 }
 
-// eˣ: 2ⁿ × a polynomial over ±ln2/2 (about one unit in the last place).
 inline V exponential(V x) {
     const V low = all(-87.33f), high = all(88.37f);
     x = pick(x < low, low, x);
@@ -76,8 +72,6 @@ inline V exponential(V x) {
     return y * V(power);
 }
 
-// x · Φ(x), Φ through the error function's approximation 7.1.26 of Abramowitz and Stegun — the one
-// LibTorch uses, so the network hears what it was trained with.
 inline V gelued(V x) {
     const V z = x * 0.70710678118654752440f;
     const I sign = I(z) & int32_t(0x80000000);
@@ -135,8 +129,6 @@ void norm(const float* x, float* y, int64_t n) {
     for (int64_t i = 0; i < n; ++i) y[i] = 1.f / __builtin_sqrtf(x[i]);
 }
 
-// WIDTH rows side by side, one a lane. A complex transform of half the length (Stockham's, which
-// needs no reordering), then split into the real one. `room`: 2n × WIDTH floats, aligned.
 void spectrum(const float* x, int64_t n, float* out, float scale, const Turns& turns, float* room) {
     const int64_t half = n / 2;
     V *ar = reinterpret_cast<V*>(room), *ai = ar + half, *br = ai + half, *bi = br + half;
@@ -174,8 +166,8 @@ void spectrum(const float* x, int64_t n, float* out, float scale, const Turns& t
         }
     }
 }
-} // namespace
+}
 
 const Kernels KERNELS{kColumns, multiply, gelu, softmax, norm, WIDTH, spectrum};
 
-} // namespace at::kernels
+}

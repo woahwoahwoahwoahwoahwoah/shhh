@@ -43,13 +43,10 @@ QString mediaFilter() {
 }
 
 namespace {
-// Any decoded sound to one rate: channels mixed to mono (or two kept, when asked to), then
-// resampled with a windowed-sinc filter (from a table of 512 phases) that keeps what the lower
-// rate can hold and lets nothing fold back. At that rate already, the samples pass through.
 class Converter {
 public:
     explicit Converter(int to = kSampleRate, bool stereo = false) : m_to(to), m_stereo(stereo) {}
-    int channels() const { return m_channels; }   // out of it: 1, or 2 when asked to and there are two
+    int channels() const { return m_channels; }
     void push(const float* interleaved, qint64 frames, int channels, int rate, std::vector<float>* out) {
         if (frames <= 0 || channels <= 0 || rate <= 0) return;
         if (!m_channels) m_channels = m_stereo && channels == 2 ? 2 : 1;
@@ -67,7 +64,6 @@ public:
         }
         produce(out, false);
     }
-    // Silence where the file has none (a gap in its timestamps), so what follows keeps its time.
     void silence(qint64 frames, std::vector<float>* out) {
         if (frames <= 0 || m_rate <= 0) return;
         m_in.insert(m_in.end(), size_t(frames) * std::max(1, m_channels), 0.f);
@@ -97,7 +93,7 @@ private:
             const double frac = double(ph) / kPhases;
             double sum = 0;
             for (int k = -m_half; k < m_half; ++k) {
-                const double x = frac + k;   // from the tap to the output point, in input samples
+                const double x = frac + k;
                 const double sinc = std::abs(x) < 1e-9 ? 1.0 : std::sin(pi * m_cutoff * x) / (pi * m_cutoff * x);
                 const double w = 0.5 + 0.5 * std::cos(pi * x / (m_half + 1));
                 const double v = std::abs(x) < m_half + 1 ? sinc * w : 0.0;
@@ -123,7 +119,6 @@ private:
             int phase = int(std::lround((p - double(center)) * kPhases));
             if (phase == kPhases) { phase = 0; ++center; }
             if (center + m_half >= size && !(final && center < size)) break;
-            // Output = Σ in[center - k] · table[k] for k in [-half, half).
             const float* row = m_table.data() + size_t(phase) * taps;
             for (int c = 0; c < channels; ++c) {
                 double sum = 0;
@@ -135,7 +130,6 @@ private:
             }
             m_pos += m_step;
         }
-        // What no later output needs goes (now and then, all at once).
         const qint64 keepFrom = qint64(std::floor(m_pos - double(m_base))) - m_half - 1;
         if (keepFrom > 65536) {
             m_in.erase(m_in.begin(), m_in.begin() + keepFrom * channels);
@@ -144,13 +138,13 @@ private:
     }
     int m_to = kSampleRate;
     bool m_stereo = false;
-    int m_channels = 0;          // out of it (0: nothing came yet)
+    int m_channels = 0;
     int m_rate = 0;
     bool m_same = false;
     std::vector<float> m_in;
     std::vector<float> m_table;
-    qint64 m_base = 0;           // the input sample m_in starts at
-    double m_pos = 0;            // the next output sample, in input samples
+    qint64 m_base = 0;
+    double m_pos = 0;
     double m_step = 1;
     double m_cutoff = 1;
     int m_half = 12;
@@ -178,9 +172,6 @@ template <typename T> struct Com {
     explicit operator bool() const { return p != nullptr; }
 };
 
-// Windows' own decoders (Media Foundation): MP3, AAC and M4A, the sound of MP4, MOV and WMV
-// videos, WMA, WAV, FLAC, ALAC… — only the sound is read, whatever else the file holds
-// (cover pictures, video).
 Outcome decodeWindows(const QString& path, const SampleSink& sink, const WideSink& wide, const std::atomic_bool* cancel, SourceInfo* got, QString* why,
                       const std::function<void(qint64, qint64)>& progress) {
     const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -229,7 +220,7 @@ Outcome decodeWindows(const QString& path, const SampleSink& sink, const WideSin
     got->converted = !(rate == kSampleRate && channels == 1);
     Converter converter, wideConverter(wide.rate, true);
     std::vector<float> out, wideOut;
-    qint64 inputFrames = 0;   // read so far, at the file's own rate
+    qint64 inputFrames = 0;
     auto deliver = [&] {
         if (!out.empty()) {
             got->samples += qint64(out.size());
@@ -265,7 +256,6 @@ Outcome decodeWindows(const QString& path, const SampleSink& sink, const WideSin
             return Outcome::Failed;
         }
         if (sample) {
-            // A gap in the file's timestamps: kept as silence, so what follows keeps its time.
             const qint64 due = qint64(std::llround(double(timestamp) * rate / 1e7));
             if (due - inputFrames > rate / 50) {
                 converter.silence(due - inputFrames, &out);
@@ -297,14 +287,11 @@ Outcome decodeWindows(const QString& path, const SampleSink& sink, const WideSin
 }
 #endif
 
-// Qt Multimedia's decoders (FFmpeg): whatever Windows can't read (OGG, Opus, WebM…). Watched:
-// a decoder that stops giving sound without finishing is stopped, and said so.
 Outcome decodeQt(const QString& path, const SampleSink& sink, const WideSink& wide, const std::atomic_bool* cancel, SourceInfo* got, QString* why,
                  const std::function<void(qint64, qint64)>& progress) {
     QAudioDecoder decoder;
     if (!decoder.isSupported()) { *why = QStringLiteral("Sound in this format can't be decoded on this PC"); return Outcome::Failed; }
     QAudioFormat want;
-    // (For the wide sink too, its rate: the narrow one is made from it here.)
     want.setSampleRate(wide.sink ? wide.rate : kSampleRate);
     want.setChannelCount(wide.sink ? 2 : 1);
     want.setSampleFormat(QAudioFormat::Float);
@@ -356,7 +343,7 @@ Outcome decodeQt(const QString& path, const SampleSink& sink, const WideSink& wi
                 if (wide.sink) wideConverter.push(interleaved.data(), b.frameCount(), channels, f.sampleRate(), &wideOut);
                 more = deliver(converted.data(), qint64(converted.size()));
             }
-            lastSound.restart();   // (hearing a piece can take a while: that isn't the decoder going quiet)
+            lastSound.restart();
             if (got->durationMs < 0 && decoder.duration() > 0) got->durationMs = decoder.duration();
             if (progress) progress(decoder.position(), decoder.duration());
             if (!more) { stop(Outcome::Stopped); return; }
@@ -382,7 +369,7 @@ Outcome decodeQt(const QString& path, const SampleSink& sink, const WideSink& wi
         outcome = Outcome::Failed;
         loop.quit();
     });
-    QTimer watch;   // cancelling works even while nothing comes; a decoder that went quiet is stopped
+    QTimer watch;
     watch.setInterval(100);
     QObject::connect(&watch, &QTimer::timeout, &loop, [&] {
         if (cancel && *cancel) { stop(Outcome::Cancelled); return; }
@@ -401,7 +388,7 @@ Outcome decodeQt(const QString& path, const SampleSink& sink, const WideSink& wi
     if (outcome == Outcome::Done && !finished) outcome = Outcome::Failed;
     return outcome;
 }
-} // namespace
+}
 
 bool decode(const QString& path, const SampleSink& sink, const std::atomic_bool* cancel, SourceInfo* info, QString* error,
             const std::function<void(qint64, qint64)>& progress) {
@@ -433,4 +420,4 @@ bool decode(const QString& path, const SampleSink& sink, const WideSink& wide, c
     return true;
 }
 
-} // namespace Audio
+}

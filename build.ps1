@@ -1,6 +1,3 @@
-# Builds shhh with the Qt 6 MinGW kit from the Qt online installer.
-# Usage:  .\build.ps1            (Release)
-#         .\build.ps1 -Debug
 param([switch]$Debug, [string]$QtRoot = "C:\Qt")
 
 $ErrorActionPreference = "Stop"

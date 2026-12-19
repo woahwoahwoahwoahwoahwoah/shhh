@@ -5,9 +5,6 @@
 class QSystemTrayIcon;
 class Menu;
 
-// shhh's system-tray presence: an icon that shows whether the autoplayer is
-// listening, and a menu drawn with shhh's own Menu (themed, rounded) rather
-// than the plain operating-system one.
 class Tray : public QObject {
     Q_OBJECT
 public:
@@ -19,7 +16,7 @@ public:
     bool visible() const;
     void notify(const QString& title, const QString& message);
     Menu* menu() const { return m_menu; }
-    void rebuildMenu();               // called before the menu opens, so labels are current
+    void rebuildMenu();
 
 signals:
     void openWindow();

@@ -27,7 +27,7 @@ bool Ears::load(Engine engine, QString* error) {
     m_model.reset();
     m_advanced.reset();
     m_name.clear();
-    if (engine == Engine::Off) return true;              // nobody: only the waveform is made
+    if (engine == Engine::Off) return true;
     if (engine == Engine::Advanced) {
         m_advanced = std::make_unique<AdvancedEngine>(m_cancel);
         if (!m_advanced->load(error)) { m_advanced.reset(); return false; }
@@ -46,23 +46,20 @@ bool Ears::load(Engine engine, QString* error) {
 bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::function<void(double, double)>& progress) {
     error->clear();
     *out = Hearing{};
-    // The note model, window by window: frame g of what it gives is centered on sample 256·g of the
-    // recording (the first window starts with silence so even the recording's first moment has context).
     constexpr int kBatch = 4;
-    std::vector<float> pending(NoteModel::kLead, 0.f);   // padded samples from `base` on
+    std::vector<float> pending(NoteModel::kLead, 0.f);
     qint64 base = 0;
     int nextWindow = 0;
     std::vector<float> batch(size_t(kBatch) * NoteModel::kWindow);
     std::vector<float> noteOut(size_t(kBatch) * NoteModel::kFrames * kKeys), onsetOut(noteOut.size());
     QByteArray& noteBytes = out->activations.note;
     QByteArray& onsetBytes = out->activations.onset;
-    // The waveform: the lowest and highest sample of each block.
     QByteArray& peaks = out->waveform.peaks;
     float blockLow = 0, blockHigh = 0;
     int inBlock = 0;
     qint64 decoded = 0, knownDuration = -1, position = 0;
     bool tooLong = false;
-    QString problem;                                     // an engine's
+    QString problem;
 
     const auto tell = [&] {
         if (!progress) return;
@@ -95,7 +92,6 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
                 }
             }
         nextWindow += count;
-        // What no later window needs goes.
         const qint64 drop = std::min<qint64>(qint64(nextWindow) * NoteModel::kStep - base, qint64(pending.size()));
         if (drop > 0) {
             pending.erase(pending.begin(), pending.begin() + drop);
@@ -141,7 +137,7 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
     const bool ok = decode(path, sink, wide, m_cancel, &info, &why, [&](qint64 at, qint64 duration) {
         position = at;
         if (duration > 0) knownDuration = duration;
-        if (duration > qint64(kMaxSeconds * 1000)) { tooLong = true; return; }   // the next piece stops it
+        if (duration > qint64(kMaxSeconds * 1000)) { tooLong = true; return; }
         tell();
     });
     if (tooLong) {
@@ -159,7 +155,6 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
     }
     out->waveform.samples = decoded;
     out->seconds = double(decoded) / kSampleRate;
-    // The rest of the recording, through windows padded with silence.
     if (m_model) {
         const int needed = int((decoded + kHop - 1) / kHop);
         const int windows = (needed + NoteModel::kUsable - 1) / NoteModel::kUsable;
@@ -176,4 +171,4 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
     return !m_cancel->load();
 }
 
-} // namespace Audio
+}

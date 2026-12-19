@@ -5,9 +5,6 @@
 #include <limits>
 
 namespace ShhhAudioEngine {
-// Exact specialization for the transformer's inner-product scorer (zero skip scores).
-// Only a handful of tracks live at once. The general CRF remains available for training,
-// CUDA, learned skip scores and reference decoding.
 Paths InferenceWorkspace::decode(const Tensor& projected, const std::vector<int64_t>& starts) {
     TORCH_CHECK(projected.dim() == 4 && projected.size(0) == 1 && projected.device().is_cpu() &&
                     projected.scalar_type() == at::kFloat && projected.size(3) % 2 == 1 &&
@@ -39,8 +36,6 @@ Paths InferenceWorkspace::decode(const Tensor& projected, const std::vector<int6
             std::fill(best.begin() + first, best.end(), -std::numeric_limits<float>::infinity());
             const float* matrix = scores.data_ptr<float>() + int64_t(s) * frames * frames;
             float skip = 0;
-            // Push each end score to earlier starts in row order. Equal candidates
-            // prefer the shortest interval, and skipping wins the final tie.
             for (int end = frames - 1; end >= first; --end) {
                 if (skip >= best[end]) {
                     best[end] = skip;
@@ -71,9 +66,6 @@ Paths InferenceWorkspace::decode(const Tensor& projected, const std::vector<int6
     return paths;
 }
 
-// Every path through the score table has a weight: e to the sum of its scores. An interval is as sure
-// as the share of all paths that agree with it. `forward[i]` and `backward[i]` are the logarithms of the
-// weight of everything up to and from frame i, both with the optional singleton at i.
 void InferenceWorkspace::weigh(const float* matrix, int frames, int first, const std::vector<Interval>& path) {
     const auto softplus = [](float x) { return x > 0 ? x + std::log1p(std::exp(-x)) : std::log1p(std::exp(x)); };
     const auto either = [](float a, float b) {
@@ -110,7 +102,7 @@ void InferenceWorkspace::weigh(const float* matrix, int frames, int first, const
     }
     const float all = forward[frames - 1];
     const auto share = [all](float x) { return std::clamp(std::exp(x - all), 0.f, 1.f); };
-    const auto alone = [&](int i) { // a singleton at i
+    const auto alone = [&](int i) {
         return share(forward[i] + backward[i] - 2 * softplus(single[i]) + single[i]);
     };
     for (auto [a, b] : path) {
@@ -149,4 +141,4 @@ Notes Model::infer(const Tensor& audio, std::vector<int64_t>& starts, int64_t la
         }
     return notes;
 }
-} // namespace ShhhAudioEngine
+}

@@ -12,12 +12,11 @@
 #include <cmath>
 
 namespace {
-// The splash always wears Midnight, whatever theme the app uses.
 const QColor kCardTop(0x12, 0x13, 0x16), kCardBottom(0x0A, 0x0A, 0x0C), kBorder(0x22, 0x24, 0x29);
 const QColor kInk(0xF5, 0xF5, 0xF6), kMuted(0x8E, 0x91, 0x98), kFaint(0x4D, 0x50, 0x58);
-constexpr int kMargin = 28;                 // room for the shadow
+constexpr int kMargin = 28;
 constexpr double kCardW = 420, kCardH = 300;
-constexpr qint64 kIntroMs = 1400;           // serpent drawn + full word shown
+constexpr qint64 kIntroMs = 1400;
 
 double clamp01(double v) { return std::clamp(v, 0.0, 1.0); }
 double easeInOutCubic(double t) { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3) / 2; }
@@ -27,7 +26,7 @@ double easeOutBack(double t) {
     const double c1 = 1.70158, c3 = c1 + 1;
     return 1 + c3 * std::pow(t - 1, 3) + c1 * std::pow(t - 1, 2);
 }
-} // namespace
+}
 
 SplashWindow::SplashWindow() {
     setWindowFlags(Qt::SplashScreen | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
@@ -60,13 +59,11 @@ void SplashWindow::wait(int ms) {
 }
 
 void SplashWindow::finishInto(QWidget* window) {
-    // Let the serpent and the word complete, then the progress line fills.
     const qint64 intro = m_motion ? kIntroMs : 300;
     wait(int(std::max<qint64>(0, intro - m_clock.elapsed())));
     m_doneAt = m_clock.elapsed();
     wait(m_motion ? 240 : 0);
 
-    // Cross-fade: the main window appears underneath as the splash dissolves.
     window->setWindowOpacity(0.0);
     window->show();
     window->raise();
@@ -80,7 +77,7 @@ void SplashWindow::finishInto(QWidget* window) {
     QObject::connect(&fade, &QVariantAnimation::valueChanged, this, [this, window, start](const QVariant& v) {
         const double t = v.toDouble();
         setWindowOpacity(1.0 - t);
-        move(start - QPoint(0, int(std::round(6 * t))));   // drifts up slightly as it fades
+        move(start - QPoint(0, int(std::round(6 * t))));
         window->setWindowOpacity(std::min(1.0, t * 1.15));
     });
     QEventLoop loop;
@@ -99,7 +96,6 @@ void SplashWindow::paintEvent(QPaintEvent*) {
     const double t = m_motion ? double(m_clock.elapsed()) : 100000.0;
     const QRectF card(kMargin, kMargin, kCardW, kCardH);
 
-    // Shadow, then the card.
     p.setPen(Qt::NoPen);
     for (int i = kMargin; i > 0; i -= 3) {
         p.setBrush(QColor(0, 0, 0, 7));
@@ -131,11 +127,10 @@ void SplashWindow::paintEvent(QPaintEvent*) {
 
 void SplashWindow::paintSerpent(QPainter& p, const QRectF& card, double t) {
     const double size = 104;
-    const double settle = easeOutCubic((t - 900) / 600);           // after the intro, a slow float
+    const double settle = easeOutCubic((t - 900) / 600);
     const double bob = settle * std::sin(t / 1000.0 * 1.4) * 1.6;
     const QRectF box(card.center().x() - size / 2, card.top() + 34 + bob, size, size);
 
-    // A quiet halo that breathes behind the mark.
     const double breath = 0.75 + 0.25 * std::sin(t / 1000.0 * 1.8);
     QRadialGradient halo(box.center(), 118);
     halo.setColorAt(0, QColor(255, 255, 255, int(16 * breath * easeOutCubic(t / 700))));
@@ -145,11 +140,10 @@ void SplashWindow::paintSerpent(QPainter& p, const QRectF& card, double t) {
     p.drawEllipse(box.center(), 118, 118);
 
     Logo::SerpentPose pose;
-    pose.reveal = easeInOutCubic(t / 900);                         // the body draws on, tail first
-    pose.head = easeOutBack((t - 800) / 320);                      // the head arrives with a small overshoot
-    pose.waveAmp = 0.42 * easeOutCubic((t - 1000) / 600);          // then it starts to slither
+    pose.reveal = easeInOutCubic(t / 900);
+    pose.head = easeOutBack((t - 800) / 320);
+    pose.waveAmp = 0.42 * easeOutCubic((t - 1000) / 600);
     pose.wavePhase = t / 1000.0 * 2 * M_PI * 0.55;
-    // A tongue flick when the head lands, then every couple of seconds.
     pose.tongue = 0;
     if (t > 1080) {
         const double local = std::fmod(t - 1080, 2200);
@@ -159,18 +153,14 @@ void SplashWindow::paintSerpent(QPainter& p, const QRectF& card, double t) {
 }
 
 void SplashWindow::paintWordmark(QPainter& p, const QRectF& card, double t) {
-    // "Sh" → "Shh" → "Shhh": each new letter slides in from the left and fades up, while
-    // the word re-centers smoothly so it never jumps.
     const QString word = QStringLiteral("Shhh");
     const double appear[4] = {360, 420, 760, 1060};
     const double dur = 340;
     QFont f = uiFont(34, QFont::DemiBold, true, 0.5);
-    // Greyscale anti-aliasing: ClearType fringes show on a translucent window.
     f.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias | QFont::NoSubpixelAntialias));
     p.setFont(f);
     const QFontMetricsF fm(f);
     auto prefix = [&](int n) { return fm.horizontalAdvance(word.left(n)); };
-    // Visible width eases from one prefix width to the next as letters arrive.
     double width = 0;
     for (int i = 0; i < 4; ++i) {
         const double k = easeOutCubic((t - appear[i]) / dur);
@@ -201,10 +191,9 @@ void SplashWindow::paintStatus(QPainter& p, const QRectF& card, double t) {
         p.setPen(c);
         p.drawText(QRectF(card.left(), y + dy, card.width(), 18), Qt::AlignHCenter | Qt::AlignVCenter, text);
     };
-    line(m_previous, 1 - k, -5 * k);        // the old status lifts away
-    line(m_status, k, 5 * (1 - k));         // the new one rises in
+    line(m_previous, 1 - k, -5 * k);
+    line(m_status, k, 5 * (1 - k));
 
-    // A thin progress line: a gliding highlight while loading, filling when done.
     const QRectF track(card.center().x() - 64, y + 30, 128, 2);
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0x22, 0x24, 0x29));

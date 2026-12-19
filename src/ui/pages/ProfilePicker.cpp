@@ -19,8 +19,6 @@
 #include <QVBoxLayout>
 
 namespace {
-// One profile in the list: its name (and whether it's built in, in use), what it does. A click
-// picks it; a double-click picks it and closes the dialog with it.
 class ProfileRow : public Interactive {
 public:
     ProfileRow(const PlaybackProfile& p, bool inUse, QWidget* parent = nullptr) : Interactive(parent) {
@@ -73,7 +71,7 @@ protected:
 private:
     IconView* m_mark;
 };
-} // namespace
+}
 
 QString ProfilePicker::summary(const PlaybackProfile& p) {
     return QStringLiteral("Keys held %1 ms · %2 · runs %3 ms apart")
@@ -125,7 +123,7 @@ ProfilePicker::ProfilePicker(QWidget* parent) : QDialog(parent) {
         QString id = m_selected;
         const QVector<PlaybackProfile> all = prefs.profiles();
         for (const PlaybackProfile& p : all)
-            if (p.id == id && p.builtin) {   // built in: its values can't change — a copy of yours can
+            if (p.id == id && p.builtin) {
                 const QString copyName = prefs.uniqueProfileName(p.name + QStringLiteral(" copy"));
                 id = prefs.createProfile(copyName, p);
                 toast(QStringLiteral("Made “%1” to edit").arg(copyName), "copy");
@@ -148,10 +146,8 @@ ProfilePicker::ProfilePicker(QWidget* parent) : QDialog(parent) {
     foot->addWidget(use);
     v->addLayout(foot);
     m_selected = Preferences::instance().activeProfileId();
-    // Made, renamed or removed meanwhile (here or in Settings): the list follows at once.
     connect(&Preferences::instance(), &Preferences::changed, this, [this] { rebuild(); });
     rebuild();
-    // Its size: room for the list, never more than the window it's over.
     QSize size(560, 600);
     if (parent) size = size.boundedTo(parent->window()->size() - QSize(40, 40));
     setMinimumSize(380, 320);
@@ -175,9 +171,8 @@ void ProfilePicker::rebuild() {
     const QVector<PlaybackProfile> all = prefs.profiles();
     bool selectedExists = false;
     for (const PlaybackProfile& p : all) selectedExists |= p.id == m_selected;
-    if (!selectedExists) m_selected = active;   // removed meanwhile: back to the one in use
+    if (!selectedExists) m_selected = active;
     Library::clearLayout(m_list);
-    // Yours first, the newest at the top; then the built-in ones.
     QVector<PlaybackProfile> mine, builtin;
     for (const PlaybackProfile& p : all) (p.builtin ? builtin : mine) << p;
     std::reverse(mine.begin(), mine.end());
@@ -219,12 +214,10 @@ void ProfilePicker::refreshActions() {
 }
 
 void ProfilePicker::keyPressEvent(QKeyEvent* e) {
-    // Up and Down move through the list; Enter uses the one picked.
     if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down) {
         QStringList order;
         for (auto* row : findChildren<QAbstractButton*>(QRegularExpression(QStringLiteral("^profileChoice-"))))
-            if (!row->isHidden()) order << row->objectName().mid(14);   // (rows being replaced are hidden)
-        // In the order shown (findChildren follows creation, which is the list's order).
+            if (!row->isHidden()) order << row->objectName().mid(14);
         const int at = int(order.indexOf(m_selected));
         const int next = std::clamp(at + (e->key() == Qt::Key_Down ? 1 : -1), 0, int(order.size()) - 1);
         if (!order.isEmpty()) select(order.value(next));

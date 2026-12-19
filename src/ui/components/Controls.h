@@ -12,7 +12,6 @@
 class QPainter;
 class QSpinBox;
 
-// Animates a double from its current value to a target, honouring reduced motion.
 class Tween : public QObject {
     Q_OBJECT
 public:
@@ -27,7 +26,6 @@ private:
     int m_duration;
 };
 
-// Base for custom-painted buttons: animated hover value and a focus ring.
 class Interactive : public QAbstractButton {
     Q_OBJECT
 public:
@@ -50,8 +48,6 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
     void setIconName(const QString& icon) { m_icon = icon; updateGeometry(); update(); }
-    // A check box inside the button (checkable): ticked and lit in the accent color when on,
-    // an empty box when off — for an option that stays on, like Hold to play.
     void setCheckStyle(bool on);
     bool checkStyle() const { return m_checkStyle; }
 protected:
@@ -91,17 +87,16 @@ public:
     Dropdown(const QStringList& options, const QString& current = {}, const QString& icon = {}, QWidget* parent = nullptr);
     QString current() const { return m_current; }
     int currentIndex() const { return int(m_options.indexOf(m_current)); }
+    QStringList options() const { return m_options; }
     void setCurrent(const QString& value, bool notify = true);
     void setOptions(const QStringList& options, const QString& current);
     void setPlaceholder(const QString& text) { m_placeholder = text; update(); }
-    // A line under each option in the menu saying what it does (and the tooltip of the choice).
     void setDescriptions(const QStringList& descriptions);
-    // Flat: no outline — a soft fill that deepens under the pointer, for compact rows of controls.
     void setFlat(bool on) { m_flat = on; update(); }
     QSize sizeHint() const override;
 signals:
     void changed(const QString& value);
-    void aboutToOpen(); // refresh options here; the menu is built afterwards
+    void aboutToOpen();
 protected:
     void paintEvent(QPaintEvent*) override;
 private:
@@ -129,6 +124,21 @@ private:
     Tween* m_tween;
 };
 
+class CheckBox : public Interactive {
+    Q_OBJECT
+public:
+    explicit CheckBox(const QString& text, bool checked = false, QWidget* parent = nullptr);
+    void setCheckedSilently(bool on);
+    void setDetail(const QString& detail);
+    QString detail() const { return m_detail; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+protected:
+    void paintEvent(QPaintEvent*) override;
+private:
+    QString m_detail;
+};
+
 class SegmentedControl : public QWidget {
     Q_OBJECT
 public:
@@ -136,14 +146,12 @@ public:
     int index() const { return m_index; }
     const QStringList& options() const { return m_options; }
     void setIndex(int i, bool notify = true);
-    // An icon before each option's text (Icons names), and a smaller pill: for compact switches.
     void setIcons(const QStringList& icons, bool compact = true);
-    // A line of its own for each option's tooltip (shown for the option pointed at).
     void setOptionTips(const QStringList& tips) { m_tips = tips; }
-    // One option under another, as wide as there's room: for long names in a narrow column.
     void setStacked(bool on);
     bool stacked() const { return m_stacked; }
-    int besideWidth() const { return m_segW * int(m_options.size()) + 6; }   // what the options need side by side
+    void setStretch(bool on);
+    int besideWidth() const { return m_segW * int(m_options.size()) + 6; }
     int stackedWidth() const { return m_segW + 6; }
 signals:
     void changed(int index);
@@ -157,9 +165,10 @@ protected:
 private:
     int at(QPointF pos) const;
     QRectF segment(double i) const;
+    double segmentWidth() const;
     void resizeToFit();
     QStringList m_options, m_icons, m_tips;
-    bool m_compact = false, m_stacked = false;
+    bool m_compact = false, m_stacked = false, m_stretch = false;
     int m_index;
     double m_pill;
     int m_hoverIdx = -1;
@@ -168,10 +177,6 @@ private:
     Tween* m_tween;
 };
 
-// Horizontal integer slider — keyboard, wheel and drag friendly. The fill runs from zero
-// (or the minimum); an optional mark shows the default value (double-click goes back to it)
-// and the ends can be labelled. valueChanged follows every move; committed comes once the
-// value is chosen (the drag ends, a key or the wheel steps it), for changes worth saving.
 class Slider : public QWidget {
     Q_OBJECT
 public:
@@ -207,9 +212,6 @@ private:
     QString m_low, m_high;
 };
 
-// A number typed or stepped: − and + either side (held, they repeat; Shift steps ten at a
-// time), arrow keys and the wheel while focused. Values outside the range can't be entered.
-// valueChanged comes when a value is confirmed (Enter, leaving the field, a step).
 class NumberField : public QWidget {
     Q_OBJECT
 public:
@@ -218,8 +220,7 @@ public:
     void setValue(int v, bool notify = true);
     void setRange(int min, int max);
     void setStep(int step);
-    void setSpecialValueText(const QString& text);   // shown at the minimum, e.g. "None"
-    // The value counts tenths (1), hundredths (2)…: 15 is shown and typed as 1.5.
+    void setSpecialValueText(const QString& text);
     void setDecimals(int decimals);
     QSpinBox* spin() const { return m_spin; }
 signals:
@@ -237,10 +238,6 @@ private:
     bool m_focus = false;
 };
 
-// A slider with its number beside it: drag for a feel of it, type or step for precision.
-// The slider covers the usual range, the number the whole range; a mark on the track is
-// the default (double-click the slider to go back to it). valueChanged is emitted once a
-// value is chosen.
 class ValueControl : public QWidget {
     Q_OBJECT
 public:
@@ -261,13 +258,12 @@ private:
     int m_last;
 };
 
-// Slider + numeric field kept in sync, with a signed "+2" display.
 class RangeControl : public QWidget {
     Q_OBJECT
 public:
     RangeControl(int min, int max, int value, int tickEvery = 1, QWidget* parent = nullptr);
     int value() const;
-    void setValue(int v); // does not emit
+    void setValue(int v);
     Slider* slider() const { return m_slider; }
     QSpinBox* field() const { return m_field; }
 signals:
@@ -277,7 +273,6 @@ private:
     QSpinBox* m_field;
 };
 
-// A pill-shaped choice (categories in the Sheet Library and Settings), filled when chosen.
 class Chip : public Interactive {
     Q_OBJECT
 public:
@@ -290,7 +285,6 @@ private:
     QString m_icon;
 };
 
-// Widgets left to right, wrapping onto more rows when the space is narrow.
 class ChipFlow : public QWidget {
     Q_OBJECT
 public:
@@ -311,7 +305,6 @@ private:
     int m_hSpacing = 8, m_vSpacing = 8;
 };
 
-// The shhh mark in the theme's accent.
 class LogoMark : public QWidget {
     Q_OBJECT
 public:
@@ -320,8 +313,6 @@ protected:
     void paintEvent(QPaintEvent*) override;
 };
 
-// Tabs over a box's content: each option a tab, the one open marked by a line under it (it
-// glides to the next), the rest quieter; a hairline under them all joins them to the box.
 class TabBar : public QWidget {
     Q_OBJECT
 public:
@@ -333,7 +324,6 @@ public:
     QRect tabRect(int i) const;
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
-    // The tabs share the whole width evenly (else each is as wide as its name, from the left).
     void setFill(bool on) { m_fill = on; place(); }
 signals:
     void changed(int index);
@@ -349,15 +339,14 @@ private:
     void place();
     bool m_fill = false;
     QStringList m_tabs;
-    QVector<int> m_x, m_w;      // each tab's left and width
+    QVector<int> m_x, m_w;
     int m_index;
-    double m_line;              // where the line under the open tab is (eases between tabs)
+    double m_line;
     int m_hover = -1;
     QFont m_font;
     Tween* m_tween;
 };
 
-// Large key-cap that shows a key binding, e.g. "=".
 class KeyCap : public QWidget {
     Q_OBJECT
 public:
@@ -373,24 +362,21 @@ private:
     bool m_lit = false;
 };
 
-// Button that records the next key pressed. Esc cancels; Backspace/Delete clears
-// when clearing is allowed. Emits the Windows virtual-key code — or, recording combinations
-// (setCombos), the key with its modifiers as a QKeySequence (recordedKeys); modifiers held on
-// their own show as they're pressed and wait for a key.
 class KeyRecorder : public Interactive {
     Q_OBJECT
 public:
     explicit KeyRecorder(bool clearable = false, QWidget* parent = nullptr);
     void setKeyName(const QString& name) { m_name = name; updateGeometry(); update(); }
+    QString keyName() const { return m_name; }
     void setCombos(bool on) { m_combos = on; }
     bool recording() const { return m_recording; }
     void startRecording() { setRecording(true); }
     QSize sizeHint() const override { return {150, 32}; }
 signals:
     void recorded(quint32 vk);
-    void recordedKeys(const QKeySequence& keys);   // combinations
+    void recordedKeys(const QKeySequence& keys);
     void cleared();
-    void cancelled();   // recording ended without a key (Esc or focus lost)
+    void cancelled();
 protected:
     void paintEvent(QPaintEvent*) override;
     bool event(QEvent* e) override;
@@ -403,17 +389,12 @@ private:
     bool m_clearable;
     bool m_combos = false;
     bool m_recording = false;
-    Qt::KeyboardModifiers m_live;   // modifiers held while recording a combination
+    Qt::KeyboardModifiers m_live;
 };
 
-// Label colored by tone ("1", "2", "3"), which the global stylesheet maps to
-// palette tokens, so labels follow theme changes automatically.
 QLabel* makeLabel(const QString& text, int px = 13, QFont::Weight w = QFont::Normal, const char* tone = "1",
                   bool wrap = false, bool display = false, double spacing = 0.0);
 
 void roundRect(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& border = QColor());
-// What a button, field or chip is filled with: `c` — as glass, where `w` stands on a backdrop.
 QColor controlFill(const QColor& c, const QWidget* w);
-// A button's body, the one way they're all drawn: as the theme has it — or, while glass is on, a pane of
-// glass. `ink`: the label's color, for a button filled with a color of its own (it stays readable).
 void buttonBody(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& line, double hover, const QColor& ink = QColor());

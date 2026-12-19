@@ -3,6 +3,7 @@
 #include "core/Bus.h"
 #include "core/Preferences.h"
 #include "core/Recovery.h"
+#include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
 #include "ui/AppShortcuts.h"
 #include "ui/Icons.h"
@@ -48,6 +49,10 @@ SheetWindow::SheetWindow(const QString& sheetId) : QWidget(nullptr, Qt::Window),
     v->addWidget(m_lock);
 
     m_editor = new SheetEditor;
+    m_editor->followOctaveMarks([this] {
+        const SheetEntry* e = SheetStore::instance().find(m_id);
+        return e ? OctaveMarks::forStored(m_editor->toPlainText(), e->timing, OctaveMarks::Context::forSheet(m_id)) : QVector<QPair<int, int>>{};
+    });
     v->addWidget(m_editor, 1);
     m_status = makeLabel("", 12, QFont::Normal, "2", true);
     v->addWidget(m_status);
@@ -141,7 +146,6 @@ bool SheetWindow::isDirty() const {
 void SheetWindow::sync() {
     const SheetEntry* e = SheetStore::instance().find(m_id);
     if (!e) {
-        // Deleted elsewhere: nothing left to show.
         Recovery::instance().drop("window-" + m_id);
         m_editing = false;
         close();
@@ -231,7 +235,6 @@ void SheetWindow::cancel() {
     m_autoSave.stop();
     const SheetEntry* e = SheetStore::instance().find(m_id);
     if (e && (e->text != m_baseText || e->name != m_baseName)) {
-        // Auto-saved edits go back, kept as a version.
         SheetStore::instance().saveVersion(m_id, QStringLiteral("Before cancelling"));
         SheetStore::instance().update(m_id, m_baseName, m_baseText);
         Autoplayer::instance().reloadIfCurrent(m_id);

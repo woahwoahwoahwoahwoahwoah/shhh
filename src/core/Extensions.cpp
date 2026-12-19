@@ -28,10 +28,10 @@ QHash<QString, QString> Extensions::permissionDescriptions() {
 
 QHash<QString, QString> Extensions::actions() {
     return {
-        {"navigate", "commands"},        // argument: page key
-        {"setTheme", "commands"},        // argument: theme name
-        {"setProfile", "commands"},      // argument: playback profile name
-        {"loadSheet", "sheets.read"},    // argument: sheet name
+        {"navigate", "commands"},
+        {"setTheme", "commands"},
+        {"setProfile", "commands"},
+        {"loadSheet", "sheets.read"},
         {"startPlayback", "playback"},
         {"pausePlayback", "playback"},
     };
@@ -125,7 +125,6 @@ void Extensions::reload() {
         if (x.valid) {
             const QStringList granted = Paths::settings().value(QStringLiteral("extensions/%1/granted").arg(x.id)).toStringList();
             const bool on = Paths::settings().value(QStringLiteral("extensions/%1/enabled").arg(x.id), false).toBool();
-            // Enabled only if every permission it now asks for was granted (an update asking for more turns it off).
             bool all = true;
             for (const QString& p : x.permissions) all &= granted.contains(p);
             x.enabled = on && all;

@@ -54,7 +54,6 @@ protected:
         p.drawText(QRectF(40, 0, avail, height()), Qt::AlignVCenter,
                    QFontMetrics(p.font()).elidedText(m_c.name, Qt::ElideRight, avail));
         if (m_c.smart) {
-            // Smart collections fill themselves; a small mark says so.
             p.setPen(Qt::NoPen);
             p.setBrush(withAlpha(t.text3, 0.6));
         }
@@ -63,7 +62,6 @@ private:
     Collection m_c;
 };
 
-// A checkable sheet row for the "Add sheets" dialog.
 class CheckRow : public Interactive {
 public:
     CheckRow(const QString& id, const QString& name, const QString& sub) : m_id(id), m_sub(sub) {
@@ -164,11 +162,10 @@ QStringList pickSheets(QWidget* parent, const Collection& c) {
     for (auto* r : rows) if (r->isChecked()) ids << r->id();
     return ids;
 }
-} // namespace
+}
 
 CollectionsPage::CollectionsPage()
     : Page("collections", "Collections", "Group sheets your way. A sheet can be in several collections without being copied.") {
-    // Search: a large bar of its own across the page, the first thing to reach for.
     m_search = new QLineEdit;
     m_search->setObjectName("collectionSearch");
     m_search->setPlaceholderText("Search collections and the sheets in them — by name, author or tag");
@@ -334,7 +331,6 @@ void CollectionsPage::rebuild() {
     Library::clearLayout(m_collections);
     const auto all = CollectionStore::instance().all();
     if (CollectionStore::instance().find(m_current).id.isEmpty()) m_current = CollectionStore::kFavorites;
-    // Searching: a collection shows when its name matches or it holds a matching sheet.
     m_visibleCollections.clear();
     auto shown = [this](const Collection& c) {
         if (m_query.isEmpty() || c.name.contains(m_query, Qt::CaseInsensitive)) return true;

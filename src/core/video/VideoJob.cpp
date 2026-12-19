@@ -29,7 +29,6 @@ QString stepTitle(Step s, Engine sound) {
     return {};
 }
 
-// The Shhh Audio Engine takes most of the time by far; else watching does.
 static QVector<Reading::StepInfo> stepList(Engine sound) {
     static const double with[kSteps] = {0.01, 0.15, 0.79, 0.02, 0.01, 0.01, 0.01, 0}, without[kSteps] = {0.02, 0.76, 0.14, 0.03, 0.02, 0.01, 0.02, 0};
     QVector<Reading::StepInfo> out;
@@ -66,7 +65,6 @@ bool Job::start(const QString& path, const Keyboard& keyboard, const Settings& s
     m_keyboard = keyboard;
     Settings s = settings;
     s.engine = m_sound;
-    // Read again with the points or colors changed: its sound is the same, and hearing it is what takes long.
     m_heardBefore = false;
     if (const Record* r = again.isEmpty() ? nullptr : m_store.find(again); r && m_sound != Engine::Off) {
         const Details d = Details::fromJson(m_store.loadDetails(again));
@@ -83,7 +81,6 @@ void Job::work() {
     const auto fail = [this](Step s, const QString& why) { Reading::fail(int(s), why); };
     set(Step::Sheet, StageState::Pending, QStringLiteral("After you've checked the notes: Transcribe makes the shhh sheet"));
 
-    // 1. The video.
     set(Step::Open, StageState::Running);
     QString err;
     File video;
@@ -96,7 +93,6 @@ void Job::work() {
     set(Step::Open, StageState::Done, QStringLiteral("%1 · %2 · %3").arg(m_record.format, video.format(), m_keyboard.rangeText()));
     if (m_cancel) return;
 
-    // 2. Every picture's keys, by the video engine.
     set(Step::Watch, StageState::Running);
     const double whole = (m_keyboard.to > 0 ? std::min(m_keyboard.to, video.seconds()) : video.seconds()) - m_keyboard.from;
     Strip strip;
@@ -116,11 +112,10 @@ void Job::work() {
             .arg(seen.bars ? QStringLiteral(" · falling notes followed") : QString()));
     if (m_cancel) return;
 
-    // 3. Its sound.
     set(Step::Listen, StageState::Running);
     Details details;
     QVector<Note> heard;
-    Heard sound;                                      // as it was heard, kept for reading it again
+    Heard sound;
     if (m_heardBefore) {
         sound = m_before;
         heard = sound.notes;
@@ -130,7 +125,6 @@ void Job::work() {
         Ears ears(&m_cancel);
         Hearing hearing;
         clock.restart();
-        // A video without sound, or one whose sound can't be heard, still has its picture: that's said, not passed over.
         QString problem;
         if (!ears.load(m_sound, &problem) || !ears.listen(m_path, &hearing, &problem, [&](double at, double total) {
                 QString text = total > 0 ? QStringLiteral("%1 of %2").arg(clockText(at), clockText(total)) : clockText(at);
@@ -149,7 +143,7 @@ void Job::work() {
             set(Step::Listen, StageState::Done, QStringLiteral("For playing it and checking the notes; it isn't listened to"));
         } else {
             if (m_sound == Engine::Advanced) sound = hearing.advanced;
-            else { Settings usual; usual.lowest = kLowestMidi; usual.highest = kHighestMidi; sound.notes = findNotes(hearing.activations, usual).notes; }   // (Detection is about the keys here)
+            else { Settings usual; usual.lowest = kLowestMidi; usual.highest = kHighestMidi; sound.notes = findNotes(hearing.activations, usual).notes; }
             heard = sound.notes;
             details.sound = engineTitle(m_sound);
             set(Step::Listen, StageState::Done, QStringLiteral("%1 notes heard in %2 (%3)").arg(heard.size()).arg(clockText(clock.elapsed() / 1000.0), engineTitle(m_sound)));
@@ -159,9 +153,7 @@ void Job::work() {
     }
     if (m_cancel) return;
 
-    // 4. The strongest of both.
     set(Step::Combine, StageState::Running);
-    // (Only the part of the sound that was watched.)
     if (m_keyboard.from > 0 || m_keyboard.to > 0)
         heard.removeIf([&](const Note& n) { return n.start < strip.times.front() - 0.2 || n.start > strip.times.back() + 0.2; });
     const Blend mixed = blend(seen, strip, heard, m_sound == Engine::Advanced);
@@ -200,14 +192,12 @@ void Job::work() {
     set(Step::Combine, StageState::Done, said.join(QStringLiteral(" · ")));
     if (m_cancel) return;
 
-    // 5–6. The beat, and what's unsure.
     set(Step::Beat, StageState::Running);
     t.beats = findBeats(synthesize(t.notes, t.duration), t.notes, m_settings, t.duration);
     set(Step::Beat, StageState::Done, beatText(t.beats));
     if (m_cancel) return;
     set(Step::Check, StageState::Running);
     assess(&t, m_settings);
-    // What this video in particular came with.
     if (!details.soundProblem.isEmpty()) t.remarks.prepend(QStringLiteral("Its sound couldn't be used (%1): the notes are from the picture alone.").arg(details.soundProblem));
     else if (!heard.isEmpty() && !mixed.together)
         t.remarks.prepend(QStringLiteral("What's heard doesn't fit what's seen (%1% of the notes line up), so the notes are from the picture alone. Another recording may have been put under it, or the points sit on the wrong keys.")
@@ -220,7 +210,6 @@ void Job::work() {
             .arg(t.limits.isEmpty() ? QString() : QStringLiteral(" · %1 thing%2 to know about this video").arg(t.limits.size()).arg(t.limits.size() == 1 ? "" : "s")));
     if (m_cancel) return;
 
-    // 7. MIDI, and what it takes to find the notes again.
     m_record.seconds = t.duration;
     if (!keep(int(Step::Midi), t)) return;
     if (!m_store.saveHeard(m_record.id, all) || (!sound.isEmpty() && !m_store.saveHeard(m_record.id, sound, kSoundFile)) || !m_store.saveDetails(m_record.id, details.toJson())) {
@@ -230,4 +219,4 @@ void Job::work() {
     succeed(std::move(t));
 }
 
-} // namespace Video
+}

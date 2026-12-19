@@ -1,6 +1,3 @@
-// Piano videos to test Synthesia Video Reader with: a keyboard lighting up to notes that are known, drawn
-// and encoded (H.264, AAC) by Windows' own encoders, so they're read like any other video — in sizes,
-// layouts and styles of every kind. Included by VideoTests.inc (needs AudioTests.inc's addTone).
 #include <QImage>
 #include <QPainter>
 #include <QVector>
@@ -19,28 +16,26 @@ struct Key { double start, length; int midi, hand; };
 struct Style {
     QSize size{1280, 720};
     double fps = 30;
-    int first = 21, last = 108;             // the keyboard's lowest and highest white key
-    QRectF keys{0, 560, 1280, 160};         // where it is (past the picture's edges: cropped)
+    int first = 21, last = 108;
+    QRectF keys{0, 560, 1280, 160};
     double blackLength = 0.63, blackWidth = 0.58, angle = 0;
     QColor white{250, 250, 248}, black{22, 22, 24}, ground{46, 46, 48};
     QColor light[3]{QColor(138, 168, 212), QColor(203, 144, 214), QColor(240, 180, 60)};
     bool falling = true, letters = false, glow = false, names = false;
-    double speed = 180;                     // pixels a second
-    double title = 0;                       // a title card over everything, this long
-    double gap = 0.02;                      // keys go dark this much before a note ends
-    double soundLater = 0;                  // the sound comes this much after the picture
+    double speed = 180;
+    double title = 0;
+    double gap = 0.02;
+    double soundLater = 0;
     bool sound = true, noise = false;
 };
 
 inline bool blackKey(int midi) { static const bool b[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0}; return b[midi % 12]; }
 inline int whitesUpTo(int from, int to) { int n = 0; for (int m = from; m < to; ++m) n += !blackKey(m); return n; }
 
-// Where a key is in the picture (its whole width).
 inline QRectF keyRect(const Style& s, int midi) {
     const double w = s.keys.width() / (whitesUpTo(s.first, s.last) + 1);
     const double x = s.keys.left() + whitesUpTo(s.first, midi) * w;
     if (!blackKey(midi)) return QRectF(x, s.keys.top(), w, s.keys.height());
-    // As on a real piano: the outer ones of each group sit to the outside.
     static const double off[12] = {0, -0.13, 0, 0.13, 0, 0, -0.17, 0, 0, 0, 0.17, 0};
     return QRectF(x + off[midi % 12] * w * 0.6 - s.blackWidth * w / 2, s.keys.top(), s.blackWidth * w, s.keys.height() * s.blackLength);
 }
@@ -111,7 +106,6 @@ inline void paint(QImage& im, const Style& s, const QVector<Key>& notes, double 
         }
     p.resetTransform();
     if (t < s.title) {
-        // A title card that fades away in the end.
         const double fade = std::clamp((s.title - t) / 0.4, 0.0, 1.0);
         p.setOpacity(fade);
         p.fillRect(im.rect(), QColor(12, 12, 30));
@@ -123,7 +117,6 @@ inline void paint(QImage& im, const Style& s, const QVector<Key>& notes, double 
     }
     p.end();
     if (s.noise) {
-        // As a camera sees it: some noise, light from one side.
         static std::mt19937 rng(7);
         for (int y = 0; y < im.height(); ++y) {
             auto* q = reinterpret_cast<QRgb*>(im.scanLine(y));
@@ -137,7 +130,6 @@ inline void paint(QImage& im, const Style& s, const QVector<Key>& notes, double 
     }
 }
 
-// A picture and sound, encoded. `draw`: the picture at a time (RGB32).
 inline bool write(const QString& path, const QSize& size, double fps, double seconds, const std::function<void(QImage&, double)>& draw, const std::vector<float>& mono, int rate) {
     QFile::remove(path);
     if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) return false;
@@ -159,7 +151,7 @@ inline bool write(const QString& path, const QSize& size, double fps, double sec
         vi->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         vi->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
         vi->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        vi->SetUINT32(MF_MT_DEFAULT_STRIDE, UINT32(size.width() * 4));   // (top row first)
+        vi->SetUINT32(MF_MT_DEFAULT_STRIDE, UINT32(size.width() * 4));
         MFSetAttributeSize(vi, MF_MT_FRAME_SIZE, UINT32(size.width()), UINT32(size.height()));
         MFSetAttributeRatio(vi, MF_MT_FRAME_RATE, num, den);
         MFSetAttributeRatio(vi, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
@@ -218,8 +210,6 @@ inline bool write(const QString& path, const QSize& size, double fps, double sec
     return ok;
 }
 
-// Something to play: a bass and chords in the left hand, a melody with runs, repeated keys and black
-// ones in the right.
 inline QVector<Key> piece(int first, int last, double seconds, unsigned seed, double from = 0.8) {
     std::mt19937 rng(seed);
     const auto any = [&](int a, int b) { return a + int(rng() % unsigned(std::max(1, b - a + 1))); };
@@ -231,21 +221,18 @@ inline QVector<Key> piece(int first, int last, double seconds, unsigned seed, do
     for (int bar = 0; t + 4 * beat < seconds - 0.6; ++bar, t += 4 * beat) {
         const int root = middle - 24 - (middle - 24) % 12;
         const int* chord = chords[bar % 4];
-        // Left: the root held for the bar, the chord on beats 2 and 4.
         const auto left = [&](double at, double length, int midi) { while (midi < first) midi += 12; if (midi <= middle - 1) out << Key{at, length, midi, 0}; };
         left(t, 4 * beat - 0.1, root + chord[0] % 12);
         for (int i = 0; i < 3; ++i) for (int b : {1, 3}) if (root + 12 + chord[i] % 12 != root + chord[0] % 12) left(t + b * beat, beat * 0.9, root + 12 + chord[i] % 12);
-        // Right.
         int at = middle + 5 + any(0, 6);
         const auto right = [&](double when, double length, int midi) { while (midi > last) midi -= 12; while (midi <= middle + 1) midi += 12; if (midi <= last) out << Key{when, length, midi, 1}; };
         switch (bar % 4) {
-        case 0: for (int i = 0; i < 8; ++i) right(t + i * beat / 2, beat * 0.45, at + i); break;                 // up by semitones: black keys too
-        case 1: for (int i = 0; i < 4; ++i) right(t + i * beat, beat * 0.95, at + 2); break;                       // the same key again and again
-        case 2: for (int i = 0; i < 16; ++i) right(t + i * beat / 4, beat * 0.24, at + (i % 8 < 4 ? i % 4 * 2 : 8 - i % 4 * 2) + 1); break;   // a fast run
+        case 0: for (int i = 0; i < 8; ++i) right(t + i * beat / 2, beat * 0.45, at + i); break;
+        case 1: for (int i = 0; i < 4; ++i) right(t + i * beat, beat * 0.95, at + 2); break;
+        case 2: for (int i = 0; i < 16; ++i) right(t + i * beat / 4, beat * 0.24, at + (i % 8 < 4 ? i % 4 * 2 : 8 - i % 4 * 2) + 1); break;
         default: for (int m : {0, 4, 7, 12}) right(t, beat * 1.9, at + m); for (int m : {1, 5, 8}) right(t + 2 * beat, beat * 1.9, at + m); break;
         }
     }
-    // One key at a time: a note that would sound over another on its key ends first.
     std::sort(out.begin(), out.end(), [](const Key& a, const Key& b) { return a.start < b.start || (a.start == b.start && a.midi < b.midi); });
     QVector<Key> clean;
     for (const Key& k : out) {
@@ -266,16 +253,15 @@ inline bool make(const QString& path, const Style& s, const QVector<Key>& notes,
     return write(path, s.size, s.fps, seconds, [&](QImage& im, double t) { paint(im, s, notes, t); }, s.sound ? sound(notes, seconds, 44100, s.soundLater) : std::vector<float>{}, 44100);
 }
 
-// The layouts to read: sizes, ranges, colors, with and without falling notes.
 struct Layout { const char* name; Style style; double seconds; unsigned seed; };
 inline QVector<Layout> layouts() {
     QVector<Layout> out;
-    {   // Synthesia as most post it: the whole piano, two hands, letters on the notes, a glow where they land.
+    {
         Style s;
         s.letters = s.glow = s.names = true;
         out << Layout{"whole", s, 14, 1};
     }
-    {   // 61 keys in the middle of a small picture, one color, nothing falling, something below it.
+    {
         Style s;
         s.size = {854, 480};
         s.fps = 25;
@@ -288,7 +274,7 @@ inline QVector<Layout> layouts() {
         s.names = true;
         out << Layout{"sixtyone", s, 13, 2};
     }
-    {   // Full HD at 60 pictures a second, zoomed in: the keyboard goes past both edges; a title first.
+    {
         Style s;
         s.size = {1920, 1080};
         s.fps = 60;
@@ -302,7 +288,7 @@ inline QVector<Layout> layouts() {
         s.light[1] = QColor(120, 220, 60);
         out << Layout{"zoomed", s, 12, 3};
     }
-    {   // As filmed: not level, uneven light, noise; 49 keys from C.
+    {
         Style s;
         s.size = {960, 540};
         s.first = 36;
@@ -317,7 +303,7 @@ inline QVector<Layout> layouts() {
         s.light[1] = QColor(235, 90, 90);
         out << Layout{"filmed", s, 13, 4};
     }
-    {   // Upright, as on phones; 37 keys starting on F, pale colors.
+    {
         Style s;
         s.size = {540, 960};
         s.first = 53;
@@ -332,4 +318,4 @@ inline QVector<Layout> layouts() {
     return out;
 }
 
-} // namespace VideoMaker
+}

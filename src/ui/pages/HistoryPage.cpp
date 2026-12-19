@@ -85,7 +85,7 @@ QString dayHeading(const QDate& d) {
     if (d == today.addDays(-1)) return QStringLiteral("Yesterday");
     return d.year() == today.year() ? d.toString("dddd d MMMM") : d.toString("d MMMM yyyy");
 }
-} // namespace
+}
 
 HistoryPage::HistoryPage()
     : Page("history", "Playback History", "Every session in which you played at least one note, with the settings it used.") {
@@ -165,7 +165,6 @@ void HistoryPage::rebuild() {
     const auto& all = PlaybackHistory::instance().all();
     m_clear->setEnabled(!all.isEmpty());
 
-    // Sheet filter: every sheet that appears in the history, by its current name.
     QStringList labels = {"All sheets"};
     m_sheetKeys.clear();
     for (const auto& s : all) {
@@ -212,7 +211,6 @@ void HistoryPage::rebuild() {
         return;
     }
     m_shown = int(std::min<qsizetype>(items.size(), m_limit));
-    // Grouped by day when sorted by date; one list when sorted by length.
     Card* card = nullptr;
     QDate day;
     int inCard = 0;

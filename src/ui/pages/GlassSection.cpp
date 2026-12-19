@@ -9,6 +9,7 @@
 #include "ui/library/LibraryWidgets.h"
 
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -16,8 +17,9 @@
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
-// The nine places a cropped picture can keep in view.
 const QStringList kPositions = {"Center", "Top", "Bottom", "Left", "Right", "Top left", "Top right", "Bottom left", "Bottom right"};
 QPair<int, int> focusOf(int i) {
     static const QPair<int, int> at[] = {{50, 50}, {50, 0}, {50, 100}, {0, 50}, {100, 50}, {0, 0}, {100, 0}, {0, 100}, {100, 100}};
@@ -28,9 +30,8 @@ int positionOf(int x, int y) {
         if (focusOf(i) == qMakePair(x, y)) return i;
     return 0;
 }
-} // namespace
+}
 
-// ============================================================== GlassPreview
 GlassPreview::GlassPreview(QWidget* parent) : QWidget(parent) {
     setObjectName("glassPreview");
     setMinimumSize(240, 150);
@@ -47,12 +48,11 @@ void GlassPreview::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     Glass& g = Glass::instance();
     const Palette& in = Theme::instance().base();
-    const Palette t = g.adjust(in);   // as glass shows it, even while it's off
+    const Palette t = g.adjust(in);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     using Layer = Glass::Layer;
     g.paintSample(p, r, 10, rect(), in, in.bg, Layer::Chrome);
     auto control = [&](const QColor& c) { return g.tint(c, Layer::Control, in); };
-    // The sidebar: a few entries, one chosen.
     const double side = std::min(120.0, width() * 0.24);
     for (int i = 0; i < 5; ++i) {
         const QRectF item(12, 34 + i * 22, side - 24, 14);
@@ -60,7 +60,6 @@ void GlassPreview::paintEvent(QPaintEvent*) {
         p.fillRect(QRectF(item.left(), item.center().y() - 2, item.width() * (0.5 + 0.08 * (i % 3)), 4), withAlpha(i == 1 ? t.text : t.text2, 0.8));
     }
     p.fillRect(QRectF(12, 14, 34, 6), withAlpha(t.accent, 0.9));
-    // The workspace, two cards on it, and a menu over them.
     const QRectF ws(side, 10, width() - side - 10, height() - 20);
     roundRect(p, ws, 9, g.tint(t.sheet, Layer::Workspace, in), t.border);
     const double cw = (ws.width() - 36) / 2;
@@ -88,7 +87,6 @@ void GlassPreview::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(menu.left() + 13, menu.top() + 13 + i * 21, 58 - 12 * i, 4), withAlpha(i ? t.text2 : t.text, 0.85));
     }
     roundRect(p, r, 10, QColor(), t.borderStrong);
-    // Off: it says so, over the corner.
     if (!g.active()) {
         const QString note = QStringLiteral("Preview · Glass is off");
         p.setFont(uiFont(11, QFont::Medium));
@@ -99,7 +97,6 @@ void GlassPreview::paintEvent(QPaintEvent*) {
     }
 }
 
-// ============================================================== GlassSection
 QString GlassSection::named(const char* name) const {
     return m_place == Place::Editor ? QStringLiteral("editor-") + QLatin1String(name) : QString::fromLatin1(name);
 }
@@ -131,14 +128,15 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         toast(on ? QStringLiteral("Glass on") : QStringLiteral("Glass off"), "sparkle");
     });
     group->add(new SettingRow("Glass", place == Place::Editor
-        ? "Shared by every theme, on the app at once: it isn't part of the theme you save. Off by default."
-        : "Surfaces turn see-through over a backdrop: your picture, or the theme's own colors. Your theme itself doesn't change. Off by default.", m_enabled));
+        ? "Goes with the theme you use: saving and using this theme keeps it as set here, using another theme turns it off, and coming "
+          "back turns it on again. Off by default."
+        : "Surfaces turn see-through over a backdrop: your picture, or the theme's own colors. It stays with this theme: switching to another "
+          "theme turns it off, and switching back turns it on again. Off by default.", m_enabled));
 
-    // The preview, and the honest part: what can and can't be see-through.
     {
         auto* box = new QWidget;
         auto* bv = new QVBoxLayout(box);
-        bv->setContentsMargins(20, 6, 20, 12);   // level with the rows
+        bv->setContentsMargins(20, 6, 20, 12);
         bv->setSpacing(8);
         if (place == Place::Settings) {
             m_preview = new GlassPreview;
@@ -153,7 +151,6 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         group->add(box);
     }
 
-    // A look to start from.
     {
         auto* flow = new ChipFlow;
         flow->setObjectName(named("glassLooks"));
@@ -168,7 +165,7 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
                 GlassSettings n = Glass::instance().settings();
                 n.use(GlassSettings::looks()[i]);
                 Glass::instance().setSettings(n);
-                sync();   // (the one already in use stays checked)
+                sync();
             });
             m_looks << chip;
             flow->add(chip);
@@ -187,7 +184,6 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         m_glassRows << box;
     }
 
-    // Each property: a slider and its value, shown live while dragged.
     const GlassSettings d = GlassSettings::defaults();
     auto slider = [this, group](const char* key, const QString& title, const QString& description, int GlassSettings::* member,
                                 int lo, int hi, int step, int def) {
@@ -197,7 +193,7 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         bar->setDefaultValue(def);
         bar->setToolTip(QStringLiteral("Double-click: back to the default, %1%").arg(def));
         auto* number = makeLabel("", 12, QFont::Medium, "2");
-        number->setFixedWidth(40);
+        number->setFixedSize(40, std::max(18, QFontMetrics(number->font()).height() + 2));
         number->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         auto show = [number](int v) { number->setText(QStringLiteral("%1%").arg(v)); };
         show(bar->value());
@@ -232,7 +228,6 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
                 << slider("glassBorders", "Borders", "The lines around surfaces: fainter or stronger.", &GlassSettings::borders, 0, 100, 10, d.borders)
                 << slider("glassHighlights", "Highlights", "The light along the top of surfaces.", &GlassSettings::highlights, 0, 100, 10, d.highlights);
 
-    // The picture.
     heading("Background");
     {
         auto* controls = new QWidget;
@@ -325,7 +320,7 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
 }
 
 void GlassSection::showEvent(QShowEvent* e) {
-    sync();   // (changed in the other place meanwhile, maybe)
+    sync();
     QWidget::showEvent(e);
 }
 
@@ -358,7 +353,7 @@ void GlassSection::sync() {
         const QSignalBlocker quiet(m_looks[i]);
         m_looks[i]->setChecked(i == look);
     }
-    auto say = [](QLabel* label, const QString& text) { if (label->text() != text) label->setText(text); };   // (no new layout for the same words)
+    auto say = [](QLabel* label, const QString& text) { if (label->text() != text) label->setText(text); };
     say(m_lookNote, look >= 0 ? QString::fromUtf8(GlassSettings::looks()[look].description) : QStringLiteral("Your own mix. A look replaces the sliders' values, not your picture."));
     const bool picture = !s.picture.isEmpty();
     m_remove->setVisible(picture);
@@ -366,7 +361,6 @@ void GlassSection::sync() {
     if (!g.pictureNote().isEmpty() && !info.contains(g.pictureNote())) info += QStringLiteral(" — ") + g.pictureNote();
     say(m_pictureInfo, picture ? info : QStringLiteral("PNG, JPEG, WebP or GIF (an animated GIF moves). shhh keeps a copy of its own. "
                                                           "Placement, scale, blur and dimming are for a picture."));
-    // Blur, dimming and placement are the picture's: with none there's nothing for them to change.
     for (QWidget* row : m_pictureRows) row->setEnabled(picture && s.enabled);
     for (QWidget* row : m_glassRows) row->setEnabled(s.enabled);
     m_animateRow->setVisible(g.animatedPicture());

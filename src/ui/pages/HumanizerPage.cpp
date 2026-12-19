@@ -11,6 +11,8 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
+#include "ui/components/VelocityPanel.h"
+#include "core/Velocity.h"
 #include "ui/library/LibraryWidgets.h"
 
 #include <QFileDialog>
@@ -31,8 +33,6 @@ namespace {
 using Rule = HumanizerRule;
 const QString kSample = QStringLiteral("t y u [tu] i o | {tuo} p [sf] - a s d");
 
-// The Manual, Automatic and Natural tabs at the top of the page: side by side on a shared
-// baseline, the active one lifted and underlined in the accent color.
 class ModeTab : public Interactive {
 public:
     ModeTab(const QString& icon, const QString& title, const QString& text) : m_icon(icon), m_text(text) {
@@ -56,7 +56,6 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const bool on = isChecked();
-        // The tab's surface: rounded at the top, open at the baseline.
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -1.0);
         QPainterPath surface;
         surface.moveTo(r.left(), r.bottom());
@@ -80,7 +79,6 @@ protected:
         p.setFont(uiFont(12));
         p.setPen(t.text3);
         p.drawText(QRectF(x, 29, w, 18), Qt::AlignVCenter, QFontMetrics(p.font()).elidedText(m_text, Qt::ElideRight, int(w)));
-        // The underline: the accent for the active tab, a hint of it on hover.
         const QRectF line(6, height() - 3, width() - 12, 3);
         if (on) roundRect(p, line, 1.5, t.accent);
         else if (m_hover > 0.01) roundRect(p, line, 1.5, withAlpha(t.borderStrong, m_hover));
@@ -89,7 +87,6 @@ private:
     QString m_icon, m_text;
 };
 
-// The row the tabs sit in: a hairline baseline under them.
 class TabStrip : public QWidget {
 public:
     TabStrip() {
@@ -105,7 +102,6 @@ protected:
     }
 };
 
-// A semicolon pattern, checked as you type; applied when it's valid.
 class PatternField : public QWidget {
 public:
     std::function<void(const DelayPattern&)> changed;
@@ -132,7 +128,6 @@ public:
             m_edit->style()->polish(m_edit);
             if (!ok) {
                 m_error->setText(err);
-                // As tall as the message wraps to at this width, so none of it is cut off.
                 m_error->setFixedHeight(m_error->heightForWidth(kWidth));
                 m_error->show();
                 updateGeometry();
@@ -150,7 +145,6 @@ private:
     QLabel* m_error;
 };
 
-// Conditional rules: "when … , add/scale/set … the …".
 class RulesEditor : public QWidget {
 public:
     std::function<void(const QVector<Rule>&)> changed;
@@ -218,13 +212,11 @@ private:
     QVBoxLayout* m_box;
 };
 
-// Manual: what one press does, drawn for a few notes of the sheet.
 class PressPreview : public QWidget {
 public:
     PressPreview() { setMinimumHeight(150); }
     void setPlan(const Timing::Plan& plan, const Notation::Sheet& sheet) {
         m_rows.clear();
-        // A single note, a chord and a run, when the sheet has them.
         int single = -1, chord = -1, run = -1;
         for (int i = 0; i < sheet.events.size() && i < plan.notes.size(); ++i) {
             const auto& e = sheet.events[i];
@@ -267,7 +259,6 @@ protected:
             p.setPen(t.text2);
             p.setFont(uiFont(12, QFont::Medium));
             p.drawText(QRectF(0, y - 10, left - 10, 20), Qt::AlignVCenter | Qt::AlignLeft, m_rows[i].label);
-            // The press itself, then each key as it sounds.
             p.setPen(QPen(t.text3, 1.2, Qt::DashLine));
             p.drawLine(QPointF(x(0), y - 9), QPointF(x(0), y + 9));
             for (const auto& [ms, key] : m_rows[i].hits) {
@@ -288,8 +279,6 @@ private:
     QVector<Row> m_rows;
 };
 
-// The timing curve: speed through the sheet. Drag a point up or down (or sideways);
-// double-click to add one, right-click one to remove it.
 class CurveEditor : public QWidget {
 public:
     std::function<void(const QVector<QPoint>&)> changed;
@@ -324,7 +313,7 @@ protected:
         p.drawText(QRectF(r.left(), r.bottom() + 4, r.width(), 16), Qt::AlignHCenter, "Faster above 100%, slower below");
         QVector<QPoint> pts = m_points.isEmpty() ? QVector<QPoint>{{0, 100}, {100, 100}} : m_points;
         QPainterPath line, area;
-        auto at = [&](double x) {   // value at x, like AutoProfile::curveAt
+        auto at = [&](double x) {
             if (x <= pts.first().x()) return double(pts.first().y());
             if (x >= pts.last().x()) return double(pts.last().y());
             for (int i = 1; i < pts.size(); ++i)
@@ -399,8 +388,6 @@ private:
     int m_drag = -1, m_hover = -1;
 };
 
-// Automatic: when notes start, before and after humanizing. Two series, so both are named
-// in a legend; lines that moved a lot are drawn in the warning color.
 class TimingPreview : public QWidget {
 public:
     TimingPreview() { setMinimumHeight(118); setMouseTracking(true); }
@@ -444,7 +431,6 @@ protected:
 private:
     Timing::Plan m_plan;
 };
-// A built-in starting point, picked in one click: its name and what it does.
 class PresetRow : public Interactive {
 public:
     PresetRow(const QString& title, const QString& text, bool current) : m_text(text) {
@@ -474,7 +460,6 @@ protected:
         const bool on = isChecked();
         roundRect(p, r, 9, on ? withAlpha(t.accent, 0.08) : withAlpha(t.hover, 0.8 * m_hover), on ? withAlpha(t.accent, 0.55) : QColor());
         drawFocus(p, r, 9);
-        // A radio mark: filled when it's the profile in use.
         const QPointF c(20, 21);
         p.setPen(QPen(on ? t.accent : t.borderHover, 1.5));
         p.setBrush(Qt::NoBrush);
@@ -495,7 +480,6 @@ private:
     QString m_text;
 };
 
-// What each built-in profile is for.
 QString presetText(const QString& id) {
     static const QHash<QString, QString> texts = {
         {"manual-default", "The note sounds the moment you press: chords together, runs 100 ms apart."},
@@ -510,7 +494,7 @@ QString presetText(const QString& id) {
     };
     return texts.value(id);
 }
-} // namespace
+}
 
 struct HumanizerPage::Impl {
     HumanizerPage* q;
@@ -518,13 +502,12 @@ struct HumanizerPage::Impl {
     ModeTab* autoCard = nullptr;
     ModeTab* naturalCard = nullptr;
     QWidget* profileBar = nullptr;
-    QWidget* buildNatural(bool automaticMode);   // this tab's Humanization panel; returns its "How it works" card
-    // Shown while Note Configuration is inactive (the Autoplayer plays the Original timing).
+    QWidget* buildNatural(bool automaticMode);
     QWidget* inactiveNote = nullptr;
-    IconView* scopeIcon = nullptr;       // under the tabs: which playback the settings below are for
+    IconView* scopeIcon = nullptr;
     QLabel* scopeText = nullptr;
     QLabel* inactiveText = nullptr;
-    bool inactiveDismissed = false;      // closed until the timing changes again
+    bool inactiveDismissed = false;
     bool inactiveWas = false;
     void refreshInactive();
     SegmentedControl* level = nullptr;
@@ -532,8 +515,8 @@ struct HumanizerPage::Impl {
     Tag* profileTag = nullptr;
     QLabel* activeNote = nullptr;
     IconButton* menu = nullptr;
-    QVBoxLayout* content = nullptr;      // the settings panels
-    QVBoxLayout* side = nullptr;         // preview, comparison and presets
+    QVBoxLayout* content = nullptr;
+    QVBoxLayout* side = nullptr;
     QWidget* modeHint = nullptr;
     QLabel* modeHintText = nullptr;
     PressPreview* pressPreview = nullptr;
@@ -545,14 +528,14 @@ struct HumanizerPage::Impl {
     SegmentedControl* playTiming = nullptr;
     QStringList profileIds;
     bool automatic = false;
-    bool natural = false;              // the Natural tab (automatic is false with it)
-    NaturalMode builtNatural;          // the Natural settings the tab was built with
+    bool natural = false;
+    NaturalMode builtNatural;
     bool saving = false;
     ManualProfile manual;
     AutoProfile autoProfile;
     QString builtFor;
-    int builtLevel = -1;             // the detail level the page was built for
-    int builtHold = -1;              // holding the trigger holds the note (Settings): changes the Note length panel
+    int builtLevel = -1;
+    int builtHold = -1;
 
     void rebuild();
     void build();
@@ -567,8 +550,6 @@ struct HumanizerPage::Impl {
         for (const NoteLabel& l : doc.state().state.labels) sections += l.section();
         return QStringLiteral("%1|%2|%3").arg(doc.sheetId()).arg(doc.plan().notes.size()).arg(sections);
     }
-    // A foldable panel for one group of settings (nullptr when the detail level hides it).
-    // Its fold state is remembered; a Reset button puts its settings back to their defaults.
     ::Panel* panel(const QString& key, const QString& icon, const QString& title, const QString& subtitle, Preferences::DetailLevel min,
                  std::function<bool()> isDefault = {}, std::function<void()> reset = {});
     QVBoxLayout* box(::Panel* p) const { return p->body(); }
@@ -580,15 +561,15 @@ struct HumanizerPage::Impl {
     void rulesPanel(bool automaticMode);
     void previewPanel();
     void presetsPanel();
-    void naturalModePanels();          // the Natural tab
-    void setTab(int tab);              // 0 Manual, 1 Automatic, 2 Natural
+    void velocityPanel();
+    void naturalModePanels();
+    void setTab(int tab);
 };
 
 HumanizerPage::HumanizerPage()
     : Page("humanizer", "Note Configuration", "How notes are played: by your key presses, by shhh on its own, or by you with shhh following.", 1240),
       d(std::make_unique<Impl>()) {
     d->q = this;
-    // A long page: with the scrollbar always there, wrapped text never sizes the page for a width it doesn't have.
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     d->level = new SegmentedControl({"Basic", "Advanced", "Expert"}, int(Preferences::instance().detailLevel()));
     d->level->setObjectName("detailLevel");
@@ -597,7 +578,6 @@ HumanizerPage::HumanizerPage()
     connect(d->level, &SegmentedControl::changed, this, [](int i) { Preferences::instance().setDetailLevel(Preferences::DetailLevel(i)); });
     header()->add(d->level);
 
-    // Manual and Automatic: tabs at the top, everything below belongs to the one chosen.
     auto* tabs = new TabStrip;
     tabs->setObjectName("configurationTabs");
     d->manualCard = new ModeTab("keyboard", "Manual",
@@ -613,7 +593,6 @@ HumanizerPage::HumanizerPage()
     tabs->add(d->autoCard);
     tabs->add(d->naturalCard);
     body()->addWidget(tabs);
-    // Which playback the settings below belong to, said plainly under the tabs.
     {
         auto* scope = new QWidget;
         scope->setObjectName("configurationScope");
@@ -631,7 +610,6 @@ HumanizerPage::HumanizerPage()
     connect(d->autoCard, &QAbstractButton::clicked, this, [this] { showAutomatic(true); });
     connect(d->naturalCard, &QAbstractButton::clicked, this, [this] { showNaturalMode(); });
 
-    // Note Configuration is off (Original timing): said here once, with a way to turn it on.
     auto* inactive = new Card(QMargins(16, 12, 10, 12), false, 0);
     inactive->setObjectName("configurationInactive");
     {
@@ -661,7 +639,6 @@ HumanizerPage::HumanizerPage()
     d->inactiveNote = inactive;
     body()->addWidget(inactive);
 
-    // The profile in use, as a bar: pick it, see whether it's yours, manage it.
     auto* bar = new Card(QMargins(16, 10, 10, 10), false, 0);
     bar->setObjectName("profileBar");
     auto* bh = new QHBoxLayout;
@@ -758,7 +735,6 @@ HumanizerPage::HumanizerPage()
     body()->addWidget(bar);
     d->profileBar = bar;
 
-    // Which playback mode is in use, so it's clear which Humanizer is playing right now.
     auto* hint = new Card(QMargins(16, 10, 10, 10), false, 0);
     auto* hh = new QHBoxLayout;
     hh->setSpacing(10);
@@ -779,9 +755,6 @@ HumanizerPage::HumanizerPage()
     d->hiddenNote = makeLabel("", 12, QFont::Normal, "3", true);
     body()->addWidget(d->hiddenNote);
 
-    // Settings on the left; preview, comparison, presets and how it works alongside — with the
-    // navigation bar open or folded, in every size the window has. (Only with the bar unfolded by
-    // hand in the smallest window is there no room for both: there they go below.)
     auto* work = new ResponsiveRow(560, 20);
     work->setObjectName("configurationColumns");
     auto* left = new QWidget;
@@ -795,7 +768,6 @@ HumanizerPage::HumanizerPage()
     d->side = new QVBoxLayout(right);
     d->side->setContentsMargins(0, 0, 0, 0);
     d->side->setSpacing(14);
-    // No alignment: each column gets the height its wrapped text needs (a stretch closes each one).
     work->box()->addWidget(left, 3);
     work->box()->addWidget(right, 2);
     body()->addWidget(work);
@@ -809,18 +781,14 @@ HumanizerPage::HumanizerPage()
     connect(&SheetDocument::live(), &SheetDocument::reloaded, this, [this] { if (isVisible()) d->rebuild(); });
     connect(&Autoplayer::instance(), &Autoplayer::modeChanged, this, [this] { d->refreshBar(); });
     connect(&Preferences::instance(), &Preferences::changed, this, [this] {
-        // Basic / Advanced / Expert: the page shows the new level at once, wherever it was chosen.
         const int lv = int(Preferences::instance().detailLevel());
         d->level->setIndex(lv, false);
         const int hold = int(Preferences::instance().holdNote()) | int(Preferences::instance().holdNoteKeepsLength()) << 1
                          | int(Preferences::instance().autoScheduling()) << 2 | Preferences::instance().autoCountdownSec() << 3;
-        // The Natural tab follows its settings changed elsewhere (a configuration restored).
         if (lv != d->builtLevel || hold != d->builtHold || (d->natural && !(Preferences::instance().naturalMode() == d->builtNatural))) d->rebuild();
         if (d->playTiming) d->playTiming->setIndex(Preferences::instance().originalTiming() ? 1 : 0, false);
         d->refreshInactive();
     });
-    // "natural" was the Humanization tab of earlier versions (it's in both tabs now): from this
-    // version on it's the Natural mode tab.
     const QString view = Paths::settings().value("humanizer/view").toString();
     d->automatic = view == "automatic";
     d->natural = view == "natural" && Paths::settings().value("humanizer/viewVersion").toInt() >= 2;
@@ -833,7 +801,6 @@ HumanizerPage::HumanizerPage()
 HumanizerPage::~HumanizerPage() = default;
 
 void HumanizerPage::activated() {
-    // Sections and repeated phrases follow the loaded sheet: rebuild only when it changed.
     if (d->sheetKey() != d->builtFor) d->rebuild();
     else { d->refreshBar(); d->refreshPreview(); }
 }
@@ -854,7 +821,6 @@ void HumanizerPage::Impl::setTab(int tab) {
     rebuild();
 }
 
-// Humanization is a panel in both tabs: this brings it into view (open) in the tab shown.
 void HumanizerPage::showNatural() {
     if (auto* panel = findChild<::Panel*>("panel-natural")) {
         panel->setExpanded(true, false);
@@ -864,14 +830,13 @@ void HumanizerPage::showNatural() {
 
 void HumanizerPage::Impl::refreshInactive() {
     const bool original = Preferences::instance().originalTiming();
-    if (original != inactiveWas) { inactiveWas = original; inactiveDismissed = false; }   // a change: worth saying again
+    if (original != inactiveWas) { inactiveWas = original; inactiveDismissed = false; }
     inactiveText->setText(QStringLiteral("The Autoplayer's Timing is Original: notes play exactly as the sheet writes them, so the "
                                          "settings below — delays, variation, note length and Humanization — have no effect until it's "
                                          "Configured again."));
-    inactiveNote->setVisible(original && !inactiveDismissed && !natural);   // Natural has no timing to configure
+    inactiveNote->setVisible(original && !inactiveDismissed && !natural);
 }
 
-// ---------------------------------------------------------------- helpers
 ::Panel* HumanizerPage::Impl::panel(const QString& key, const QString& icon, const QString& title, const QString& subtitle,
                                   Preferences::DetailLevel min, std::function<bool()> isDefault, std::function<void()> reset) {
     if (int(Preferences::instance().detailLevel()) < int(min)) return nullptr;
@@ -884,7 +849,6 @@ void HumanizerPage::Impl::refreshInactive() {
         r->setObjectName("reset-" + key);
         r->setToolTip(QStringLiteral("Put the settings of “%1” back to their defaults").arg(title));
         r->setEnabled(!isDefault || !isDefault());
-        // Enabled as soon as one of its settings differs from the default (Natural's live in Preferences).
         if (isDefault) {
             QObject::connect(&HumanizerStore::instance(), &HumanizerStore::changed, r, [r, isDefault] { r->setEnabled(!isDefault()); });
             QObject::connect(&Preferences::instance(), &Preferences::changed, r, [r, isDefault] { r->setEnabled(!isDefault()); });
@@ -1000,7 +964,6 @@ void HumanizerPage::Impl::refreshBar() {
 Timing::Plan HumanizerPage::Impl::previewPlan(const Notation::Sheet** sheetOut) const {
     auto& ap = Autoplayer::instance();
     if (ap.total() > 0) {
-        // The loaded sheet, humanized as set here (even while Original is playing).
         static SheetPlan::Prepared prep;
         const DocState& st = SheetDocument::live().state();
         prep = SheetPlan::prepare(st.text, st.timing, Preferences::instance().pitchShift());
@@ -1024,7 +987,6 @@ Timing::Plan HumanizerPage::Impl::previewPlan(const Notation::Sheet** sheetOut) 
     return Timing::resolve(in);
 }
 
-// Repeated phrases: play every occurrence with the same timing.
 void HumanizerPage::Impl::phrasesPanel(bool automaticMode) {
     ::Panel* p = panel("phrases", "layers", "Repeated phrases",
                      "Phrases that come back get the same timing every time, so repeats sound consistent.", Preferences::DetailLevel::Advanced);
@@ -1068,7 +1030,6 @@ void HumanizerPage::Impl::phrasesPanel(bool automaticMode) {
     }
 }
 
-// Sections of the loaded sheet, each with a Humanizer profile of its own (or the sheet's).
 void HumanizerPage::Impl::sectionsPanel(bool automaticMode) {
     ::Panel* p = panel("sections", "flag", "Sections", "Give parts of the sheet a profile of their own — a calmer intro, a looser chorus.",
                      Preferences::DetailLevel::Advanced);
@@ -1139,7 +1100,6 @@ void HumanizerPage::Impl::rulesPanel(bool automaticMode) {
         12, QFont::Normal, "3", true));
 }
 
-// The right-hand column: what the settings do to the sheet, and to compare with the original.
 void HumanizerPage::Impl::previewPanel() {
     auto* p = new ::Panel(automatic ? "activity" : "keyboard", automatic ? "Original and configured" : "Preview",
                         automatic ? "When the first notes start, as written and as they'll play. Lines that move a lot are highlighted."
@@ -1164,7 +1124,7 @@ void HumanizerPage::Impl::previewPanel() {
         p->body()->addWidget(pressPreview);
     }
     p->body()->addSpacing(6);
-    auto* actions = new ChipFlow;   // (under each other in a narrow column)
+    auto* actions = new ChipFlow;
     auto* timingLabel = makeLabel("Timing", 12, QFont::Medium, "2");
     timingLabel->setToolTip("Shared by both tabs: the Autoplayer's Timing switch");
     actions->add(timingLabel);
@@ -1189,7 +1149,16 @@ void HumanizerPage::Impl::previewPanel() {
     side->addWidget(p);
 }
 
-// Built-in profiles as starting points, each with what it's for.
+void HumanizerPage::Impl::velocityPanel() {
+    ::Panel* p = panel("velocity", "sound", "Velocity", "How hard notes play on a MIDI output — the same settings as the Session box's MIDI tab.",
+                       Preferences::DetailLevel::Advanced, [] { return Velocity::current() == Velocity::Settings{}; },
+                       [] { Preferences::instance().setVelocity(Velocity::Settings{}.toJson()); });
+    if (!p) return;
+    p->body()->addWidget(new VelocityPanel(VelocityPanel::Part::Full));
+    p->body()->addWidget(makeLabel("A note's own velocity, and curves across several notes, are set in the Visual Viewer: select the notes, "
+                                   "then Velocity in their settings or right-click menu.", 11, QFont::Normal, "3", true));
+}
+
 void HumanizerPage::Impl::presetsPanel() {
     auto* p = new ::Panel("layers", "Presets", "Built-in starting points. Pick one; change any setting afterwards and it becomes your own copy.");
     p->setObjectName("panel-presets");
@@ -1249,10 +1218,7 @@ void HumanizerPage::Impl::refreshPreview() {
     }
 }
 
-// --------------------------------------------------------- natural playing
 QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
-    // Each tab edits its own mode's slips: Automatic's are NaturalPlaying's own fields,
-    // Manual's are NaturalPlaying::manual. Nothing here reaches the other mode.
     const NaturalPlaying n = Preferences::instance().natural();
     auto change = [](const std::function<void(NaturalPlaying&)>& fn) {
         NaturalPlaying x = Preferences::instance().natural();
@@ -1281,7 +1247,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
                                      : QStringLiteral("A real player's small mistakes when you play with the trigger key — on top of the settings above."),
                        Preferences::DetailLevel::Basic, isDefault, reset);
     if (!p) return nullptr;
-    p->setObjectName("panel-natural");   // one per tab: the same place in both
+    p->setObjectName("panel-natural");
     const bool on = automaticMode ? n.enabled : n.manual.enabled;
     auto* toggle = new Toggle(on);
     toggle->setObjectName("naturalEnabled");
@@ -1295,7 +1261,6 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
         Help{"Adds what makes playing sound human-made: the odd missed or wrong key, a hesitation" +
                  QString(automaticMode ? ", a tempo that isn't perfectly even." : "."),
              {}, {}, "A miss chance of 2% misses about one note in fifty."});
-    // Setters for the mode this tab edits.
     auto set = [change, automaticMode](int NaturalPlaying::* autoField, int NaturalPlaying::ManualSlips::* manualField) {
         return [change, automaticMode, autoField, manualField](int v) {
             change([=](NaturalPlaying& x) { if (automaticMode) x.*autoField = v; else x.manual.*manualField = v; });
@@ -1331,7 +1296,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
                 value(20, 3000, hesMs, defaults.hesitateMs, " ms", 50, 1000, 10, "naturalHesitateMs",
                       set(&NaturalPlaying::hesitateMs, &NaturalPlaying::ManualSlips::hesitateMs)),
                 Help{"Each hesitation is between a third of this and this.", "Barely noticeable.", "Clear pauses.", {}});
-    if (automaticMode)   // Manual has no tempo of its own: you set the pace
+    if (automaticMode)
         rows << row(p, "Tempo drift", "The tempo wanders slowly, up to this much faster or slower.",
                     value(0, 20, n.driftPercent, defaults.driftPercent, "%", 0, 20, 1, "naturalDrift",
                           [change](int v) { change([v](NaturalPlaying& x) { x.driftPercent = v; }); }, "None"),
@@ -1340,7 +1305,6 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
                 value(0, 10, dbl, defaults.doublePercent, "%", 0, 10, 1, "naturalDouble",
                       set(&NaturalPlaying::doublePercent, &NaturalPlaying::ManualSlips::doublePercent), "Never"),
                 Help{"A key bounced by accident: the note sounds twice.", "Never.", "Often.", {}});
-    // Advanced: harder passages miss more.
     if (Preferences::instance().detailLevel() != Preferences::DetailLevel::Basic) {
         auto* harder = new Toggle(hard);
         harder->setObjectName("naturalDifficulty");
@@ -1383,15 +1347,11 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
     return about;
 }
 
-// ------------------------------------------------------------ Natural tab
-// Natural playback: you play, shhh follows. Three groups — how your playing is recognized,
-// Note Assist, and what the viewers show — plus how it works, beside them.
 void HumanizerPage::Impl::naturalModePanels() {
     using L = Preferences::DetailLevel;
     const NaturalMode n = Preferences::instance().naturalMode();
     builtNatural = n;
     const NaturalMode def;
-    // Every change goes straight to the settings; builtNatural keeps up, so the page isn't rebuilt under your pointer.
     auto change = [this](const std::function<void(NaturalMode&)>& fn) {
         NaturalMode x = Preferences::instance().naturalMode();
         fn(x);
@@ -1411,7 +1371,6 @@ void HumanizerPage::Impl::naturalModePanels() {
     };
     const QString skipKeys = Preferences::instance().keyNames(Preferences::Action::Trigger);
 
-    // ---- Natural Playback
     auto playbackDefault = [] {
         const NaturalMode c = Preferences::instance().naturalMode();
         const NaturalMode d;
@@ -1485,7 +1444,6 @@ void HumanizerPage::Impl::naturalModePanels() {
             Help{"Keeps your place when you skip a note without meaning to: shhh looks this many notes ahead for what you played.",
                  "Never: only the note you're on counts.", "Further: bigger slips are followed, but a wrong note is likelier to be taken for a later one.",
                  "1 note catches the usual slip."});
-        // Last: accepting either case (Force correct case, above, plays the sheet's case instead).
         ControlRow* eitherCase = row(p, "Either case counts", "On: e and E count as the same note, Shift or not, and what you pressed plays. "
             "Off: Shift has to match — E is the black key above e.",
             toggle(n.ignoreCase, "naturalIgnoreCase", [](NaturalMode& x, bool v) { x.ignoreCase = v; },
@@ -1498,7 +1456,6 @@ void HumanizerPage::Impl::naturalModePanels() {
         if (n.forceCase) eitherCase->setBlocked(QStringLiteral("Force correct case is on: the sheet's case always plays, so the other case isn't accepted as it is."));
     }
 
-    // ---- Note Assist
     auto assistDefault = [] { return Preferences::instance().naturalMode().assist.enabled == NaturalMode::Assist{}.enabled
                                      && Preferences::instance().naturalMode().toJson().value("assist") == NaturalMode{}.toJson().value("assist"); };
     auto assistReset = [this, change] { change([](NaturalMode& x) { x.assist = NaturalMode::Assist{}; }); rebuild(); };
@@ -1511,7 +1468,7 @@ void HumanizerPage::Impl::naturalModePanels() {
             Help{"A wrong key you press is kept from the game and the right key plays in its place, for as long as you hold yours; keys of a chord you "
                  "didn't press are added. A note it helps with counts as assisted. Right keys reach the game as you play them.", {}, {},
                  "Playing r for t: shhh plays t. Playing q and e of [qet] at 50% strength: shhh plays t."});
-        QVector<ControlRow*> rows, closeness;   // closeness: only when Always play the right note is off
+        QVector<ControlRow*> rows, closeness;
         rows << row(p, "Always play the right note", "On (the default): every wrong key is kept from the game and the note's own key plays "
                     "in its place, however far off. Off: only an attempt that came close enough is helped.",
                     toggle(n.assist.enforce, "assistEnforce", [](NaturalMode& x, bool v) { x.assist.enforce = v; },
@@ -1575,7 +1532,6 @@ void HumanizerPage::Impl::naturalModePanels() {
             tolerance->setBlocked(QStringLiteral("Any wrong key is put right — turn Any wrong key off to use a tolerance."));
     }
 
-    // ---- Visual Feedback
     auto feedbackDefault = [] {
         const NaturalMode c = Preferences::instance().naturalMode();
         const NaturalMode d;
@@ -1597,7 +1553,6 @@ void HumanizerPage::Impl::naturalModePanels() {
             toggle(n.showInput, "feedbackInput", [](NaturalMode& x, bool v) { x.showInput = v; }, {}));
     }
 
-    // ---- How it works
     auto* about = new ::Panel("info", "How Natural playback works", "You play; shhh keeps your place.");
     about->setObjectName("panel-naturalMode-about");
     about->setCollapsible(false);
@@ -1619,7 +1574,6 @@ void HumanizerPage::Impl::naturalModePanels() {
     side->addWidget(use, 0, Qt::AlignLeft);
 }
 
-// ---------------------------------------------------------------- panels
 void HumanizerPage::Impl::rebuild() {
     build();
     layOutNow(q, {content, side});
@@ -1643,9 +1597,10 @@ void HumanizerPage::Impl::build() {
     refreshBar();
     using L = Preferences::DetailLevel;
     const int kMax = DelayPattern::kMaxMs;
-    QWidget* naturalAbout = nullptr;   // Humanization's "How it works", beside the settings
+    QWidget* naturalAbout = nullptr;
     if (natural) {
         naturalModePanels();
+        velocityPanel();
         content->addStretch(1);
         side->addStretch(1);
         return;
@@ -1741,7 +1696,6 @@ void HumanizerPage::Impl::build() {
                 Help{"Each note is held up to this much longer or shorter — never less than 10 ms.", "Every note the same length.",
                      "Lengths differ more from note to note, like a person playing.", "± 20 ms on a 120 ms length is subtle."});
             if (NoteLength(m.lengthMode) == NoteLength::AsWritten) variationRow->setBlocked(QStringLiteral("As written already gives every note its length."));
-            // Holding the trigger holds the note (Settings): then a length set here is the shortest a held note lasts.
             if (held) {
                 auto* note = makeLabel(NoteLength(m.lengthMode) == NoteLength::Profile && !Preferences::instance().holdNoteKeepsLength()
                                            ? "Holding a trigger key holds the note (Settings › Key Repeater): it lasts as long as the key. "
@@ -1843,8 +1797,6 @@ void HumanizerPage::Impl::build() {
             row(p, "Follow MIDI timing", "Sheets imported from MIDI play with the file's own rhythm.", source,
                 Help{"Uses the note timing stored with a sheet imported from a MIDI file.", "Off: timed from the gap above, like a text sheet.",
                      "On: plays the file's rhythm (still shaped by speed, variation and rules).", {}});
-            // The countdown belongs to scheduling: on by default, switched beside the Autoplayer's
-            // controls; its length is in Settings › Playback.
             auto* sched = new Button("Scheduling settings", "arrow-up-right", Button::Secondary, true);
             sched->setObjectName("openScheduling");
             QObject::connect(sched, &QAbstractButton::clicked, q, [] {
@@ -1950,7 +1902,6 @@ void HumanizerPage::Impl::build() {
                              [this, def] { autoProfile.minDelayMs = def.minDelayMs; autoProfile.maxDelayMs = def.maxDelayMs; saveAuto("reset"); rebuild(); })) {
             ValueControl* lo = value(0, kMax, a.minDelayMs, 20, " ms", 0, 500, 5, "minDelay", {});
             ValueControl* hi = value(0, 60000, a.maxDelayMs, 5000, " ms", 500, 10000, 100, "maxDelay", {});
-            // Each keeps the other sensible: the longest gap is never shorter than the shortest.
             QObject::connect(lo, &ValueControl::valueChanged, q, [this, hi](int v) {
                 autoProfile.minDelayMs = v;
                 if (autoProfile.maxDelayMs < v) { autoProfile.maxDelayMs = v; hi->setValue(v); notifyInfo("The longest gap was raised to match", "target"); }
@@ -2033,6 +1984,7 @@ void HumanizerPage::Impl::build() {
         sectionsPanel(true);
         rulesPanel(true);
     }
+    velocityPanel();
     content->addStretch(1);
     previewPanel();
     presetsPanel();

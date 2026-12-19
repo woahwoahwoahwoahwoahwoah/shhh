@@ -2,7 +2,7 @@
 #include "AudioMidi.h"
 #include "Decoder.h"
 #include "core/Midi.h"
-#include "core/transcribe/Store.h"   // removeFolder
+#include "core/transcribe/Store.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -89,7 +89,6 @@ void Reading::fail(int s, const QString& why) {
 }
 
 void Reading::notify(bool now) {
-    // From the worker: at most ten times a second, except when a step changes.
     if (!now && m_lastNotify.isValid() && m_lastNotify.elapsed() < 100) return;
     m_lastNotify.start();
     QMetaObject::invokeMethod(this, [this] { emit changed(); }, Qt::QueuedConnection);
@@ -146,7 +145,6 @@ bool Reading::keep(int step, const Transcription& t) {
         if (back.notes.isEmpty()) { fail(step, QStringLiteral("The MIDI written has no notes")); return false; }
     }
     if (m_cancel) return false;
-    // Kept with the reading: what was heard (to find notes again with other settings), the notes and the MIDI.
     const QString id = m_record.id;
     if (!m_store.saveAnalysis(id, m_activations, m_waveform) || !m_store.saveTranscription(id, t) || !m_store.saveMidi(id, midi)) {
         fail(step, QStringLiteral("The reading couldn't be saved in shhh's data folder"));
@@ -155,7 +153,6 @@ bool Reading::keep(int step, const Transcription& t) {
     set(step, StageState::Done, t.notes.isEmpty() ? QStringLiteral("No notes to write")
                                                   : QStringLiteral("%1 notes · %2 ticks a beat · %3").arg(t.notes.size()).arg(ppq)
                                                         .arg(mo.followBeat && t.beats.steady() ? QStringLiteral("the tempo follows the beat") : QStringLiteral("one steady tempo")));
-    // Also a .mid named after the recording, where Output says.
     if (m_settings.saveMidi && !t.notes.isEmpty()) {
         const QString folder = m_settings.midiFolderOrDefault();
         QDir().mkpath(folder);
@@ -197,7 +194,6 @@ void Reading::complete() {
             QMutexLocker l(&m_lock);
             m_error = QStringLiteral("Cancelled");
         }
-        // (What's in the history already keeps what it has.)
         if (!m_again) {
             Transcribe::removeFolder(m_store.folderOf(m_record.id));
             if (!m_cancel) {
@@ -213,4 +209,4 @@ void Reading::complete() {
     emit finished(m_ok);
 }
 
-} // namespace Audio
+}

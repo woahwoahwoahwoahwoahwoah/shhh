@@ -98,4 +98,4 @@ void plotDeviation(const std::vector<Path>& inputs, const PlotOptions& o) {
     }
     out << "</g></svg>\n";
 }
-} // namespace ShhhAudioEngine
+}

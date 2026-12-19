@@ -9,7 +9,7 @@
 namespace Audio {
 
 namespace {
-constexpr int kEnergyTolerance = 11;   // frames a note may dip below the sound threshold and go on (128 ms)
+constexpr int kEnergyTolerance = 11;
 
 inline qsizetype at(int f, int k) { return qsizetype(f) * kKeys + k; }
 
@@ -21,7 +21,6 @@ double median(QVector<double> v) {
 
 QString percent(double v) { return QStringLiteral("%1%").arg(int(std::lround(std::clamp(v, 0.0, 1.0) * 100))); }
 
-// "an octave", "an octave and a fifth"… for the intervals overtones fall on.
 QString intervalWords(int semitones) {
     switch (semitones) {
     case 12: return QStringLiteral("an octave");
@@ -33,9 +32,8 @@ QString intervalWords(int semitones) {
     }
     return QStringLiteral("%1 semitones").arg(semitones);
 }
-} // namespace
+}
 
-// ================================================================== notes
 Found findNotes(const Activations& a, const Settings& s) {
     Found out;
     const int n = a.frames;
@@ -48,9 +46,6 @@ Found findNotes(const Activations& a, const Settings& s) {
     const auto* note = reinterpret_cast<const quint8*>(a.note.constData());
     const auto* onset = reinterpret_cast<const quint8*>(a.onset.constData());
 
-    // Where notes start: the model's starts, or where a key's sound rises over two frames
-    // (scaled to the same peak) — whichever is stronger. A repeated key the model hears only
-    // as louder still gets its start.
     QByteArray startBytes(qsizetype(n) * kKeys, char(0));
     auto* starts = reinterpret_cast<quint8*>(startBytes.data());
     QByteArray riseBytes(qsizetype(n) * kKeys, char(0));
@@ -70,8 +65,6 @@ Found findNotes(const Activations& a, const Settings& s) {
             starts[at(f, k)] = quint8(std::min(255.0, std::max(double(onset[at(f, k)]), std::round(rise[at(f, k)] * scale))));
     riseBytes.clear();
 
-    // Peaks of the start strength over the threshold; the latest first, so each note ends where
-    // the next one on its key begins.
     struct Start { int f, k; };
     QVector<Start> peaks;
     for (int f = 1; f < n - 1; ++f)
@@ -81,7 +74,7 @@ Found findNotes(const Activations& a, const Settings& s) {
         }
     std::sort(peaks.begin(), peaks.end(), [](const Start& x, const Start& y) { return x.f != y.f ? x.f > y.f : x.k > y.k; });
 
-    QByteArray remaining = a.note;                 // the sound not yet part of a note
+    QByteArray remaining = a.note;
     auto* rem = reinterpret_cast<quint8*>(remaining.data());
     auto clearAround = [&](int f, int k) {
         rem[at(f, k)] = 0;
@@ -117,8 +110,6 @@ Found findNotes(const Activations& a, const Settings& s) {
         add(f0, i, k, starts[at(f0, k)] / 255.0);
     }
 
-    // What still sounds with no start: from its loudest point both ways while it keeps sounding.
-    // A note without an attack only when you ask for them; otherwise counted, so it's said.
     struct Seed { int v, f, k; };
     QVector<Seed> seeds;
     for (int k = lo; k <= hi; ++k)
@@ -130,7 +121,7 @@ Found findNotes(const Activations& a, const Settings& s) {
         return x.v != y.v ? x.v > y.v : (x.f != y.f ? x.f < y.f : x.k < y.k);
     });
     for (const Seed& sd : seeds) {
-        if (rem[at(sd.f, sd.k)] != sd.v) continue;   // taken by a sound found before
+        if (rem[at(sd.f, sd.k)] != sd.v) continue;
         const int k = sd.k;
         rem[at(sd.f, k)] = 0;
         int i = sd.f + 1, below = 0;
@@ -153,10 +144,6 @@ Found findNotes(const Activations& a, const Settings& s) {
         add(begin, end, k, 0.0);
     }
 
-    // A note starting where the one before it on its key ends, faintly (the model barely heard
-    // a start) and without the key's sound dipping before it, is that note held on: a pedalled or
-    // long note's sound swells a little, and a new start is read into it. A key played again
-    // either starts clearly or is heard to fall away first. Merged, with the moment kept.
     std::stable_sort(out.notes.begin(), out.notes.end(), [](const Note& x, const Note& y) {
         return x.midi != y.midi ? x.midi < y.midi : x.start < y.start;
     });
@@ -191,10 +178,7 @@ Found findNotes(const Activations& a, const Settings& s) {
     return out;
 }
 
-// ============================================================= confidence
 namespace {
-// Notes of the Shhh Audio Engine: it says itself how likely each was struck there; what the Legacy
-// engine heard there is a second opinion where it isn't sure.
 void assessAdvanced(Note& x, double r) {
     QStringList doubts;
     Confidence c = Confidence::High;
@@ -214,7 +198,6 @@ void assessAdvanced(Note& x, double r) {
     x.doubts = doubts;
 }
 
-// Notes of a video: its key was seen lit (the picture doesn't lie about which), heard, or both.
 void assessVideo(Note& x, double r) {
     QStringList doubts;
     Confidence c = Confidence::High;
@@ -234,7 +217,7 @@ void assessVideo(Note& x, double r) {
     x.confidence = c;
     x.doubts = doubts;
 }
-} // namespace
+}
 
 void assess(Transcription* t, const Settings& s) {
     if (!t->source.isEmpty()) {
@@ -247,9 +230,9 @@ void assess(Transcription* t, const Settings& s) {
         return;
     }
     const double startThreshold = s.onsetThreshold(), soundThreshold = s.frameThreshold();
-    const double r = s.review == 0 ? 0.7 : s.review == 2 ? 1.35 : 1.0;   // how wide the "unsure" margins are
+    const double r = s.review == 0 ? 0.7 : s.review == 2 ? 1.35 : 1.0;
     QVector<Note>& notes = t->notes;
-    QHash<int, int> lastOnKey;                     // midi → the latest note on it so far (by start)
+    QHash<int, int> lastOnKey;
     int window = 0;
     for (int i = 0; i < notes.size(); ++i) {
         Note& x = notes[i];
@@ -279,7 +262,6 @@ void assess(Transcription* t, const Settings& s) {
             doubts << QStringLiteral("It sounded faintly (%1 clear)").arg(percent(x.strength));
             ++medium;
         }
-        // An overtone: a louder note starting with it an octave, a twelfth… below.
         while (window < notes.size() && notes[window].start < x.start - 0.05) ++window;
         for (int j = window; j < notes.size() && notes[j].start <= x.start + 0.05; ++j) {
             const Note& m = notes[j];
@@ -301,7 +283,6 @@ void assess(Transcription* t, const Settings& s) {
             QStringList when;
             for (double t : x.again.mid(0, 3))
                 when << QStringLiteral("%1:%2").arg(int(t) / 60).arg(QString::number(t - int(t) / 60 * 60, 'f', 1).rightJustified(4, QLatin1Char('0')));
-            // Said, not counted against it: the note itself is there either way.
             doubts << QStringLiteral("It may have been played again at %1: a faint new start was heard there, with no break in its sound (Split at the playhead makes it two)")
                           .arg(when.join(QStringLiteral(", ")) + (x.again.size() > 3 ? QStringLiteral("…") : QString()));
         }
@@ -318,7 +299,6 @@ void assess(Transcription* t, const Settings& s) {
     }
 }
 
-// =================================================================== beat
 Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings& s, double duration) {
     Beats b;
     b.beatsPerBar = s.beatsPerBar ? s.beatsPerBar : 4;
@@ -329,7 +309,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
     if (notes.isEmpty()) lastEnd = duration;
 
     auto evenBeats = [&](double bpm) {
-        // A tempo you set and too little to place beats by: evenly from the first note.
         const double step = 60.0 / bpm;
         for (double t = firstStart; t <= std::max(lastEnd, firstStart + step) + 1e-9 && b.times.size() < 100000; t += step) b.times << t;
         b.bpm = bpm;
@@ -341,8 +320,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
         return b;
     }
 
-    // How strongly notes start, frame by frame: the model's starts over every key (and over
-    // the low keys alone, for where bars begin).
     QVector<double> strength(n, 0.0), low(n, 0.0);
     const int lo = std::clamp(s.lowest, kLowestMidi, kHighestMidi) - kLowestMidi;
     const int hi = std::clamp(s.highest, s.lowest, kHighestMidi) - kLowestMidi;
@@ -356,8 +333,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
         strength[f] = sum / 255.0;
         low[f] = bass / 255.0;
     }
-    // What stands out from its surroundings (about a second around), never below nothing,
-    // smoothed a little so slightly uneven playing still lines up.
     auto novelty = [n](const QVector<double>& in) {
         QVector<double> prefix(n + 1, 0.0), out(n, 0.0);
         for (int f = 0; f < n; ++f) prefix[f + 1] = prefix[f] + in[f];
@@ -380,8 +355,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
     const QVector<double> env = novelty(strength);
     const QVector<double> bassEnv = novelty(low);
 
-    // The tempo: the beat length (in frames) the starts repeat at most, leaning toward
-    // moderate tempos (an octave either side of 120 bpm) so it isn't taken at double or half.
     double period = 0;
     double contrast = 0;
     if (s.bpm > 0) {
@@ -418,8 +391,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
         b.source = QStringLiteral("found");
     }
 
-    // Each beat, placed by dynamic programming: beats fall where starts are strong and stay
-    // about a beat apart (Ellis, "Beat tracking by dynamic programming", 2007).
     QVector<double> local(n, 0.0);
     {
         const int half = int(std::ceil(period));
@@ -460,7 +431,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
     }
     QVector<int> frames;
     for (int f = last; f >= 0; f = back[f]) frames.prepend(f);
-    // Only where the music is (a beat of slack either side).
     const double slack = period / kFrameRate;
     for (int f : frames) {
         const double t = frameTime(f);
@@ -471,9 +441,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
         if (s.bpm > 0) evenBeats(s.bpm);
         return b;
     }
-    // Each beat onto what's played on it: the earliest clear start within 50 ms (the frames
-    // are 12 ms apart, and a chord's notes rarely start at once). A note played on the beat is
-    // then exactly on it, and in the bar it begins.
     for (int i = 0; i < b.times.size(); ++i) {
         const double at = b.times[i];
         auto it = std::lower_bound(notes.begin(), notes.end(), at - 0.05, [](const Note& n, double t) { return n.start < t; });
@@ -491,14 +458,12 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
     if (s.bpm > 0) {
         b.confidence = 1;
     } else {
-        // Steady: the starts repeat clearly at that tempo, and the beats placed keep to it.
         double spread = 0;
         for (double g : gaps) spread += (g - typical) * (g - typical);
         const double variation = std::sqrt(spread / gaps.size()) / typical;
         b.confidence = std::clamp(contrast * 2.2, 0.0, 1.0) * std::clamp(1.0 - (variation - 0.04) / 0.16, 0.0, 1.0);
     }
 
-    // Bars: how many beats (3 or 4), and the beat they start on — where low notes fall.
     QVector<double> onBeat(b.times.size(), 0.0);
     double mean = 0;
     for (int i = 0; i < b.times.size(); ++i) {
@@ -535,7 +500,6 @@ Beats findBeats(const Activations& a, const QVector<Note>& notes, const Settings
     return b;
 }
 
-// ============================================================ limitations
 QStringList limitations(const Transcription& t, const Waveform& w, const Settings& s) {
     QStringList out = t.remarks;
     const bool video = t.fromVideo();
@@ -544,7 +508,6 @@ QStringList limitations(const Transcription& t, const Waveform& w, const Setting
                       : QStringLiteral("No notes were found. Is there music in it, and is it loud enough?"));
         return out;
     }
-    // Many notes at once: at each start, how many sound.
     {
         QVector<double> ends;
         int dense = 0;
@@ -598,7 +561,6 @@ Transcription analyze(const Activations& a, const Waveform& w, const Settings& s
     return t;
 }
 
-// ======================================================= the Shhh Audio Engine
 double startHeard(const Activations& a, int midi, double at, double within) {
     const int key = midi - kLowestMidi;
     if (a.isEmpty() || key < 0 || key >= kKeys) return 0;
@@ -622,7 +584,6 @@ Activations synthesize(const QVector<Note>& notes, double duration) {
         const int first = std::clamp(int(std::lround(n.start * kFrameRate)), 0, a.frames - 1), last = std::clamp(int(std::lround(n.end * kFrameRate)), first, a.frames - 1);
         const double loud = 0.55 + 0.45 * std::clamp(n.velocity, 1, 127) / 127.0;
         for (int f = first; f <= last; ++f) note[qsizetype(f) * kKeys + key] = quint8(std::lround(255 * loud * std::max(0.55, 1 - 0.3 * (f - first) / kFrameRate)));
-        // A start as a note model draws it: a peak three frames wide.
         for (int d = -1; d <= 1; ++d)
             if (const int f = first + d; f >= 0 && f < a.frames) {
                 quint8& o = onset[qsizetype(f) * kKeys + key];
@@ -644,7 +605,6 @@ Found choose(const Heard& heard, const Activations& second, const Settings& s, i
         out.notes << n;
     }
     if (s.detection > 50 && !second.isEmpty()) {
-        // Faint ones too: what only the Legacy engine heard, if clearly enough.
         Settings legacy = s;
         legacy.detection = 50;
         legacy.attackless = false;
@@ -683,4 +643,4 @@ Transcription refine(const Heard& heard, const Activations& second, const Wavefo
     return t;
 }
 
-} // namespace Audio
+}

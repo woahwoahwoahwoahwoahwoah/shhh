@@ -18,21 +18,19 @@ HKL foregroundLayout() {
     return GetKeyboardLayout(tid);
 }
 #endif
-// US keyboard: what the digit keys type with Shift.
 [[maybe_unused]] const QString& shiftedDigits() {
     static const QString s = QStringLiteral(")!@#$%^&*(");
     return s;
 }
-} // namespace
+}
 
 QChar keyFor(quint32 vk, bool shift) {
 #ifdef Q_OS_WIN
     const HKL hkl = foregroundLayout();
     BYTE state[256] = {};
-    if (shift) state[VK_SHIFT] = 0x80;   // Shift only: Caps Lock never changes the note
+    if (shift) state[VK_SHIFT] = 0x80;
     wchar_t buf[4] = {};
     const UINT scan = MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, hkl);
-    // Flag 4: the keyboard's own state (dead keys) is left as it was.
     const int n = ToUnicodeEx(vk, scan, state, buf, 4, 4, hkl);
     if (n != 1) return {};
     const QChar c(buf[0]);
@@ -70,7 +68,7 @@ int distance(QChar a, QChar b) {
 
 Result compare(const QString& expected, const QString& pressed, bool ignoreCase) {
     Result r;
-    QString pool;   // pressed keys, each once
+    QString pool;
     for (const QChar c : pressed) if (!pool.contains(c)) pool += c;
     QString seen;
     for (const QChar e : expected) {
@@ -99,8 +97,6 @@ QString assist(const QString& expected, const Result& r, const AssistSettings& s
     const int n = int(r.hit.size() + r.missing.size());
     if (n == 0) return {};
     if (n == 1 ? !s.notes : !s.chords) return {};
-    // Keys nearly hit: a wrong key pressed within the tolerance of a missing one (any wrong key,
-    // with anyKey or enforce) stands for it — the nearest one does.
     QString nearly, from, pool = r.extra;
     const int reach = s.anyKey || s.enforce ? Notation::keyCount() : s.tolerance;
     if ((s.missed || s.enforce) && reach > 0) {
@@ -119,17 +115,14 @@ QString assist(const QString& expected, const Result& r, const AssistSettings& s
     QString untouched;
     for (const QChar m : r.missing) if (!nearly.contains(m)) untouched += m;
     if (s.enforce) {
-        // Every wrong key put right; the keys nothing stands for, when partial chords are filled in.
         const QString play = nearly + (s.partial ? untouched : QString());
         if (play.isEmpty()) return {};
         if (standsFor) *standsFor = from + QString(play.size() - from.size(), QChar());
         return play;
     }
-    // Without help for partial chords, only keys nearly hit are put right.
     if (!untouched.isEmpty() && !s.partial) return {};
     const int close = int(r.hit.size() + nearly.size());
     if (close == 0) return {};
-    // Close enough: at least (100 − strength)% of the keys right or nearly right.
     if (close * 100 < (100 - std::clamp(s.strength, 10, 100)) * n) return {};
     const QString play = nearly + untouched;
     const int count = std::max(1, int(std::ceil(std::clamp(s.intensity, 25, 100) * play.size() / 100.0)));
@@ -139,11 +132,9 @@ QString assist(const QString& expected, const Result& r, const AssistSettings& s
     return play.left(count);
 }
 
-// ------------------------------------------------------------ KeyGrouper
 void KeyGrouper::press(const Press& p) {
-    if (m_down.contains(p.vk)) return;   // held down (or auto-repeat): it already counted
+    if (m_down.contains(p.vk)) return;
     m_down.insert(p.vk);
-    // A window that ran out before this press ends first.
     if ((m_open || m_tail) && p.at - m_start >= windowMs) {
         if (m_open) end(false);
         m_tail = false;
@@ -192,4 +183,4 @@ void KeyGrouper::reset() {
     m_tail = false;
 }
 
-} // namespace NaturalInput
+}

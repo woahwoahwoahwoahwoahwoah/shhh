@@ -16,14 +16,13 @@ QVector<int> playingOrder(const Score& s, bool repeats) {
     }
     int i = 0, sectionStart = 0, pass = 1;
     bool jumped = false, inEndings = false;
-    QHash<int, int> played;   // backward repeat measure → times it sent playback back
+    QHash<int, int> played;
     int guard = 0;
     while (i < n && guard++ < n * 16 + 64) {
         const Measure& m = s.measures[i];
         const bool arrivedByJump = jumped;
         jumped = false;
         if (m.repeatStart && !arrivedByJump) { sectionStart = i; pass = 1; }
-        // Past the voltas (going on, not jumping back): the next section starts from its first pass.
         if (m.endings.isEmpty() && inEndings && !arrivedByJump) { inEndings = false; pass = 1; sectionStart = i; }
         if (!m.endings.isEmpty()) {
             inEndings = true;
@@ -37,7 +36,7 @@ QVector<int> playingOrder(const Score& s, bool repeats) {
                 ++pass;
                 i = sectionStart;
                 jumped = true;
-                inEndings = false;   // back in the repeated section, on the next pass
+                inEndings = false;
                 continue;
             }
             times = 0;
@@ -124,7 +123,6 @@ int Performance::occurrenceAt(const Frac& t) const {
     return k;
 }
 
-// ------------------------------------------------------------------- MIDI
 namespace {
 void putVarLen(QByteArray& b, quint32 v) {
     quint8 bytes[5];
@@ -138,9 +136,9 @@ void put16(QByteArray& b, quint16 v) { b.append(char(v >> 8)); b.append(char(v &
 
 struct Event {
     qint64 tick = 0;
-    int order = 0;        // at one tick: meta first, then note-offs, controllers, note-ons
-    QByteArray bytes;     // the event without its delta time
-    int pitch = -1;       // notes: for overlap handling
+    int order = 0;
+    QByteArray bytes;
+    int pitch = -1;
     int noteIndex = -1;
     bool on = false;
 };
@@ -154,8 +152,6 @@ QByteArray meta(quint8 type, const QByteArray& data) {
     return b;
 }
 
-// A track, ended where the score ends (`end`): closing rests are part of the music, so the file
-// lasts as long as the score.
 QByteArray chunk(const QVector<Event>& events, qint64 end) {
     QByteArray body;
     qint64 last = 0;
@@ -175,10 +171,9 @@ QByteArray chunk(const QVector<Event>& events, qint64 end) {
 void sortEvents(QVector<Event>& v) {
     std::stable_sort(v.begin(), v.end(), [](const Event& a, const Event& b) { return a.tick != b.tick ? a.tick < b.tick : a.order < b.order; });
 }
-} // namespace
+}
 
 QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o, int* ppqOut) {
-    // Resolution: every moment a whole number of ticks, when a quarter can be split that finely.
     qint64 ppq = 480;
     auto need = [&](const Frac& f) { ppq = std::lcm(ppq, f.den); };
     for (const PerformedNote& n : p.notes) { need(n.start); need(n.duration); }
@@ -188,7 +183,6 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
     if (ppqOut) *ppqOut = int(ppq);
     auto tick = [&](const Frac& f) { return qint64(std::llround(f.value() * double(ppq))); };
 
-    // Track 0: title, tempo, time and key signatures.
     QVector<Event> conductor;
     const QString title = o.title.isEmpty() ? score.title : o.title;
     if (!title.isEmpty()) conductor << Event{0, 0, meta(0x03, title.toUtf8())};
@@ -218,7 +212,6 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
     }
     sortEvents(conductor);
 
-    // Note tracks: by hand (or staff), or one for the piano.
     struct TrackSpec { QString name; int channel; };
     QVector<TrackSpec> specs;
     auto trackOf = [&](const PerformedNote& n) -> int {
@@ -234,10 +227,9 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
         tracks[t] << Event{0, 0, meta(0x03, specs[t].name.toUtf8())};
         QByteArray prog;
         prog.append(char(0xC0 | specs[t].channel));
-        prog.append(char(0));   // acoustic grand piano
+        prog.append(char(0));
         tracks[t] << Event{0, 1, prog};
     }
-    // Duplicates (same moment, pitch and track): the longest stays.
     QHash<QString, int> seen;
     QVector<bool> keep(p.notes.size(), true);
     for (int i = 0; i < p.notes.size(); ++i) {
@@ -274,8 +266,7 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
     }
     for (int t = 0; t < specs.size(); ++t) {
         sortEvents(raw[t]);
-        // One pitch sounding twice at once: the earlier note ends where the later begins.
-        QHash<int, int> sounding;   // pitch → note index
+        QHash<int, int> sounding;
         QVector<Event> out = tracks[t];
         for (const Event& e : raw[t]) {
             if (e.pitch < 0) { out << e; continue; }
@@ -290,7 +281,7 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
                 sounding.insert(e.pitch, e.noteIndex);
                 out << e;
             } else {
-                if (sounding.value(e.pitch, -1) != e.noteIndex) continue;   // already ended by a later note
+                if (sounding.value(e.pitch, -1) != e.noteIndex) continue;
                 sounding.remove(e.pitch);
                 out << e;
             }
@@ -307,4 +298,4 @@ QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o
     return file;
 }
 
-} // namespace Transcribe
+}

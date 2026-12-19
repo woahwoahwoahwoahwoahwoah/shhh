@@ -8,6 +8,7 @@
 #include "core/PlaybackHistory.h"
 #include "core/Preferences.h"
 #include "core/SheetCatalog.h"
+#include "core/library/SheetLibrary.h"
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
@@ -29,15 +30,12 @@
 namespace {
 const QStringList kDefaultOrder = {"welcome", "actions", "recent", "favorites", "discover", "overview", "collections"};
 const QStringList kDefaultHidden = {"collections"};
-const QStringList kDefaultHalf = {"recent", "favorites", "collections"};   // half-width sections pair up side by side
+const QStringList kDefaultHalf = {"recent", "favorites", "collections"};
 
-// The shortcut that opens a page (Ctrl+1…Ctrl+0, in sidebar order).
 QString pageShortcut(const QString& key) {
     return AppShortcuts::instance().digitHint(QStringLiteral("pages"), MainWindow::digitForPage(key));
 }
 
-// While the dashboard is being arranged, sections are covered by this: they can't be
-// clicked, and the dashed outline shows they're being moved around.
 class EditShield : public QWidget {
 public:
     explicit EditShield(QWidget* parent) : QWidget(parent) {
@@ -61,14 +59,13 @@ protected:
     void mousePressEvent(QMouseEvent* e) override { e->accept(); }
     void mouseReleaseEvent(QMouseEvent* e) override { e->accept(); }
     void mouseDoubleClickEvent(QMouseEvent* e) override { e->accept(); }
-    void wheelEvent(QWheelEvent* e) override { e->ignore(); }   // the page still scrolls
+    void wheelEvent(QWheelEvent* e) override { e->ignore(); }
 private:
     Tween* m_fade;
     Tween* m_flashTween;
     double m_shown = 0, m_flash = 0;
 };
 
-// Section content with the shield on top while arranging.
 class Shielded : public QWidget {
 public:
     Shielded(QWidget* content, bool shield) {
@@ -77,7 +74,7 @@ public:
         g->addWidget(content, 0, 0);
         if (shield) {
             content->setFocusPolicy(Qt::NoFocus);
-            for (QWidget* w : content->findChildren<QWidget*>()) w->setFocusPolicy(Qt::NoFocus);   // nor reached with Tab
+            for (QWidget* w : content->findChildren<QWidget*>()) w->setFocusPolicy(Qt::NoFocus);
             m_shield = new EditShield(this);
             m_shield->setObjectName("dashShield");
             g->addWidget(m_shield, 0, 0);
@@ -89,7 +86,6 @@ private:
     EditShield* m_shield = nullptr;
 };
 
-// The welcome card: a soft glow of the accent color behind the greeting.
 class WelcomeCard : public Card {
 public:
     WelcomeCard() : Card(QMargins(28, 26, 28, 26), false, 0) {}
@@ -109,7 +105,6 @@ protected:
     }
 };
 
-// A big, quiet shortcut: icon, label and its keyboard shortcut.
 class ActionTile : public Interactive {
 public:
     ActionTile(const QString& icon, const QString& title, const QString& sub, std::function<void()> fn)
@@ -173,7 +168,7 @@ QLabel* emptyNote(const QString& text) {
     l->setContentsMargins(6, 6, 6, 6);
     return l;
 }
-} // namespace
+}
 
 QStringList DashboardPage::allWidgets() { return kDefaultOrder; }
 
@@ -191,7 +186,6 @@ DashboardPage::DashboardPage() : Page("dashboard", "Dashboard", "Your sheets, re
     connect(m_customize, &QAbstractButton::clicked, this, [this] { setCustomizing(!m_customizing); });
     header()->add(m_customize);
 
-    // Customization bar: slides in while arranging.
     auto* barCard = new Card(QMargins(18, 12, 12, 12), false, 0);
     m_bar = barCard;
     m_bar->setObjectName("dashCustomizeBar");
@@ -250,7 +244,6 @@ void DashboardPage::load() {
     QSettings& s = Paths::settings();
     m_order = s.value("dashboard/order").toStringList();
     m_hidden = s.contains("dashboard/hidden") ? s.value("dashboard/hidden").toStringList() : kDefaultHidden;
-    // Keep only known sections and add any the saved layout doesn't know yet.
     m_order.erase(std::remove_if(m_order.begin(), m_order.end(), [](const QString& k) { return !kDefaultOrder.contains(k); }),
                   m_order.end());
     m_order.removeDuplicates();
@@ -288,7 +281,6 @@ void DashboardPage::setHalfWidth(const QString& key, bool half) {
 }
 
 void DashboardPage::moveWidget(const QString& key, int delta) {
-    // Moves among the visible sections, so one press always moves it on screen.
     QStringList visible;
     for (const QString& k : m_order) if (!m_hidden.contains(k)) visible << k;
     const int i = int(visible.indexOf(key));
@@ -314,7 +306,7 @@ void DashboardPage::setArrangement(const QStringList& order, const QStringList& 
     s.setValue("dashboard/order", order);
     s.setValue("dashboard/hidden", hidden);
     s.setValue("dashboard/half", half);
-    load();   // unknown sections dropped, new ones added
+    load();
     save();
     rebuild();
 }
@@ -333,13 +325,13 @@ QWidget* DashboardPage::frame(const QString& key, QWidget* content, QWidget* hea
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(12);
-    if (key != "welcome" || m_customizing) {   // the welcome card has no title, except while arranging
+    if (key != "welcome" || m_customizing) {
         auto* h = new QHBoxLayout;
         h->setSpacing(6);
         h->addWidget(new SectionLabel(widgetTitle(key)));
         h->addStretch();
         if (headerExtra) {
-            if (m_customizing) headerExtra->deleteLater();   // links make way for the arrange controls
+            if (m_customizing) headerExtra->deleteLater();
             else h->addWidget(headerExtra);
         }
         if (m_customizing) {
@@ -395,7 +387,6 @@ QWidget* DashboardPage::build(const QString& key) {
             line = QStringLiteral("“%1” is loaded in the Autoplayer. Press Start, then play it with %2.")
                        .arg(ap.sheetName(), Preferences::instance().keyNames(Preferences::Action::Trigger));
         text->addWidget(makeLabel(line, 13, QFont::Normal, "2", true));
-        // How it will play, at a glance: mode, Humanizer, playback profile, speed.
         auto* facts = new ChipFlow;
         facts->setObjectName("welcomeFacts");
         const auto& prefs = Preferences::instance();
@@ -515,25 +506,44 @@ QWidget* DashboardPage::build(const QString& key) {
     }
 
     if (key == "discover") {
-        // Popular library sheets you don't have yet: a quick way to something new to play.
         auto* grid = new ResponsiveGrid(220, 3, 10);
-        int n = 0;
-        QVector<const CatalogSheet*> picks;
-        for (const CatalogSheet& c : SheetCatalog::instance().sheets()) if (SheetCatalog::instance().mySheetFor(c.id).isEmpty()) picks << &c;
-        std::stable_sort(picks.begin(), picks.end(), [](const CatalogSheet* a, const CatalogSheet* b) { return a->popularity > b->popularity; });
-        for (const CatalogSheet* c : picks) {
-            if (++n > 3) break;
-            const QString id = c->id;
-            grid->add(new ActionTile(c->category == "Classical" ? "sound" : c->category == "Other" ? "layers" : "sparkle", c->title,
-                                     QStringLiteral("%1 · %2").arg(c->composer, c->difficulty), [this, id] {
+        auto& lib = SheetLibrary::instance();
+        lib.load();
+        QVector<int> picks;
+        auto consider = [&](int i) {
+            const LibraryEntry& e = lib.entries()[i];
+            if (picks.size() >= 3 || picks.contains(i) || e.format != SheetExtract::Format::Text || !lib.mySheetFor(e.id).isEmpty()) return;
+            picks << i;
+        };
+        SheetLibrary::Query favorites;
+        favorites.view = SheetLibrary::View::Favorites;
+        for (int i : lib.query(favorites)) consider(i);
+        SheetLibrary::Query popular;
+        popular.format = int(SheetExtract::Format::Text);
+        if (picks.size() < 3)
+            for (int i : lib.query(popular)) {
+                consider(i);
+                if (picks.size() >= 3) break;
+            }
+        for (int i : std::as_const(picks)) {
+            const LibraryEntry& e = lib.entries()[i];
+            const LibrarySource* src = lib.sourceOf(e);
+            const QString id = e.id;
+            const QString why = lib.isFavorite(id) ? QStringLiteral("Favorite") : e.copies ? QStringLiteral("On %1 boards").arg(e.copies + 1) : QString();
+            QString sub = src ? src->shownName() : QString();
+            if (!why.isEmpty()) sub += (sub.isEmpty() ? QString() : QStringLiteral(" · ")) + why;
+            grid->add(new ActionTile(e.category == 0 ? "sound" : e.category == 6 ? "layers" : "sparkle", e.title, sub, [this, id] {
                 QString err;
-                const QString sheet = SheetCatalog::instance().addToMySheets(id, &err);
+                const QString sheet = SheetLibrary::instance().addToMySheets(id, &err);
                 if (sheet.isEmpty()) { notifyError(err); return; }
+                SheetLibrary::instance().noteLoaded(id);
                 Library::loadIntoAutoplayer(sheet, this, true);
             }));
         }
         QWidget* content = grid;
-        if (n == 0) content = emptyNote("You've added every sheet in the Sheet Library — more come with packs.");
+        if (picks.isEmpty())
+            content = emptyNote(lib.entries().size() > 40 ? QStringLiteral("You've added every suggestion — star sheets in the Sheet Library to see them here.")
+                                                         : QStringLiteral("Open the Sheet Library to get sheets from the community's Trello boards."));
         auto* all = new Button("Sheet Library", "arrow-up-right", Button::Ghost, true);
         connect(all, &QAbstractButton::clicked, [] { navigateTo("library"); });
         return frame(key, content, all);
@@ -572,7 +582,6 @@ void DashboardPage::rebuild() {
                                             {add}));
         return;
     }
-    // Half-width sections sit side by side with the next one when it's half width too.
     for (int i = 0; i < visible.size(); ++i) {
         const QString& k = visible[i];
         const bool half = halfWidth(k) && k != "welcome";

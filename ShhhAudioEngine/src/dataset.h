@@ -9,4 +9,4 @@ struct Recording {
 };
 std::vector<Recording> readDataset(const Path& root, const Path& metadata);
 Notes sliceNotes(const Recording&, double begin, double length);
-} // namespace ShhhAudioEngine
+}

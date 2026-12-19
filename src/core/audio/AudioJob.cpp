@@ -22,7 +22,6 @@ QString stepTitle(Step s) {
     return {};
 }
 
-// Listening is nearly all of the time; the rest takes moments.
 static QVector<Reading::StepInfo> stepList() {
     static const double weight[kSteps] = {0.02, 0.9, 0.03, 0.02, 0.01, 0.02, 0};
     QVector<Reading::StepInfo> out;
@@ -45,7 +44,6 @@ void Job::work() {
     const auto fail = [this](Step s, const QString& why) { Reading::fail(int(s), why); };
     set(Step::Sheet, StageState::Pending, QStringLiteral("After you've checked the notes: Transcribe makes the shhh sheet"));
 
-    // 1. The file and the engine.
     set(Step::Open, StageState::Running);
     const bool advanced = m_settings.engine != Engine::Legacy;
     Ears ears(&m_cancel);
@@ -57,7 +55,6 @@ void Job::work() {
     set(Step::Open, StageState::Done, QStringLiteral("%1 · %2 · %3").arg(m_record.format, sizeText(m_record.sourceSize), m_record.engine));
     if (m_cancel) return;
 
-    // 2. Decoded piece by piece and heard as it comes.
     set(Step::Listen, StageState::Running);
     Hearing hearing;
     QElapsedTimer clock;
@@ -77,7 +74,6 @@ void Job::work() {
     set(Step::Listen, StageState::Done, QStringLiteral("%1 heard in %2 (%3× real time)")
             .arg(clockText(seconds), clockText(took)).arg(seconds / took, 0, 'f', seconds / took >= 10 ? 0 : 1));
 
-    // 3–5. Notes, beat, confidence.
     set(Step::Notes, StageState::Running);
     Transcription t;
     QStringList left;
@@ -87,7 +83,6 @@ void Job::work() {
         Found found = choose(hearing.advanced, hearing.activations, m_settings, &t.leftUnsure);
         t.notes = std::move(found.notes);
         t.leftShort = found.leftShort;
-        // (When the Legacy engine's model is missing, the notes stand in for what it would have heard.)
         m_activations = hearing.activations.isEmpty() ? synthesize(t.notes, seconds) : std::move(hearing.activations);
         if (t.leftUnsure) left << QStringLiteral("%1 the engine was unsure of").arg(t.leftUnsure);
     } else {
@@ -120,10 +115,9 @@ void Job::work() {
             .arg(t.limits.isEmpty() ? QString() : QStringLiteral(" · %1 thing%2 to know about this recording").arg(t.limits.size()).arg(t.limits.size() == 1 ? "" : "s")));
     if (m_cancel) return;
 
-    // 6. MIDI, read back as written; with it, the engine's own notes (to find them again with other settings).
     if (!keep(int(Step::Midi), t)) return;
     if (advanced && !m_store.saveHeard(m_record.id, hearing.advanced)) { fail(Step::Midi, QStringLiteral("The reading couldn't be saved in shhh's data folder")); return; }
     succeed(std::move(t));
 }
 
-} // namespace Audio
+}

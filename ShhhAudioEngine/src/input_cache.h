@@ -4,8 +4,6 @@
 #include <algorithm>
 
 namespace ShhhAudioEngine {
-// Reuse one padded segment on the compute device. Keep the long recording
-// on the host, using Q15 only when every sample round-trips exactly.
 class InputCache {
     Audio audio;
     at::Tensor source, segment;
@@ -19,7 +17,6 @@ class InputCache {
         for (int64_t first = 0; first < count; first += chunk) {
             auto part = samples.narrow(0, first, std::min(chunk, count - first));
             auto scaled = part * 32768.f;
-            // Check range before conversion, including NaN and infinite values.
             if (!(scaled.ge(-32768).logical_and_(scaled.le(32767))).all().item<bool>())
                 return false;
             auto quantized = scaled.to(at::kShort);
@@ -55,4 +52,4 @@ class InputCache {
         return segment;
     }
 };
-} // namespace ShhhAudioEngine
+}

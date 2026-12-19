@@ -5,19 +5,13 @@
 class SheetDocument;
 class RollView;
 
-// The whole sheet at a glance, drawn like a waveform: how many keys sound at each moment,
-// so busy and quiet passages stand out. Sections are colored bands, the part already played
-// is tinted, and a handle marks the playhead.
-//
-// Click or drag to move playback there (when it shows the playing sheet); with a note view
-// attached, the part in view is outlined and a click on a draft scrolls the view instead.
 class ActivityTimeline : public QWidget {
     Q_OBJECT
 public:
     explicit ActivityTimeline(bool compact = false, QWidget* parent = nullptr);
     void setDocument(SheetDocument* doc);
-    void setRoll(RollView* roll);                  // outline what it shows; scroll it for drafts
-    QVector<double> levels() const { return m_levels; }   // 0..1 per column, for tests
+    void setRoll(RollView* roll);
+    QVector<double> levels() const { return m_levels; }
     QSize sizeHint() const override;
 
 protected:

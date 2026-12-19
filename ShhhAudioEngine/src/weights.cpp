@@ -64,7 +64,6 @@ Config::Config(const Path& file) {
         throw std::invalid_argument("Invalid model configuration");
 }
 
-// Safetensors stores a little-endian header length, JSON index and contiguous tensor bytes.
 Tensors loadWeights(const Path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in)
@@ -132,4 +131,4 @@ void saveWeights(const Path& path, const Tensors& tensors) {
     out.close();
     std::filesystem::rename(temp, path);
 }
-} // namespace ShhhAudioEngine
+}

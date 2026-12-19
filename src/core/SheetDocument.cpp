@@ -4,19 +4,97 @@
 #include "Preferences.h"
 
 #include <QHash>
+#include <QJsonArray>
+#include <QSet>
+#include <algorithm>
 #include <QJsonDocument>
 
-// ================================================================ SheetPlan
 namespace SheetPlan {
+
+QSet<int> mutedTracks(const QJsonObject& timing) {
+    QSet<int> out;
+    for (const QJsonValue& v : timing.value("muted").toArray()) out.insert(v.toInt());
+    return out;
+}
+
+QJsonObject withMutedTracks(const QJsonObject& timing, const QSet<int>& muted) {
+    QJsonObject t = timing;
+    if (muted.isEmpty()) { t.remove("muted"); return t; }
+    QList<int> sorted(muted.begin(), muted.end());
+    std::sort(sorted.begin(), sorted.end());
+    QJsonArray a;
+    for (int i : sorted) a.append(i);
+    t["muted"] = a;
+    return t;
+}
 
 Prepared prepare(const QString& text, const QJsonObject& timing, int shift) {
     Prepared p;
     p.parsed = Notation::parse(text);
-    const bool keep = Preferences::instance().keepInRange();
-    p.played = Notation::transpose(p.parsed, shift, &p.dropped, keep, &p.folded);
-    p.display = Notation::transposeText(text, p.parsed, shift, keep);
+    const bool keep = Preferences::instance().foldsInRange();
     p.source = Timing::sourceFor(timing, text, int(p.parsed.events.size()));
-    // Played events keep their source span, which maps them back to the original notation.
+    Notation::Sheet sounding = p.parsed;
+    QVector<int> mutedAt;
+    if (p.source.valid) {
+        const QSet<int> muted = mutedTracks(timing);
+        Timing::SourceTiming& src = p.source;
+        bool removed = false;
+        for (int i = 0; i < sounding.events.size(); ++i) {
+            Notation::Event& e = sounding.events[i];
+            int count = 0;
+            for (const auto& st : e.steps) count += int(st.keys.size());
+            const QVector<int> fold = src.keyFold.value(i), track = src.keyTrack.value(i);
+            const bool hasFold = fold.size() == count, hasTrack = !muted.isEmpty() && track.size() == count;
+            if (!hasFold && !hasTrack) continue;
+            QVector<bool> keepKey(count, true);
+            int at = 0;
+            for (auto& st : e.steps) {
+                st.midi.clear();
+                for (int k = 0; k < st.keys.size(); ++k, ++at) {
+                    st.midi << Notation::kMidiOffset + Notation::pitchOf(st.keys[k]) + (hasFold ? 12 * fold[at] : 0);
+                    if (hasTrack && muted.contains(track[at])) keepKey[at] = false;
+                }
+            }
+            if (!keepKey.contains(false)) continue;
+            at = 0;
+            QVector<Notation::Step> steps;
+            for (const auto& st : e.steps) {
+                Notation::Step kept{st.index, {}, {}};
+                for (int k = 0; k < st.keys.size(); ++k, ++at)
+                    if (keepKey[at]) { kept.keys += st.keys[k]; kept.midi << st.midi[k]; }
+                if (!kept.keys.isEmpty()) steps << kept;
+            }
+            e.steps = steps;
+            auto filter = [&](auto& lists) {
+                if (i >= lists.size() || lists[i].size() != count) return;
+                auto& list = lists[i];
+                for (int k = count - 1; k >= 0; --k) if (!keepKey[k]) list.removeAt(k);
+            };
+            filter(src.keyOffsetUs);
+            filter(src.keyHeldUs);
+            filter(src.keyVelocity);
+            filter(src.keyTrack);
+            filter(src.keyFold);
+            p.muted += int(keepKey.count(false));
+            removed = true;
+            QVector<int> places;
+            const int to = std::min<int>(e.start + e.length, int(p.parsed.syntax.size()));
+            for (int c = std::max(0, e.start); c < to; ++c) {
+                const Notation::Syntax kind = p.parsed.syntax[c];
+                if (kind == Notation::Syntax::Note || kind == Notation::Syntax::SquareNote || kind == Notation::Syntax::CurlyNote) places << c;
+            }
+            if (places.size() == count)
+                for (int k = 0; k < count; ++k) if (!keepKey[k]) mutedAt << places[k];
+        }
+        if (removed) {
+            sounding.events.removeIf([](const Notation::Event& e) { return e.steps.isEmpty(); });
+            sounding.noteCount = 0;
+            for (const auto& e : sounding.events) for (const auto& st : e.steps) sounding.noteCount += int(st.keys.size());
+        }
+    }
+    p.played = Notation::transpose(sounding, shift, &p.dropped, keep, &p.folded);
+    p.display = Notation::transposeText(text, p.parsed, shift, keep);
+    for (const int at : mutedAt) if (at < p.display.size()) p.display[at] = QChar(Notation::kOutOfRange);
     QHash<int, int> byStart;
     for (int i = 0; i < p.parsed.events.size(); ++i) byStart.insert(p.parsed.events[i].start, i);
     for (const auto& ev : p.played.events) p.sourceIndex << byStart.value(ev.start, -1);
@@ -65,9 +143,8 @@ Timing::Input input(const Prepared& p, const QString& text, const DelayProfile& 
     in.sections = sections(labels, Timing::noteIds(text, p.played));
     return in;
 }
-} // namespace SheetPlan
+}
 
-// ============================================================ SheetDocument
 namespace {
 QJsonObject withoutStamp(const DelayProfile& p) {
     QJsonObject o = p.toJson();
@@ -80,7 +157,7 @@ DelayProfile storedProfile(const QString& id) {
     if (const DelayProfile* p = DelayStore::instance().find(id)) return *p;
     return {};
 }
-} // namespace
+}
 
 SheetDocument& SheetDocument::live() {
     static SheetDocument d(true, nullptr);
@@ -92,7 +169,6 @@ SheetDocument::SheetDocument(QObject* parent) : SheetDocument(false, parent) {}
 SheetDocument::SheetDocument(bool live, QObject* parent) : QObject(parent), m_live(live) {
     auto& ap = Autoplayer::instance();
     if (m_live) {
-        // While an edit is committed the changes it causes are announced once, at its end.
         connect(&ap, &Autoplayer::planChanged, this, [this] { invalidate(); if (!m_committing) emit changed(); });
         connect(&ap, &Autoplayer::sheetChanged, this, [this] {
             invalidate();
@@ -106,7 +182,6 @@ SheetDocument::SheetDocument(bool live, QObject* parent) : QObject(parent), m_li
         connect(&SheetStore::instance(), &SheetStore::changed, this, refresh);
         return;
     }
-    // A draft follows the Humanizer and playback settings like everything else.
     connect(&ap, &Autoplayer::planChanged, this, [this] { if (!m_sheetId.isEmpty() || !m_state.text.isEmpty()) rebuild(); });
     load();
 }
@@ -155,8 +230,6 @@ bool SheetDocument::editable(QString* why) const {
     return true;
 }
 
-// Writes a state into a library sheet: only what differs, creating note settings profiles
-// when notes get settings for the first time.
 bool SheetDocument::writeToLibrary(const QString& sheetId, const QString& name, const DocState& s, const DocState*, QString* error) {
     const SheetEntry* e = SheetStore::instance().find(sheetId);
     if (!e) { if (error) *error = QStringLiteral("That sheet no longer exists"); return false; }
@@ -174,7 +247,6 @@ bool SheetDocument::writeToLibrary(const QString& sheetId, const QString& name, 
         return p.id;
     };
     if (!s.manual.id.isEmpty() && s.manual.id == s.automatic.id && DelayStore::instance().find(s.manual.id)) {
-        // One profile used by both modes: keep whichever copy changed.
         const DelayProfile stored = storedProfile(s.manual.id);
         DelayStore::instance().save(!sameProfile(s.automatic, stored) ? s.automatic : s.manual);
         st.manualDelays = st.autoDelays = s.manual.id;
@@ -189,7 +261,6 @@ bool SheetDocument::writeToLibrary(const QString& sheetId, const QString& name, 
 bool SheetDocument::commit(const DocState& s, QString* error) {
     if (!m_live) {
         m_state = s;
-        // The working copy's profiles name themselves after the sheet when first saved.
         const bool was = m_dirty;
         m_dirty = true;
         rebuild();
@@ -200,8 +271,6 @@ bool SheetDocument::commit(const DocState& s, QString* error) {
     if (!editable(&why)) { if (error) *error = why; return false; }
     const QString id = sheetId();
     m_committing = true;
-    // The sheet, its settings and its note settings are written one after another: the plan is
-    // made once for all of them, and the change announced once.
     auto& ap = Autoplayer::instance();
     ap.holdPlan();
     const bool ok = writeToLibrary(id, name(), s, &state(), error);
@@ -243,7 +312,6 @@ DocState SheetDocument::withProfile(bool automatic, const DelayProfile& p) const
     return s;
 }
 
-// ------------------------------------------------------------------ drafts
 void SheetDocument::rebuild() {
     m_prep = SheetPlan::prepare(m_state.text, m_state.timing, Preferences::instance().pitchShift());
     m_plan = Timing::resolve(SheetPlan::input(m_prep, m_state.text, m_state.manual, m_state.automatic, m_state.state.labels,
@@ -304,7 +372,7 @@ void SheetDocument::setText(const QString& text) {
     m_dirty = true;
     rebuild();
     if (!was) emit dirtyChanged(true);
-    emit reloaded();   // positions changed under any selection or undo step: start fresh
+    emit reloaded();
 }
 
 void SheetDocument::setSheetId(const QString& sheetId) {
@@ -338,7 +406,6 @@ QString SheetDocument::saveAs(const SheetMeta& meta, QString* error) {
     SheetMeta m = meta;
     m.name = name;
     SheetStore::instance().setMeta(id, m);
-    // The copy gets note settings profiles of its own, so editing one sheet never changes the other.
     DocState s = m_state;
     s.manual.id.clear();
     s.automatic.id.clear();

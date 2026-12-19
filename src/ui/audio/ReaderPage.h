@@ -2,10 +2,11 @@
 #include "core/audio/AudioStore.h"
 #include "core/audio/NoteCheck.h"
 #include "core/audio/Transcription.h"
-#include "core/transcribe/Job.h"       // SheetConversion
+#include "core/transcribe/Job.h"
 #include "core/transcribe/Preview.h"
 #include "ui/pages/Page.h"
 
+#include <QJsonObject>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
@@ -34,18 +35,6 @@ class Toggle;
 namespace Audio { class Playback; class Reading; }
 namespace TranscribeUi { class CheckPanel; class DropZone; class ProgressLine; class StageRow; }
 
-// What Transcribe › Audio Reader and Transcribe › Synthesia Video Reader share: everything from the
-// moment something is being read.
-//
-//   Start     each reader's own, with the settings (how notes are found, Beat, Output) and what
-//             was read before.
-//   Progress  the steps as they happen, with Cancel; after a failure, what went wrong.
-//   Review    a workspace: the waveform and the notes found on one timeline, with what was heard (or
-//             seen) behind them; play the recording, the notes or both, from anywhere or a section
-//             over and over; select and correct notes (pitch, timing, length, chords, merging,
-//             splitting, the grid), with undo; unsure notes marked and explained; what made it hard
-//             said plainly; the sheet as it would be made; export MIDI or make the shhh sheet.
-//   Setup     a reader's own step before reading, if it has one.
 class ReaderPage : public Page {
     Q_OBJECT
 public:
@@ -55,9 +44,8 @@ public:
     enum class View { Start, Progress, Review, Setup };
     View view() const { return m_view; }
 
-    // Takes in a recording (as dropping it here does). False (and `error`) when it can't.
     virtual bool startFile(const QString& path, QString* error = nullptr) = 0;
-    virtual void chooseFile() = 0;                  // the file picker, then startFile
+    virtual void chooseFile() = 0;
     Audio::Reading* reading() const { return m_job; }
     Audio::Store& store() const { return m_kind.store; }
     bool openRecord(const QString& id, QString* error = nullptr);
@@ -69,7 +57,6 @@ public:
     AudioRoll* roll() const { return m_roll; }
     Audio::Playback* playback() const { return m_playback; }
 
-    // Review: a correction (undoable, checked again and saved).
     bool edit(const QString& what, const std::function<bool(Audio::Transcription*)>& change);
     bool canUndo() const;
     bool canRedo() const;
@@ -77,24 +64,20 @@ public:
     void redo();
     void select(const QList<int>& ids);
     void selectNextToCheck();
-    bool reanalyze(QString* error = nullptr);       // notes found again with the settings as they are now
-    // Advanced Auto-Check: the recording measured again and compared with the notes, in the background;
-    // what it finds are suggestions (findings), each applied, shown or skipped by you.
+    bool reanalyze(QString* error = nullptr);
     bool checkNotes(QString* error = nullptr);
     bool checking() const { return m_checkCancel != nullptr; }
     void cancelCheck();
-    QVector<Audio::Finding> findings() const;       // those that still apply and weren't skipped
+    QVector<Audio::Finding> findings() const;
     void showFinding(int id);
-    bool applyFindings(const QList<int>& ids);      // one step to undo
+    bool applyFindings(const QList<int>& ids);
     TranscribeUi::CheckPanel* checkPanel() const { return m_check; }
     bool exportMidiTo(const QString& path, QString* error = nullptr);
-    // The shhh sheet. `leaveOutDoubtful`: doubtful notes you haven't checked aren't in it.
     Transcribe::SheetConversion makeSheet(bool replaceExisting, bool leaveOutDoubtful);
     bool locateSource(const QString& path, QString* error = nullptr);
     void saveNow();
-    QString sheetText() const;                      // the sheet as it would be made now
+    QString sheetText() const;
 
-    // Listening: the recording, the notes found, or both together.
     enum class Hear { Recording, Both, Notes };
     void setHear(Hear h);
     Hear hear() const { return m_hear; }
@@ -102,7 +85,7 @@ public:
     void pause();
     bool playing() const;
     void seek(double seconds);
-    void playAround(int noteId);                    // the recording around a note, once
+    void playAround(int noteId);
     double position() const;
 
 protected:
@@ -110,45 +93,42 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent* e) override;
     void dropEvent(QDropEvent* e) override;
 
-    // What tells one reader from the other, apart from how they read.
     struct Kind {
-        QString id, title, subtitle;                // the page's
-        QString prefix;                             // of its widgets' names: "audio" → "audioPlay"
-        QString group;                              // its settings: "audioReader"
+        QString id, title, subtitle;
+        QString prefix;
+        QString group;
         QString icon;
-        QString thing;                              // what it reads: "recording", "video"
-        bool videos;                                // only files with a picture
+        QString thing;
+        bool videos;
         Audio::Store& store;
     };
     explicit ReaderPage(const Kind& kind);
-    void build();                                   // the end of a reader's constructor
-    // ---- Each reader's own
-    virtual QWidget* buildStart() = 0;              // with buildHistory(), and slots for the settings
+    void build();
+    virtual QWidget* buildStart() = 0;
     virtual QWidget* buildSetup() { return nullptr; }
-    virtual QWidget* buildAside() { return nullptr; }   // above the workspace, in review
-    virtual void addFinding(QVBoxLayout* v) = 0;    // the settings of how notes are found
-    virtual void refreshReady() {}                  // can it read?
-    virtual bool retry(QString* error);             // after a failure
-    virtual View comeBackTo() const { return m_recordId.isEmpty() ? View::Start : View::Review; }   // after a reading that was cancelled, or failed
-    virtual bool finishedEmpty() { return false; }  // a reading that came to nothing, and was dealt with
+    virtual QWidget* buildAside() { return nullptr; }
+    virtual void addFinding(QVBoxLayout* v) = 0;
+    virtual void refreshReady() {}
+    virtual bool retry(QString* error);
+    virtual View comeBackTo() const { return m_recordId.isEmpty() ? View::Start : View::Review; }
+    virtual bool finishedEmpty() { return false; }
     virtual bool canFindAgain() const;
-    virtual Audio::Transcription findAgain() const = 0;   // the notes found anew with the settings as they are
-    virtual void loaded() {}                        // a reading is open now
+    virtual Audio::Transcription findAgain() const = 0;
+    virtual void loaded() {}
     virtual void closing() {}
-    virtual void moved(double seconds) { Q_UNUSED(seconds); }   // the playhead
-    virtual bool takes(const QMimeData* m) const;   // dropped here
+    virtual void moved(double seconds) { Q_UNUSED(seconds); }
+    virtual bool takes(const QMimeData* m) const;
     virtual void drop(const QMimeData* m);
     QString fileIn(const QMimeData* m) const;
-    // ---- What they build on
-    void follow(Audio::Reading* job);               // a reading that has started: shows it until it ends
-    QWidget* unsureRow();                           // a setting every reader has: which notes are marked
-    QString busy() const;                           // why another can't start now (empty: it can)
+    void follow(Audio::Reading* job);
+    QWidget* unsureRow();
+    QString busy() const;
     QWidget* buildHistory();
     QWidget* buildSettings();
     QString named(const char* widget) const { return m_kind.prefix + QLatin1String(widget); }
     QString settingKey(const char* name) const { return m_kind.group + QLatin1Char('/') + QLatin1String(name); }
-    QString say(QString text) const;                // "recording" in it, in this reader's word
-    virtual QString foundText(const Audio::Note& n) const;   // how surely a note was heard or seen
+    QString say(QString text) const;
+    virtual QString foundText(const Audio::Note& n) const;
 
     QWidget* buildProgress();
     QWidget* buildReview();
@@ -159,7 +139,7 @@ protected:
     void onJobChanged();
     void onJobFinished(bool ok);
     void load(const Audio::Record& r, const Audio::Transcription& t, const Audio::Activations& a, const Audio::Waveform& w);
-    void changed(bool save = true);                 // after an edit, undo or redo
+    void changed(bool save = true);
     void setFromHistory(const Audio::Transcription& t);
     void refreshHeader();
     void refreshInspector();
@@ -171,7 +151,7 @@ protected:
     void editSelected(const QString& kind, int amount);
     void showContextMenu(const QPoint& global);
     void convert();
-    QString where(double seconds) const;            // "Bar 12, beat 3 · 0:41.2"
+    QString where(double seconds) const;
     void refreshFindings();
     void forgetCheck();
 
@@ -186,32 +166,30 @@ protected:
     QUndoStack* m_undo = nullptr;
     QTimer m_save;
     bool m_dirty = false;
-    Transcribe::Preview m_preview;                  // the notes, through Windows' MIDI synthesizer
-    Audio::Playback* m_playback = nullptr;          // the recording
+    Transcribe::Preview m_preview;
+    Audio::Playback* m_playback = nullptr;
     Hear m_hear = Hear::Recording;
-    double m_until = -1;                            // the notes stop here (a section, once)
+    double m_until = -1;
     bool m_sourceMissing = false;
-    std::shared_ptr<std::atomic_bool> m_checkCancel;   // of the check running now
+    std::shared_ptr<std::atomic_bool> m_checkCancel;
     QVector<Audio::Finding> m_findings;
-    QSet<int> m_skipped;                            // findings you skipped
-    QTimer m_clock;                                 // the time while reading
-    QTimer m_previewTimer;                          // the sheet preview, a moment after edits
+    QSet<int> m_skipped;
+    QTimer m_clock;
+    QTimer m_previewTimer;
 
     QVector<QWidget*> m_views;
     View m_view = View::Start;
     bool m_building = false;
-    // Start.
     TranscribeUi::DropZone* m_dropZone = nullptr;
-    QWidget* m_head = nullptr;                      // above the settings: who listens (beside the review too)
+    QWidget* m_head = nullptr;
     QVBoxLayout* m_headSlot = nullptr;
-    QVBoxLayout* m_setupSlot = nullptr;             // (beside Setup, if there is one)
-    QVBoxLayout* m_headAt = nullptr;                // where it is now
-    QWidget* m_settingsBox = nullptr;               // one set of settings: on the start, or beside the review
+    QVBoxLayout* m_setupSlot = nullptr;
+    QVBoxLayout* m_headAt = nullptr;
+    QWidget* m_settingsBox = nullptr;
     QVBoxLayout* m_startSlot = nullptr;
     QVBoxLayout* m_reviewSlot = nullptr;
     ::Panel* m_historyPanel = nullptr;
     QVBoxLayout* m_historyList = nullptr;
-    // Progress.
     QLabel* m_progressTitle = nullptr;
     QLabel* m_progressSub = nullptr;
     QLabel* m_progressElapsed = nullptr;
@@ -224,14 +202,13 @@ protected:
     Button* m_cancel = nullptr;
     Button* m_retry = nullptr;
     Button* m_back = nullptr;
-    // Review.
     QLabel* m_title = nullptr;
     QLabel* m_meta = nullptr;
     Tag* m_tagNotes = nullptr;
     Tag* m_tagSure = nullptr;
     Tag* m_tagCheck = nullptr;
     Tag* m_tagDoubt = nullptr;
-    QAbstractButton* m_deleteDoubtful = nullptr;   // removes every doubtful note not checked by you
+    QAbstractButton* m_deleteDoubtful = nullptr;
     void deleteDoubtful();
     Tag* m_tagBeat = nullptr;
     Button* m_reanalyze = nullptr;
@@ -240,7 +217,6 @@ protected:
     QLabel* m_convertedText = nullptr;
     Card* m_limitsCard = nullptr;
     QLabel* m_limitsText = nullptr;
-    // The workspace.
     IconButton* m_playButton = nullptr;
     IconButton* m_toStart = nullptr;
     QLabel* m_time = nullptr;
@@ -262,7 +238,6 @@ protected:
     IconButton* m_deleteButton = nullptr;
     IconButton* m_undoButton = nullptr;
     IconButton* m_redoButton = nullptr;
-    // The inspector.
     QStackedWidget* m_inspector = nullptr;
     QLabel* m_toCheck = nullptr;
     QLabel* m_overview = nullptr;
@@ -278,7 +253,7 @@ protected:
     Button* m_manyOk = nullptr;
     Button* m_manyMerge = nullptr;
     TranscribeUi::CheckPanel* m_check = nullptr;
-    // The sheet as it would be made.
     SheetEditor* m_sheetView = nullptr;
+    QJsonObject m_sheetTiming;
     QLabel* m_sheetInfo = nullptr;
 };

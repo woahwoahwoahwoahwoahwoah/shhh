@@ -61,7 +61,6 @@ Paths SemiCRF::decode(const std::vector<int64_t>& forced, bool forward) const {
 
 Tensor SemiCRF::logPartition() const {
     const auto t = scores_.size(0), n = scores_.size(2);
-    // Compute both directions without retaining a quadratic sequence of autograd graphs.
     Tensor logZ, intervalMarginals, skipMarginals;
     bool grad = at::GradMode::is_enabled() && (scores_.requires_grad() || skips_.requires_grad());
     {
@@ -84,7 +83,6 @@ Tensor SemiCRF::logPartition() const {
                     .logsumexp(0);
             right[i].copy_(at::logaddexp(right[i + 1] + skips_[i], spans) + unit[i]);
         }
-        // The left and right messages both include the optional singleton at a shared endpoint.
         intervalMarginals = left.unsqueeze(0) + right.unsqueeze(1) - logZ;
         intervalMarginals.add_(scores_);
         intervalMarginals.diagonal(0, 0, 1).sub_(2 * unit.transpose(0, 1));
@@ -92,7 +90,6 @@ Tensor SemiCRF::logPartition() const {
         intervalMarginals.exp_().permute({2, 0, 1}).tril_();
         skipMarginals = (left.narrow(0, 0, t - 1) + right.narrow(0, 1, t - 1) + skips_ - logZ).exp();
     }
-    // Attach the analytic first derivative to the exact partition value.
     auto surrogate = (scores_ * intervalMarginals).flatten(0, 1).sum(0) + (skips_ * skipMarginals).sum(0);
     return logZ + (surrogate - surrogate.detach());
 }
@@ -131,4 +128,4 @@ void crfExample() {
         std::cout << '\n';
     }
 }
-} // namespace ShhhAudioEngine
+}

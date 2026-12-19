@@ -15,12 +15,12 @@
 #include <QScreen>
 
 namespace {
-constexpr int kPad = 14;          // inside the card
-constexpr int kMark = 16;         // shhh's mark, as tall as the line beside it
-constexpr int kTextLeft = 58;     // the text, right of the icon
-constexpr int kTextRight = 34;    // room for the close mark
-constexpr int kGap = 10;          // between notifications
-constexpr int kMargin = 14;       // from the screen's edges
+constexpr int kPad = 14;
+constexpr int kMark = 16;
+constexpr int kTextLeft = 58;
+constexpr int kTextRight = 34;
+constexpr int kGap = 10;
+constexpr int kMargin = 14;
 
 QFont messageFont() { return uiFont(13, QFont::Medium); }
 QFont headFont() { return uiFont(11, QFont::DemiBold); }
@@ -29,9 +29,8 @@ QColor toneOf(int kind) {
     const Palette& t = Theme::p();
     return kind == Bus::Success ? t.success : kind == Bus::Warning ? t.warning : kind == Bus::Error ? t.danger : t.accent;
 }
-} // namespace
+}
 
-// ================================================================ one notice
 DesktopNotice::DesktopNotice(int kind, const QString& message, const QString& icon, const QString& title)
     : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus),
       m_kind(kind), m_message(message), m_icon(icon), m_title(title) {
@@ -40,10 +39,9 @@ DesktopNotice::DesktopNotice(int kind, const QString& message, const QString& ic
     setProperty("shhhNotice", true);
     setWindowTitle(QStringLiteral("shhh"));
     setAccessibleName(message);
-    setAttribute(Qt::WA_ShowWithoutActivating);   // never takes the focus from the game
+    setAttribute(Qt::WA_ShowWithoutActivating);
     setFocusPolicy(Qt::NoFocus);
     setCursor(Qt::PointingHandCursor);
-    // Hidden from capture: drawn opaque from the start (Windows can't hide a see-through window).
     const bool hide = !DesktopNotices::instance().streamable() && DesktopNotices::captureHidingSupported();
     setAttribute(Qt::WA_TranslucentBackground, !hide);
     const QFontMetrics fm(messageFont());
@@ -51,7 +49,6 @@ DesktopNotice::DesktopNotice(int kind, const QString& message, const QString& ic
     const int textH = fm.boundingRect(QRect(0, 0, textW, 10000), Qt::TextWordWrap, message).height();
     m_cardHeight = std::max(64, kPad + 16 + 4 + textH + kPad);
     refit();
-    // Gone after a while; pointing at it holds it open.
     m_life.setSingleShot(true);
     m_life.setInterval(ToastHost::lifetime(kind) + 2200);
     connect(&m_life, &QTimer::timeout, this, &DesktopNotice::dismiss);
@@ -138,7 +135,6 @@ void DesktopNotice::paintEvent(QPaintEvent*) {
     const QRectF body = card();
     const QColor tone = toneOf(m_kind);
     if (testAttribute(Qt::WA_TranslucentBackground)) {
-        // A soft shadow, as a window of its own has.
         p.setPen(Qt::NoPen);
         for (int i = kShadow; i > 0; i -= 2) {
             p.setBrush(withAlpha(Qt::black, t.dark ? 0.045 : 0.02));
@@ -146,13 +142,11 @@ void DesktopNotice::paintEvent(QPaintEvent*) {
         }
         Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 12, t.menu, mix(t.borderStrong, tone, 0.25), Glass::Layer::Floating);
     } else {
-        // Hidden from capture, drawn opaque (Windows 11 rounds its corners and adds the shadow).
         Glass::instance().paint(p, this, body, 0, t.menu, QColor(), Glass::Layer::Floating);
         p.setPen(mix(t.borderStrong, tone, 0.25));
         p.setBrush(Qt::NoBrush);
         p.drawRect(body.adjusted(0.5, 0.5, -0.5, -0.5));
     }
-    // The kind: a line of its color down the left edge, and the icon in it.
     p.setPen(Qt::NoPen);
     p.setBrush(tone);
     p.drawRoundedRect(QRectF(body.left() + 5, body.top() + 12, 3, body.height() - 24), 1.5, 1.5);
@@ -160,10 +154,7 @@ void DesktopNotice::paintEvent(QPaintEvent*) {
     p.setBrush(withAlpha(tone, 0.16));
     p.drawEllipse(c, 15, 15);
     Icons::draw(p, m_icon, tone, c.x() - 9, c.y() - 9, 18, 1.9);
-    // shhh, and what it's about.
     const double x = body.left() + kTextLeft, w = body.width() - kTextLeft - kTextRight;
-    // (The mark's ink starts a little inside its box: set so it lines up with the message's left edge,
-    // and centered on the line beside it.)
     Logo::draw(p, QRectF(x - 3, body.top() + kPad - 1, kMark, kMark), t.text2);
     p.setFont(headFont());
     p.setPen(t.text3);
@@ -174,11 +165,9 @@ void DesktopNotice::paintEvent(QPaintEvent*) {
     p.setFont(messageFont());
     p.setPen(t.text);
     p.drawText(QRectF(x, body.top() + kPad + 20, w, body.height() - kPad - 20 - kPad + 2), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_message);
-    // Pointed at: the close mark (a click anywhere closes it).
     if (m_hover) Icons::draw(p, "x", t.text2, body.right() - 26, body.top() + 10, 14, 1.8);
 }
 
-// ================================================================ all of them
 DesktopNotices& DesktopNotices::instance() {
     static DesktopNotices n;
     return n;
@@ -198,7 +187,6 @@ bool DesktopNotices::streamable() const { return Paths::settings().value("notifi
 void DesktopNotices::setStreamable(bool on) {
     if (on == streamable()) return;
     Paths::settings().setValue("notifications/streamable", on);
-    // Those showing now follow at once (drawn opaque while hidden, so without the shadow's margin).
     for (DesktopNotice* n : shown()) {
         CaptureExclusion::apply(n, !on);
         n->refit();
@@ -224,7 +212,6 @@ QVector<DesktopNotice*> DesktopNotices::shown() const {
 
 bool DesktopNotices::show(int kind, const QString& message, const QString& icon, const QString& title) {
     if (!enabled() || message.trimmed().isEmpty()) return false;
-    // The same message again while it's showing: it isn't stacked twice.
     for (DesktopNotice* n : shown())
         if (n->message() == message && n->kind() == kind) return true;
     auto* n = new DesktopNotice(kind, message, icon, title);
@@ -233,11 +220,9 @@ bool DesktopNotices::show(int kind, const QString& message, const QString& icon,
         m_shown.removeAll(gone);
         relayout(true);
     });
-    // At most a few at once: the oldest makes way.
     QVector<DesktopNotice*> live = shown();
     while (live.size() > kMaxShown) { live.first()->dismiss(); live.removeFirst(); }
     relayout(true);
-    // In from the side, fading in.
     const QPoint at = n->pos();
     if (Theme::motion()) {
         n->setWindowOpacity(0.0);
@@ -262,12 +247,11 @@ bool DesktopNotices::route(int kind, const QString& message, const QString& icon
     return show(kind, message, icon);
 }
 
-// Bottom right of the main screen, above the taskbar: the newest lowest, the older ones above it.
 void DesktopNotices::relayout(bool animate) {
     QScreen* screen = QGuiApplication::primaryScreen();
     if (!screen) return;
     const QRect area = screen->availableGeometry();
-    int bottom = area.bottom() - kMargin;   // where the lowest card ends
+    int bottom = area.bottom() - kMargin;
     const QVector<DesktopNotice*> live = shown();
     for (int i = int(live.size()) - 1; i >= 0; --i) {
         DesktopNotice* n = live[i];

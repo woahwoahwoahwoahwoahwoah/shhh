@@ -87,7 +87,6 @@ QPixmap art(const SheetEntry& e, const QSize& size, qreal dpr) {
             return pm;
         }
     }
-    // No picture: the sheet's own melody as a strip of marks, higher keys drawn higher.
     p.fillRect(r, t.raised);
     const Notation::Sheet s = Notation::parse(e.text);
     const int n = std::min<int>(int(s.events.size()), std::max(8, size.width() / 5));
@@ -193,7 +192,7 @@ int choose(QWidget* parent, const QString& title, const QString& text, const QSt
     auto* v = new QVBoxLayout(&dlg);
     v->setContentsMargins(24, 22, 24, 20);
     v->setSpacing(0);
-    v->setSizeConstraint(QLayout::SetFixedSize);   // exactly as big as its content
+    v->setSizeConstraint(QLayout::SetFixedSize);
     int result = -1;
     auto* row = new QHBoxLayout;
     row->setSpacing(8);
@@ -210,8 +209,6 @@ int choose(QWidget* parent, const QString& title, const QString& text, const QSt
         buttonsW += b->sizeHint().width() + (i ? 8 : 0);
         if (i == defaultIndex) b->setFocus();
     }
-    // The text's measure: wide enough for every button on one line, between 400 and 680 px
-    // (and never wider than the screen).
     const QScreen* screen = parent ? parent->screen() : QGuiApplication::primaryScreen();
     const int screenW = screen ? screen->availableGeometry().width() - 80 : 1200;
     const int measure = std::min(std::clamp(buttonsW, 400, 680), screenW - 48);
@@ -244,7 +241,7 @@ bool switchFolder(QWidget* parent, const QString& folder, bool move) {
     Q_UNUSED(parent);
     return true;
 }
-} // namespace
+}
 
 bool chooseSheetsFolder(QWidget* parent) {
     const QString folder = QFileDialog::getExistingDirectory(parent ? parent->window() : nullptr, QStringLiteral("Choose a folder for your sheets"), Paths::sheetsDir());
@@ -356,7 +353,6 @@ void exportSheet(const QString& id, QWidget* parent) {
     if (path.isEmpty()) return;
     auto format = path.endsWith(QLatin1String(".json"), Qt::CaseInsensitive) || (!path.endsWith(QLatin1String(".txt"), Qt::CaseInsensitive) && filter == jsonFilter)
                       ? SheetStore::Format::Shhh : SheetStore::Format::Text;
-    // Text keeps only the notation: say so, and offer the .json when there's something to lose.
     if (format == SheetStore::Format::Text && hasSheetSettings(id)) {
         QMessageBox box(QMessageBox::Information, QStringLiteral("Save as text"),
                         QStringLiteral("“%1” has note settings or a configuration that a text file can't hold.").arg(e->name),
@@ -396,7 +392,6 @@ void exportMidi(const QString& id, QWidget* parent) {
     const QString path = QFileDialog::getSaveFileName(parent ? parent->window() : nullptr, QStringLiteral("Export as MIDI"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/" + base + ".mid", QStringLiteral("MIDI files (*.mid)"));
     if (path.isEmpty()) return;
-    // Timed exactly as Automatic playback would play it, with this sheet's note settings.
     Timing::Input in;
     in.text = e->text;
     in.sheet = &sheet;
@@ -455,7 +450,7 @@ bool isDropPlayable(const QString& path) {
 
 bool hasDropPlayable(const QMimeData* data) {
     if (!data || !data->hasUrls()) return false;
-    for (const QUrl& u : data->urls()) if (u.isLocalFile()) return true;   // unsupported ones are explained on drop
+    for (const QUrl& u : data->urls()) if (u.isLocalFile()) return true;
     return false;
 }
 
@@ -468,7 +463,7 @@ QStringList dropPaths(const QMimeData* data) {
 bool hasDroppedText(const QMimeData* data) {
     if (!data || !data->hasText() || data->text().trimmed().isEmpty()) return false;
     if (data->hasUrls())
-        for (const QUrl& u : data->urls()) if (u.isLocalFile()) return false;   // files: imported as files
+        for (const QUrl& u : data->urls()) if (u.isLocalFile()) return false;
     return true;
 }
 
@@ -578,9 +573,8 @@ void showMenu(const QString& id, QWidget* parent, const QPoint& globalPos) {
     m.add(QStringLiteral("Delete…"), "trash", {}, [id, parent] { remove(id, parent); }, true);
     m.exec(globalPos);
 }
-} // namespace Library
+}
 
-// ---------------------------------------------------------------- StarButton
 StarButton::StarButton(const QString& sheetId, int size, QWidget* parent) : Interactive(parent), m_size(size) {
     setFixedSize(size, size);
     setFocusPolicy(Qt::TabFocus);
@@ -614,7 +608,6 @@ void StarButton::paintEvent(QPaintEvent*) {
                 (width() - is) / 2.0, (height() - is) / 2.0, is, 1.7);
 }
 
-// ------------------------------------------------------------------ SheetItem
 SheetItem::SheetItem(const SheetEntry& e, Style style, QWidget* parent)
     : Interactive(parent), m_id(e.id), m_name(e.name), m_style(style) {
     const Notation::Sheet parsed = Notation::parse(e.text);
@@ -661,7 +654,6 @@ void SheetItem::setPickMode(bool on) {
     update();
 }
 
-// The check box of a sheet that can be picked: ticked in the accent color.
 static void drawPickBox(QPainter& p, const QRectF& box, bool on, double hover) {
     const Palette& t = Theme::p();
     roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 5, on ? t.accent : withAlpha(t.panel, 0.95),

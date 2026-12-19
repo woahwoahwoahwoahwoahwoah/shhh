@@ -8,20 +8,17 @@
 namespace ShhhAudioEngine {
 using Path = std::filesystem::path;
 struct Note {
-    double start, end;   // seconds
-    int pitch, velocity; // negative pitch encodes a MIDI control number
+    double start, end;
+    int pitch, velocity;
     bool hasOnset = true, hasOffset = true;
-    // How sure the network is, 0-1 (Transcriber only): that the key sounds between these times,
-    // and that it is struck at the first of them.
     float presence = 1, attack = 1;
 };
 using Notes = std::vector<Note>;
 struct Audio {
     int sampleRate, channels;
-    std::vector<float> samples; // interleaved
+    std::vector<float> samples;
     int64_t frames() const { return static_cast<int64_t>(samples.size()) / channels; }
 };
-// A positive duration selects a slice, zero padded beyond either boundary.
 Audio readAudio(const Path&, int sampleRate, double start = 0, double duration = 0);
 Notes resolveOverlaps(Notes notes);
 Notes readMidi(const Path&, bool extendSustain = false, double pedalOffset = 0);
@@ -30,18 +27,16 @@ void writeMidi(const Path&, const Notes&);
 struct TranscriptionOptions {
     Path weights, config;
     std::string device = "cpu", velocity = "hamming";
-    double segmentSize = 0, segmentHopSize = 0; // zero uses the model default
-    bool reference = false; // original dense FP32 implementation for comparisons
+    double segmentSize = 0, segmentHopSize = 0;
+    bool reference = false;
 };
 Notes transcribe(const Path& audio, const TranscriptionOptions& options);
-// The same for sound that arrives piece by piece: only one segment is ever held in memory.
 class Transcriber {
   public:
     explicit Transcriber(const TranscriptionOptions& options);
     ~Transcriber();
     int sampleRate() const;
-    double lookahead() const; // seconds of sound a moment needs after it before its notes settle
-    // The next interleaved frames at sampleRate(), with the same channels every time.
+    double lookahead() const;
     void add(const float* samples, int64_t frames, int channels);
     Notes finish();
 
@@ -75,4 +70,4 @@ struct TrainingOptions {
     uint32_t seed = 1234;
 };
 void train(const TrainingOptions&);
-} // namespace ShhhAudioEngine
+}

@@ -11,10 +11,6 @@ class StarButton;
 class Tag;
 class Button;
 
-// One sheet in a window of its own, so several can be open side by side. Each window
-// saves on its own. Only one place edits a sheet at a time (SheetStore edit claims):
-// if the sheet is being edited elsewhere, this window shows it read-only and says so.
-// Closing a sheet window never closes shhh.
 class SheetWindow : public QWidget {
     Q_OBJECT
 public:
@@ -27,7 +23,7 @@ public:
     bool save();
     void cancel();
     SheetEditor* editor() const { return m_editor; }
-    std::function<int()> askOnClose;   // replaceable for tests: 0 save, 1 discard, 2 cancel
+    std::function<int()> askOnClose;
 
 protected:
     void closeEvent(QCloseEvent* e) override;

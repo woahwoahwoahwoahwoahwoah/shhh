@@ -48,4 +48,4 @@ Audio readAudio(const Path& path, int rate, double start, double duration) {
         throw std::runtime_error("Empty audio input " + path.string());
     return audio;
 }
-} // namespace ShhhAudioEngine
+}

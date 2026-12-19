@@ -19,7 +19,6 @@ bool blackKey(int midi) {
     return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
 }
 QString beatText(const Frac& offset, int beatType) {
-    // 1-based beat in the measure's own beats, with what's left as a fraction ("2", "2½", "3 1/3").
     const Frac beats = offset * Frac(beatType, 4);
     const qint64 whole = beats.num / beats.den;
     const Frac rest = beats - Frac(whole);
@@ -36,7 +35,7 @@ QString durationText(const Note& n) {
         return QStringLiteral("%1%2 note").arg(dots == 2 ? QStringLiteral("double-dotted ") : dots == 1 ? QStringLiteral("dotted ") : QString(), words.value(type, type));
     return QStringLiteral("%1 quarter%2").arg(n.duration.toString(), n.duration == Frac(1) ? "" : "s");
 }
-} // namespace
+}
 
 QColor ScoreRoll::handColor(Hand hand) {
     switch (hand) {
@@ -140,7 +139,6 @@ bool ScoreRoll::locate(const QPointF& p, int* measure, Frac* offset, int* midi) 
     m = std::clamp(m, 0, int(m_starts.size()) - 1);
     const Measure& meas = m_score->measures[m];
     const Frac length = Frac() < meas.length ? meas.length : meas.expected;
-    // On the grid, inside the measure.
     const double inside = q - m_starts[m];
     const qint64 steps = qint64(std::floor(inside / m_grid.value() + 1e-9));
     Frac off = m_grid * Frac(steps);
@@ -178,7 +176,6 @@ void ScoreRoll::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), t.panel);
     const double rh = rowHeight();
     const QRectF area(kGutter, kHeader, width() - kGutter, height() - kHeader - kBar);
-    // Rows: black keys a shade darker, a line under each C.
     for (int m = m_low; m <= m_high; ++m) {
         const QRectF row(area.left(), yOf(m), area.width(), rh);
         if (blackKey(m)) p.fillRect(row, withAlpha(t.text, t.dark ? 0.035 : 0.04));
@@ -199,7 +196,6 @@ void ScoreRoll::paintEvent(QPaintEvent*) {
     }
     p.save();
     p.setClipRect(QRectF(kGutter, 0, width() - kGutter, height()));
-    // Measures and beats.
     p.setFont(uiFont(10, QFont::DemiBold));
     for (int i = 0; i < m_starts.size(); ++i) {
         const Measure& meas = m_score->measures[i];
@@ -214,7 +210,6 @@ void ScoreRoll::paintEvent(QPaintEvent*) {
         p.setPen(t.text3);
         p.drawText(QRectF(x + 3, 0, 60, kHeader), Qt::AlignLeft | Qt::AlignVCenter, meas.number);
     }
-    // Notes.
     for (const Note& n : m_score->notes) {
         const QRectF r = noteRect(n.id);
         if (r.right() < kGutter || r.left() > width()) continue;
@@ -249,7 +244,6 @@ void ScoreRoll::paintEvent(QPaintEvent*) {
         p.setPen(QPen(withAlpha(t.text, 0.6), 1, Qt::DashLine));
         p.drawRoundedRect(noteRect(m_hover).adjusted(-1.5, -1.5, 1.5, 1.5), 3, 3);
     }
-    // Where a note would go (add mode).
     int am = 0, amidi = 0;
     Frac aoff;
     if (m_addMode && !m_hover && locate(m_mouse, &am, &aoff, &amidi)) {
@@ -307,7 +301,6 @@ void ScoreRoll::leaveEvent(QEvent*) {
 void ScoreRoll::wheelEvent(QWheelEvent* e) {
     const int dy = e->angleDelta().y(), dx = e->angleDelta().x();
     if (e->modifiers() & Qt::ControlModifier) {
-        // Zoom around the mouse.
         const double q = (e->position().x() - kGutter + m_bar->value()) / m_scale;
         m_scale = std::clamp(m_scale * (dy > 0 ? 1.2 : 1 / 1.2), 6.0, 160.0);
         updateScrollBar();

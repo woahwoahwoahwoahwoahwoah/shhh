@@ -24,12 +24,11 @@ QJsonObject readJson(const QString& file) {
     if (!f.open(QIODevice::ReadOnly)) return {};
     return QJsonDocument::fromJson(f.readAll()).object();
 }
-} // namespace
+}
 
-// ------------------------------------------------------------ NoteOverride
 bool NoteOverride::isEmpty() const {
     return gapMode == Gap::Inherit && minMs < 0 && maxMs < 0 && variationMs < 0 && pressMs < 0 && rollMs < 0 && runMs < 0 &&
-           holdMs < 0 && strikes < 0 && speedPercent < 0 && group.isEmpty();
+           holdMs < 0 && strikes < 0 && speedPercent < 0 && velocity < 1 && group.isEmpty();
 }
 
 QJsonObject NoteOverride::toJson() const {
@@ -44,6 +43,7 @@ QJsonObject NoteOverride::toJson() const {
     if (holdMs >= 0) o["holdMs"] = holdMs;
     if (strikes >= 1) o["strikes"] = strikes;
     if (speedPercent > 0) o["speed"] = speedPercent;
+    if (velocity >= 1) o["velocity"] = velocity;
     if (!group.isEmpty()) o["group"] = group;
     return o;
 }
@@ -63,11 +63,11 @@ NoteOverride NoteOverride::fromJson(const QJsonObject& o) {
     n.holdMs = o.contains(QLatin1String("holdMs")) ? std::clamp(o.value(QLatin1String("holdMs")).toInt(), 5, 5000) : -1;
     n.strikes = o.contains(QLatin1String("strikes")) ? std::clamp(o.value(QLatin1String("strikes")).toInt(), 1, 10) : -1;
     n.speedPercent = o.contains(QLatin1String("speed")) ? std::clamp(o.value(QLatin1String("speed")).toInt(), 10, 1000) : -1;
+    n.velocity = o.contains(QLatin1String("velocity")) ? std::clamp(o.value(QLatin1String("velocity")).toInt(), 1, 127) : -1;
     n.group = o.value("group").toString().simplified().left(40);
     return n;
 }
 
-// ------------------------------------------------------------ DelayProfile
 QJsonObject DelayProfile::toJson() const {
     QJsonObject notesJson, groupsJson;
     for (auto it = notes.begin(); it != notes.end(); ++it) if (!it.value().isEmpty()) notesJson[it.key()] = it.value().toJson();
@@ -101,7 +101,6 @@ NoteOverride DelayProfile::effective(const QString& noteId, bool* fromGroup) con
     const NoteOverride own = notes.value(noteId);
     if (fromGroup) *fromGroup = false;
     if (own.group.isEmpty() || !groups.contains(own.group)) return own;
-    // Group settings fill in whatever the note leaves to inherit.
     NoteOverride r = groups.value(own.group).settings;
     bool used = false;
     auto take = [&](int& mine, int theirs) { if (mine < 0 && theirs >= 0) { mine = theirs; used = true; } };
@@ -120,11 +119,11 @@ NoteOverride DelayProfile::effective(const QString& noteId, bool* fromGroup) con
     take(out.holdMs, r.holdMs);
     take(out.strikes, r.strikes);
     take(out.speedPercent, r.speedPercent);
+    take(out.velocity, r.velocity);
     if (fromGroup) *fromGroup = used;
     return out;
 }
 
-// -------------------------------------------------------------- DelayStore
 DelayStore& DelayStore::instance() {
     static DelayStore s;
     return s;
@@ -261,7 +260,6 @@ QString DelayStore::importProfile(const QString& file, QString* error) {
     return p.id;
 }
 
-// --------------------------------------------------------- SheetStateStore
 SheetStateStore& SheetStateStore::instance() {
     static SheetStateStore s;
     return s;
@@ -269,7 +267,6 @@ SheetStateStore& SheetStateStore::instance() {
 
 SheetStateStore::SheetStateStore() {
     reload();
-    // A deleted sheet's state goes with it.
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] {
         bool dirty = false;
         for (auto it = m_states.begin(); it != m_states.end();) {

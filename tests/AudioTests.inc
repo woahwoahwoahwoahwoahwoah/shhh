@@ -1,4 +1,3 @@
-// Audio Reader: decoding, the note model, notes, beat, MIDI and the sheet. Included by tests.cpp.
 #include "core/audio/Analysis.h"
 #include "core/audio/AudioJob.h"
 #include "core/audio/AudioMidi.h"
@@ -18,8 +17,6 @@
 #endif
 
 namespace {
-// A piano-like tone: slightly stretched harmonics (as a real string's are), a quick attack and
-// a decay, then a short release when the key lets go.
 void addTone(std::vector<float>& buf, int rate, double start, double length, int midi, double amp = 1.0) {
     constexpr double pi = 3.14159265358979323846;
     const double f0 = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
@@ -68,8 +65,6 @@ bool writeWav(const QString& path, const std::vector<float>& mono, int rate, int
     return f.open(QIODevice::WriteOnly) && f.write(out) == out.size() && f.commit();
 }
 
-// An MP3 as many downloads are: encoded by Windows' own MP3 encoder, with an ID3 tag holding a
-// cover picture (which some decoders hang on).
 bool writeMp3WithCover(const QString& path, const std::vector<float>& mono, int rate) {
 #ifdef Q_OS_WIN
     const QString raw = path + ".raw.mp3";
@@ -86,7 +81,7 @@ bool writeMp3WithCover(const QString& path, const std::vector<float>& mono, int 
         out->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_MP3);
         out->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, UINT32(rate));
         out->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2);
-        out->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16000);   // 128 kb/s
+        out->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16000);
         MFCreateMediaType(&in);
         in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
         in->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
@@ -127,7 +122,6 @@ bool writeMp3WithCover(const QString& path, const std::vector<float>& mono, int 
     const QByteArray mp3 = f.readAll();
     f.close();
     QFile::remove(raw);
-    // ID3v2.3 with an APIC frame: a PNG cover.
     QImage cover(320, 320, QImage::Format_RGB32);
     cover.fill(QColor(40, 90, 160));
     QByteArray png;
@@ -154,8 +148,6 @@ bool writeMp3WithCover(const QString& path, const std::vector<float>& mono, int 
 
 struct Expected { double start, length; int midi; };
 
-// Every expected note found (same key, starting within `tolerance`); how many found notes
-// matched nothing.
 int matched(const QVector<Audio::Note>& found, const QVector<Expected>& expected, double tolerance, int* extra, QStringList* missing) {
     QVector<bool> used(found.size(), false);
     int hits = 0;
@@ -180,7 +172,7 @@ bool runJob(Audio::Job& job, int timeoutMs) {
     while (!done && t.elapsed() < timeoutMs) wait(20);
     return done;
 }
-} // namespace
+}
 
 static void testAudioCore(const QString& tmp) {
     section("Audio Reader: decoding, note model, notes, beat, MIDI, sheet");
@@ -192,7 +184,6 @@ static void testAudioCore(const QString& tmp) {
     QDir().mkpath(tmp + "/audio");
     QString mp3Path;
 
-    // ---- The model's frames line up with the recording; a scale, a chord, low and high notes.
     const int rate = 44100;
     std::vector<float> song(size_t(rate * 9.5), 0.f);
     QVector<Expected> expected;
@@ -204,7 +195,6 @@ static void testAudioCore(const QString& tmp) {
     const QString wav = tmp + "/audio/scale.wav";
     CHECK(writeWav(wav, song, rate, 2));
 
-    // Decoding: mono at 22050 Hz, as long as the file.
     qint64 got = 0;
     double energy = 0;
     SourceInfo info;
@@ -213,16 +203,14 @@ static void testAudioCore(const QString& tmp) {
     CHECK(decode(wav, [&](const float* p, qint64 n) { got += n; for (qint64 i = 0; i < n; ++i) energy += p[i] * p[i]; return true; }, &cancel, &info, &err));
     CHECK(std::abs(got - qint64(9.5 * kSampleRate)) < kSampleRate / 20 && energy > 1);
     std::printf("  decoded %lld samples%s\n", got, info.converted ? " (converted here)" : "");
-    // Not audio at all; missing.
     QFile junk(tmp + "/audio/junk.mp3");
     CHECK(junk.open(QIODevice::WriteOnly));
     junk.write(QByteArray(4096, 'x'));
     junk.close();
     CHECK(!decode(junk.fileName(), [](const float*, qint64) { return true; }, &cancel, nullptr, &err) && !err.isEmpty());
     CHECK(!decode(tmp + "/audio/none.wav", [](const float*, qint64) { return true; }, &cancel, nullptr, &err) && err.contains("isn't there"));
-    // An MP3 with a cover picture in its tag (as downloaded music often is): decoded whole, quickly.
     {
-        const QString mp3 = tmp + "/audio/scale – with cover.mp3";   // an en dash in the name too
+        const QString mp3 = tmp + "/audio/scale – with cover.mp3";
         const bool written = writeMp3WithCover(mp3, song, rate);
         CHECK(written);
         if (written) {
@@ -237,10 +225,9 @@ static void testAudioCore(const QString& tmp) {
         }
     }
 
-    // The whole reading, on its own thread.
     Settings settings;
     settings.saveMidi = false;
-    settings.engine = Engine::Legacy;   // (the Shhh Audio Engine: ReaderTests.inc)
+    settings.engine = Engine::Legacy;
     Job job;
     QElapsedTimer clock;
     clock.start();
@@ -261,8 +248,6 @@ static void testAudioCore(const QString& tmp) {
     std::printf("  %d of %d notes found within 35 ms, %d other notes%s%s\n", hits, int(expected.size()), extra,
                 missing.isEmpty() ? "" : "; missing: ", qPrintable(missing.join(", ")));
     CHECK(hits == expected.size());
-    // Anything else heard (overtones of the notes played, here) is never passed off as sure:
-    // marked doubtful, saying why.
     CHECK(extra <= 6);
     for (const Note& n : t.notes) {
         bool known = false;
@@ -271,18 +256,14 @@ static void testAudioCore(const QString& tmp) {
         CHECK(n.confidence == Confidence::Low && n.doubts.join(" ").contains("overtone"));
         if (n.confidence != Confidence::Low) std::printf("  FAILINFO %s at %.3f: %s\n", qPrintable(n.name()), n.start, qPrintable(n.doubts.join("; ")));
     }
-    // The notes played are sure.
     int sure = 0;
     for (const Note& n : t.notes)
         for (const Expected& e : expected) sure += e.midi == n.midi && std::abs(e.start - n.start) <= 0.035 && n.confidence == Confidence::High;
     CHECK(sure >= expected.size() - 1);
-    // Lengths roughly as played (the model hears the decay, so a note may ring a little longer).
     for (const Note& n : t.notes)
         if (n.midi == 64 && std::abs(n.start - 5.5) < 0.05) CHECK(n.length() > 0.9 && n.length() < 1.8);
-    // Unsure notes say why.
     for (const Note& n : t.notes) if (n.confidence != Confidence::High) CHECK(!n.doubts.isEmpty());
 
-    // The MP3 with a cover reads through to the end too, finding the same notes.
     if (!mp3Path.isEmpty()) {
         Job mj;
         CHECK(mj.start(mp3Path, settings, &err) && runJob(mj, 120000) && mj.succeeded());
@@ -292,7 +273,6 @@ static void testAudioCore(const QString& tmp) {
         CHECK(mHits == expected.size());
         Store::instance().remove(mj.record().id);
     }
-    // Kept with the reading: what was heard, the notes, the MIDI; in the history.
     auto& store = Store::instance();
     const Record* rec = store.find(job.record().id);
     CHECK(rec && rec->status == "analyzed" && rec->notes == t.notes.size() && rec->sourceName == "scale.wav" && !rec->sourceHash.isEmpty());
@@ -303,14 +283,12 @@ static void testAudioCore(const QString& tmp) {
     CHECK(wave2.samples == got && wave2.blocks() == int((got + Waveform::kBlock - 1) / Waveform::kBlock));
     Transcription t2;
     CHECK(store.loadTranscription(job.record().id, &t2, &err) && t2.notes.size() == t.notes.size());
-    // Found again from what was heard: the same notes (finding is deterministic).
     const Transcription again = analyze(act2, wave2, settings);
     CHECK(again.notes.size() == t.notes.size());
     bool same = again.notes.size() == t.notes.size();
     for (int i = 0; same && i < t.notes.size(); ++i)
         same = again.notes[i].midi == t.notes[i].midi && std::abs(again.notes[i].start - t.notes[i].start) < 1e-4;
     CHECK(same);
-    // Stricter detection finds no more notes; the range leaves out what's outside it.
     Settings strict = settings;
     strict.detection = 0;
     CHECK(findNotes(act2, strict).notes.size() <= t.notes.size());
@@ -321,7 +299,6 @@ static void testAudioCore(const QString& tmp) {
     for (const Note& n : findNotes(act2, narrow).notes) inside &= n.midi >= 48 && n.midi <= 80;
     CHECK(inside);
 
-    // MIDI: read back, the same notes at the same times (to the millisecond).
     MidiOptions mo;
     mo.title = "Scale";
     int ppq = 0;
@@ -330,7 +307,6 @@ static void testAudioCore(const QString& tmp) {
     CHECK(Midi::parse(midi, &back, &err) && ppq == 960);
     CHECK(back.notes.size() == t.notes.size());
     if (back.notes.size() == t.notes.size() && !t.notes.isEmpty()) {
-        // The MIDI starts at the bar the first note is in: times differ by one constant.
         const double offset = t.notes.first().start - back.tickToUs(back.notes.first().tick) / 1e6;
         double worst = 0;
         QVector<Note> sorted = t.notes;
@@ -339,16 +315,13 @@ static void testAudioCore(const QString& tmp) {
         CHECK(worst < 0.002);
         CHECK(offset >= 0);
     }
-    // The sheet, through shhh's MIDI import.
     const Transcribe::SheetConversion sc = toSheet(t, *rec, settings);
     CHECK(sc.ok && !sc.sheetId.isEmpty() && sc.notes == t.notes.size());
     const SheetEntry* sheet = SheetStore::instance().find(sc.sheetId);
     CHECK(sheet && sheet->name == "scale");
-    // Playing the transcription: a beat a second.
     const Transcribe::Performance perf = performance(t);
     CHECK(perf.notes.size() == t.notes.size() && std::abs(perf.totalSeconds() - std::max(t.duration, t.notes.last().end)) < 0.002);
 
-    // ---- The beat: 4/4 at 120 with the bass on each downbeat; a waltz at 90; no beat at all.
     {
         std::vector<float> beat(size_t(rate * 17.5), 0.f);
         const double spb = 0.5;
@@ -366,9 +339,7 @@ static void testAudioCore(const QString& tmp) {
         std::printf("  4/4 at 120: %.1f BPM, %d beats a bar, confidence %.2f, downbeat at %.2f s\n", b.bpm, b.beatsPerBar, b.confidence,
                     b.times.value(b.downbeat, -1));
         CHECK(std::abs(b.bpm - 120) < 2 && b.beatsPerBar == 4 && b.steady() && b.source == "found");
-        // Bars start on the bass notes.
         if (!b.times.isEmpty()) CHECK(std::abs(std::fmod(b.times.value(b.downbeat) - 0.4 + 0.05, 2.0) - 0.05) < 0.05);
-        // The MIDI's bars follow: each bass note at the start of a bar.
         MidiOptions follow;
         const QByteArray m = toMidi(j.transcription(), follow, &ppq);
         Midi::File f;
@@ -378,10 +349,8 @@ static void testAudioCore(const QString& tmp) {
             if (n.pitch == 36 || n.pitch == 43) { ++bass; onBar += n.tick % (4 * ppq) == 0; }
         CHECK(bass == 8 && onBar == bass);
         if (onBar != bass) for (const Midi::Note& n : f.notes) if (n.pitch == 36 || n.pitch == 43) std::printf("  FAILINFO bass %d at tick %lld\n", n.pitch, n.tick);
-        // And the sheet has a line a bar.
         const Midi::Conversion conv = Midi::convert(f, Midi::Options{}, "four.mid");
         CHECK(conv.text.count('\n') == 7);
-        // The tempo you set wins.
         Settings yours = settings;
         yours.bpm = 60;
         const Beats b60 = findBeats(j.activations(), j.transcription().notes, yours, j.transcription().duration);
@@ -423,7 +392,6 @@ static void testAudioCore(const QString& tmp) {
         Store::instance().remove(j.record().id);
     }
 
-    // ---- Cancelling: nothing kept.
     {
         const int before = int(store.all().size());
         Job j;
@@ -432,7 +400,6 @@ static void testAudioCore(const QString& tmp) {
         CHECK(runJob(j, 60000) && !j.succeeded() && j.error() == "Cancelled");
         CHECK(store.all().size() == before && !QFileInfo::exists(store.folderOf(j.record().id)));
     }
-    // ---- A file without sound: kept in the history as failed, with why.
     {
         Job j;
         CHECK(j.start(junk.fileName(), settings, &err) && runJob(j, 60000) && !j.succeeded() && !j.error().isEmpty());
@@ -441,7 +408,6 @@ static void testAudioCore(const QString& tmp) {
         store.remove(j.record().id);
     }
 
-    // ---- A held note and a key played again, from what the model heard.
     {
         auto heard = [](int restartOnset, bool dip) {
             Activations a;
@@ -457,14 +423,13 @@ static void testAudioCore(const QString& tmp) {
             a.onset[121 * kKeys + k] = char(restartOnset / 2);
             return findNotes(a, Settings{});
         };
-        const Found held = heard(150, false);       // a faint start (0.59), no dip: the same note sounding on
+        const Found held = heard(150, false);
         CHECK(held.notes.size() == 1 && held.heldAsOne == 1 && held.notes[0].again.size() == 1
               && std::abs(held.notes[0].again[0] - frameTime(120)) < 0.02 && held.notes[0].length() > 2.5);
-        const Found again = heard(235, false);      // a clear start: played again
+        const Found again = heard(235, false);
         CHECK(again.notes.size() == 2 && again.heldAsOne == 0);
-        const Found fell = heard(150, true);        // its sound fell away first: played again
+        const Found fell = heard(150, true);
         CHECK(fell.notes.size() == 2 && fell.heldAsOne == 0);
-        // Said, not counted against it; kept in what's saved.
         Transcription t1;
         t1.notes = held.notes;
         assess(&t1, Settings{});
@@ -473,7 +438,6 @@ static void testAudioCore(const QString& tmp) {
         CHECK(kept.size() == 1 && std::abs(kept[0] - t1.notes[0].again[0]) < 1e-4);
     }
 
-    // ---- Beats: time and beat, snapping, bars.
     {
         Beats b;
         b.times = {1.0, 1.5, 2.0, 2.5, 3.0};
@@ -481,7 +445,7 @@ static void testAudioCore(const QString& tmp) {
         b.beatsPerBar = 2;
         b.downbeat = 1;
         CHECK(std::abs(b.beatAt(1.75) - 1.5) < 1e-9 && std::abs(b.timeOfBeat(1.5) - 1.75) < 1e-9);
-        CHECK(std::abs(b.beatAt(0.5) + 1) < 1e-9 && std::abs(b.timeOfBeat(6) - 4.0) < 1e-9);   // the spacing goes on
+        CHECK(std::abs(b.beatAt(0.5) + 1) < 1e-9 && std::abs(b.timeOfBeat(6) - 4.0) < 1e-9);
         CHECK(std::abs(b.snap(1.63, 4) - 1.625) < 1e-9 && std::abs(b.snap(1.63, 1) - 1.5) < 1e-9);
         CHECK(b.barAt(1.6) == 1 && b.barAt(2.6) == 2 && b.barAt(1.2) == 0 && std::abs(b.barStart(2) - 2.5) < 1e-9);
         Transcription q;
@@ -494,8 +458,7 @@ static void testAudioCore(const QString& tmp) {
         q.nextId = 2;
         CHECK(quantize(&q, {1}, 4, 1.0) == 1 && std::abs(q.notes[0].start - 1.625) < 1e-9 && std::abs(q.notes[0].end - 2.0) < 1e-9 && q.notes[0].edited);
         q.notes[0].start = 1.7;
-        CHECK(quantize(&q, {1}, 2, 0.5) == 1 && std::abs(q.notes[0].start - 1.725) < 1e-9);   // half of the way to 1.75
-        // JSON keeps everything.
+        CHECK(quantize(&q, {1}, 2, 0.5) == 1 && std::abs(q.notes[0].start - 1.725) < 1e-9);
         const Transcription r = Transcription::fromJson(q.toJson());
         CHECK(r.notes.size() == 1 && r.notes[0].edited && r.beats.times == b.times && r.beats.downbeat == 1 && r.nextId == 2);
     }

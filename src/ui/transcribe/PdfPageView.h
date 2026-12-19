@@ -13,20 +13,15 @@ class IconButton;
 class Toggle;
 namespace Transcribe { class PdfFile; }
 
-// A page of the original PDF, as Windows draws it (orientation and proportions kept), with what
-// was recognized marked on it: a box around each note head, colored by how sure the reading is.
-// Click a box to select its note; selecting a note elsewhere turns to its page and shows it.
-// Pages are drawn on a worker thread at the size shown (sharp at any zoom), so turning pages
-// and zooming never block shhh.
 class PdfPageView : public QWidget {
     Q_OBJECT
 public:
     struct Mark {
         int id = 0;
         int page = -1;
-        QRectF box;              // page fractions
+        QRectF box;
         QColor color;
-        bool doubtful = false;   // drawn stronger
+        bool doubtful = false;
     };
 
     explicit PdfPageView(QWidget* parent = nullptr);
@@ -39,17 +34,15 @@ public:
     int pageCount() const;
     int page() const { return m_page; }
     void setPage(int page);
-    // 1: the page's width fills the view; more to zoom in (up to 4).
     void setZoom(double zoom);
     double zoom() const { return m_zoom; }
     void setMarks(const QVector<Mark>& marks);
-    void setSelected(int id);              // 0: none
+    void setSelected(int id);
     int selected() const { return m_selected; }
     void setMarksVisible(bool on);
     bool marksVisible() const { return m_showMarks; }
-    // What's said in place of the page when there is none ("The PDF isn't at … anymore").
     void setMessage(const QString& text);
-    bool rendered() const { return !m_image.isNull(); }   // the page is drawn (for tests)
+    bool rendered() const { return !m_image.isNull(); }
 
 signals:
     void markClicked(int id);
@@ -74,9 +67,9 @@ private:
     QVector<Mark> m_marks;
     int m_selected = 0;
     bool m_showMarks = true;
-    QImage m_image;                        // the page as drawn last
+    QImage m_image;
     int m_imagePage = -1;
-    int m_generation = 0;                  // a newer request makes older results stale
+    int m_generation = 0;
     bool m_rendering = false, m_again = false;
     QTimer m_debounce;
 

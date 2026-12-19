@@ -86,7 +86,6 @@ std::string encode(const Settings &s, const std::vector<Note> &notes, int channe
             data.push_back(char(0xc0 | i));
             data.push_back(char(programs[i]));
         }
-    // Note-off precedes re-attack at the same tick.
     std::sort(events.begin(), events.end(), [](const Event &a, const Event &b) {
         return std::tie(a.tick, a.status, a.key, a.velocity) < std::tie(b.tick, b.status, b.key, b.velocity);
     });
@@ -112,7 +111,7 @@ std::map<int, std::string> paths(const Settings &s, std::string path) {
         result[n.channel] = path + "_channel_" + std::to_string(n.channel + 1) + ".mid";
     return result;
 }
-} // namespace
+}
 std::string outputPath(const Settings &s, const std::string &video) {
     for (int i = -1;; ++i) {
         auto name = video + (i < 0 ? std::string() : "_" + std::to_string(i)) + "_output.mid";
@@ -154,4 +153,4 @@ std::vector<std::string> saveMidi(const Settings &s, const std::string &path) {
     }
     return written;
 }
-} // namespace shhh
+}

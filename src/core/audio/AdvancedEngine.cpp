@@ -14,7 +14,6 @@
 namespace Audio {
 
 namespace {
-// The engine's folder of a development checkout (shhh.exe in build\).
 QString inCheckout(const QString& name) {
     QDir dir(QCoreApplication::applicationDirPath());
     for (int up = 0; up < 4; ++up) {
@@ -27,7 +26,6 @@ QString inCheckout(const QString& name) {
 
 ShhhAudioEngine::Path native(const QString& path) { return ShhhAudioEngine::Path(QDir::toNativeSeparators(path).toStdWString()); }
 
-// Runs one piece of the engine's work; what went wrong comes back in plain words.
 template <typename Work> bool guarded(const std::atomic_bool* cancel, QString* error, const QString& doing, Work&& work) {
     error->clear();
     try {
@@ -43,10 +41,10 @@ template <typename Work> bool guarded(const std::atomic_bool* cancel, QString* e
     if (cancel && *cancel) error->clear();
     return false;
 }
-} // namespace
+}
 
 struct AdvancedEngine::State {
-    at::Session session;                                    // its threads and memory, while it's used
+    at::Session session;
     std::unique_ptr<ShhhAudioEngine::Transcriber> ears;
     qint64 frames = 0;
     double lookahead = 0;
@@ -56,12 +54,12 @@ struct AdvancedEngine::State {
 
 AdvancedEngine::AdvancedEngine(const std::atomic_bool* cancel) : m_cancel(cancel) {}
 AdvancedEngine::~AdvancedEngine() {
-    if (d) d->ears.reset();   // before the memory it's in
+    if (d) d->ears.reset();
 }
 
 bool AdvancedEngine::locate(QString* shapePath, QString* weightsPath, QString* why) {
     const QDir beside(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("audio-reader/advanced")));
-    const QString other = qEnvironmentVariable("SHHH_ADVANCED_ENGINE");   // another folder, and only that one
+    const QString other = qEnvironmentVariable("SHHH_ADVANCED_ENGINE");
     auto find = [&](const QString& name) {
         if (!other.isEmpty()) return QFileInfo(QDir(other).filePath(name)).isFile() ? QDir(other).filePath(name) : QString();
         const QFileInfo fi(beside.filePath(name));
@@ -138,4 +136,4 @@ bool AdvancedEngine::finish(QVector<Note>* notes, QVector<Pedal>* pedals, QStrin
     return true;
 }
 
-} // namespace Audio
+}

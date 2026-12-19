@@ -40,7 +40,6 @@ bool watch(File& video, const Keyboard& k, Strip* out, const std::atomic_bool* c
     out->first = k.first;
     out->last = k.last;
     const int w = video.width(), h = video.height(), keys = out->count();
-    // What's looked at: a small patch in the middle of each key…
     struct Patch { int x0, x1, y0, y1; bool in; };
     const double white = k.whiteWidth();
     out->cutLow = k.left < 0.6 * white;
@@ -55,15 +54,12 @@ bool watch(File& video, const Keyboard& k, Strip* out, const std::atomic_bool* c
         const shhh::Point p = engine.point(midi - engine.base);
         looks << patchAt(p.x, p.y, int(std::lround((isBlack(midi) ? 0.1 : 0.15) * white)), std::max(1, int(std::lround(0.1 * white))));
     }
-    // …and thin ones above it, where notes fall or rise: if there's room for them.
     QVector<Patch> falling;
     if (k.top > 0.12 * h)
         for (double part : {0.14, 0.28, 0.45}) {
             out->heights << k.top * (1 - part);
             for (int midi = k.first; midi <= k.last; ++midi) falling << patchAt(k.point(midi).x(), k.top * (1 - part), int(std::lround(0.1 * white)), 0);
         }
-    // …and a little piece of every falling note, from edge to edge, to see where one ends and the next
-    // begins: a thin line across it, which may be shorter than it moves from one picture to the next.
     const int tall = out->heights.isEmpty() ? 0 : std::clamp(int(std::lround(0.03 * k.top)), 6, 32);
     const int lowest = out->heights.isEmpty() ? 0 : std::clamp(int(std::lround(out->heights[0])), tall, h - 1), highest = lowest - tall + 1;
     out->breakAt = lowest;
@@ -94,7 +90,6 @@ bool watch(File& video, const Keyboard& k, Strip* out, const std::atomic_bool* c
                 }
                 usual[size_t(i)] = qRgb(m[0], m[1], m[2]);
             }
-            // (Letters written on a note don't reach both its edges.)
             for (int y = 0; y < tall; ++y) {
                 const int all = std::min({apart(c[0][size_t(y)], usual[0]), apart(c[1][size_t(y)], usual[1]), apart(c[2][size_t(y)], usual[2])});
                 if (all > most) { most = all; best = y; }
@@ -107,7 +102,6 @@ bool watch(File& video, const Keyboard& k, Strip* out, const std::atomic_bool* c
         }
         to.insert(to.end(), 5, 0);
     };
-    // Only those rows are turned into colors.
     QVector<QPair<int, int>> bands;
     for (const QVector<Patch>& list : {looks, falling})
         for (const Patch& p : list) if (p.in) bands << qMakePair(p.y0, p.y1 + 1);
@@ -157,7 +151,6 @@ bool watch(File& video, const Keyboard& k, Strip* out, const std::atomic_bool* c
     if (!why.isEmpty()) { *error = why; return false; }
     if (*cancel) return false;
     if (out->times.size() < 10) { *error = QStringLiteral("There are hardly any pictures in this part of the video"); return false; }
-    // A file that ends early is a broken one: never passed off as the whole.
     if (expected > 5 && k.to <= 0 && out->times.back() - k.from < expected - std::max(3.0, 0.04 * expected)) {
         *error = QStringLiteral("The video stops being readable at %1 s of %2 s: the file may be damaged or cut off").arg(out->times.back(), 0, 'f', 0).arg(video.seconds(), 0, 'f', 0);
         return false;
@@ -179,7 +172,6 @@ double Watched::litAround(const Strip& s, int midi, double from, double to) cons
 namespace {
 QRgb mix(const std::array<double, 3>& c) { return qRgb(int(std::lround(c[0])), int(std::lround(c[1])), int(std::lround(c[2]))); }
 
-// One color a key has most of the time, over all the pictures.
 QRgb usual(const Strip& s, int midi, std::vector<std::uint8_t>& v) {
     int m[3];
     const size_t n = s.times.size(), keys = size_t(s.count()), at = size_t(midi - s.first);
@@ -208,7 +200,6 @@ void mark(Bits& b, int i) { b[size_t(i / 64)] |= quint64(1) << (i % 64); }
 int both(const Bits& a, const Bits& b) { return std::popcount(a[0] & b[0]) + std::popcount(a[1] & b[1]); }
 int size(const Bits& a) { return std::popcount(a[0]) + std::popcount(a[1]); }
 
-// How well what's in `b` follows what's in `a` a number of pictures later, 0–1.
 double follows(const std::vector<Bits>& a, const std::vector<Bits>& b, int later) {
     const int n = int(a.size());
     double shared = 0, inA = 0, inB = 0;
@@ -219,7 +210,7 @@ double follows(const std::vector<Bits>& a, const std::vector<Bits>& b, int later
     }
     return inA > 0 && inB > 0 ? shared / std::sqrt(inA * inB) : 0;
 }
-} // namespace
+}
 
 QRgb colorAt(const QImage& picture, const Keyboard& k, const QPointF& at, double radius) {
     if (picture.isNull() || k.picture.isEmpty()) return qRgb(0, 0, 0);
@@ -253,14 +244,14 @@ QVector<Lit> litIn(const QImage& picture, const QImage& rest, const Keyboard& k)
         const int moved = apart(now[i], calm);
         if (moved <= 45) continue;
         Lit best{midi, 0, 0};
-        if (k.lights.isEmpty()) best.clear = std::min(1.0, moved / 160.0);     // (no color known yet: anything that changed)
+        if (k.lights.isEmpty()) best.clear = std::min(1.0, moved / 160.0);
         for (const Light& l : k.lights) {
             if (l.black != black || !l.on) continue;
             if (const double q = 1 - apart(now[i], l.color) / double(std::max(1, apart(l.color, calm))); q > best.clear) { best.clear = q; best.hand = l.hand; }
         }
         if (best.clear >= 0.45) out << best;
     }
-    if (out.size() > 0.6 * now.size()) out.clear();                            // not the keyboard
+    if (out.size() > 0.6 * now.size()) out.clear();
     return out;
 }
 
@@ -270,8 +261,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
     if (keys < 1 || n < 2) return out;
     const size_t K = size_t(keys), N = size_t(n);
 
-    // ---- Each key at rest: how it looks most of the time. One that's lit most of the time (or hidden)
-    // doesn't look like the others of its kind then: what it has in common with them at other times.
     std::vector<std::uint8_t> buffer;
     QVector<QRgb> rest(keys), whites, blacks;
     for (int i = 0; i < keys; ++i) {
@@ -294,7 +283,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
         else rest[i] = t;
     }
 
-    // ---- The colors: yours, or learned from every key that changed.
     out.there.assign(N, 1);
     std::vector<int> changed(N, 0);
     QVector<Look> looks;
@@ -317,9 +305,7 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
     if (out.lights.isEmpty()) out.lights = k.lights;
     if (out.lights.isEmpty()) { out.lit.assign(N * K, 0.f); return out; }
 
-    // ---- The engine: which keys are in one of those colors, picture by picture. It looks at one pixel
-    // a key — here that pixel is a key's whole patch, and white and black keys have colors of their own.
-    constexpr int kOff = 99;                          // a color you switched off
+    constexpr int kOff = 99;
     const double room = std::clamp(0.55 + (sensitivity - 50) * 0.005, 0.3, 0.8);
     shhh::Settings look[2];
     for (int kind = 0; kind < 2; ++kind) {
@@ -328,7 +314,7 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
         e.count = keys;
         e.x = e.y = 0;
         e.perColor = true;
-        e.overlap = true;                             // another color on the same key: another note
+        e.overlap = true;
         e.minDuration = 0;
         e.ignoreShort = false;
         e.keys.clear();
@@ -337,7 +323,7 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
         for (const Light& l : out.lights) {
             if (l.black != (kind == 1)) continue;
             shhh::ColorRule rule;
-            rule.color = {std::max(1, qRed(l.color)), qGreen(l.color), qBlue(l.color)};   // (all black means "unused" to it)
+            rule.color = {std::max(1, qRed(l.color)), qGreen(l.color), qBlue(l.color)};
             rule.channel = l.on ? l.hand : kOff;
             rule.tolerance = std::clamp(room * apart(l.color, typical[kind]), 12.0, 250.0);
             e.colors.push_back(rule);
@@ -347,7 +333,7 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
     std::vector<std::vector<int>> channels(N);
     out.lit.assign(N * K, 0.f);
     const double restAway = 0.5;
-    std::vector<std::uint8_t> away(N * K, 0);         // clearly not at rest, whatever the color
+    std::vector<std::uint8_t> away(N * K, 0);
     const double picture = s.pictureSeconds();
     for (int f = 0; f < n; ++f) {
         const shhh::FrameView view{s.keys.data() + size_t(f) * K * 3, keys, 1, std::ptrdiff_t(K * 3), 3};
@@ -371,7 +357,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
             lit[b] += white[size_t(i)] >= 0;
             strange += moved > 45 && white[size_t(i)] < 0;
         }
-        // A title, a fade, another scene: no keyboard to read here.
         if (strange > 0.3 * keys || lit[0] > std::max(8.0, 0.5 * double(whites.size())) || lit[1] > std::max(6.0, 0.5 * double(blacks.size()))) {
             out.there[size_t(f)] = 0;
             out.hiddenSeconds += picture;
@@ -380,8 +365,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
         channels[size_t(f)] = std::move(white);
     }
 
-    // ---- What isn't music in it: a color that flickers to another for a moment, a light that dims for
-    // one picture, a flash before the color settles.
     const double litFrom = 1 - room;
     for (int i = 0; i < keys; ++i) {
         const auto ch = [&](int f) -> int& { return channels[size_t(f)][size_t(i)]; };
@@ -391,7 +374,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
             if (ch(a) < 0) { ++a; continue; }
             int end = a;
             while (end < n && ch(end) >= 0) ++end;
-            // Runs of one color within it; short ones join their longer neighbor.
             QVector<QPair<int, int>> runs;
             for (int f = a; f < end;) { int g = f; while (g < end && ch(g) == ch(f)) ++g; runs << qMakePair(f, g); f = g; }
             for (int r = 0; r < runs.size(); ++r) {
@@ -400,22 +382,19 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
                 const int color = ch(runs[to].first);
                 for (int f = runs[r].first; f < runs[r].second; ++f) ch(f) = color;
             }
-            // The flash it starts with.
             for (int back = 1; back <= 3 && a - back > 0; ++back) {
                 if (ch(a - back) >= 0 || !out.there[size_t(a - back)] || !away[size_t(a - back) * K + size_t(i)]) break;
-                if (a - back - 1 >= 0 && ch(a - back - 1) >= 0) break;   // (the last note fading, rather)
+                if (a - back - 1 >= 0 && ch(a - back - 1) >= 0) break;
                 ch(a - back) = ch(a - back + 1);
             }
             a = end;
         }
     }
     shhh::Settings follow = look[0];
-    shhh::Tracker tracker(follow, 1.0);               // (a picture a second: its times are picture numbers)
+    shhh::Tracker tracker(follow, 1.0);
     for (int f = 0; f < n; ++f) tracker.step(channels[size_t(f)], f);
     std::vector<shhh::Note> found = tracker.finish(n);
 
-    // ---- The notes that fall to the keyboard (or rise from it): how fast, and where one ends and the
-    // next begins while the key stays lit.
     if (s.heights.size() == 3 && keys <= 128 && n > 60) {
         std::vector<Bits> seen[3], litBits(N, Bits{});
         std::vector<QRgb> back(K * 3);
@@ -434,7 +413,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
             }
         }
         for (int f = 0; f < n; ++f) for (int i = 0; i < keys; ++i) if (channels[size_t(f)][size_t(i)] >= 0) mark(litBits[size_t(f)], i);
-        // From the highest row to the lowest, a number of pictures later (or earlier, when they rise).
         const int most = std::min(n / 3, int(std::lround(4.0 / picture)));
         int lag = 0;
         double best = 0;
@@ -443,7 +421,7 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
             if (const double q = follows(seen[2], seen[0], l); q > best) { best = q; lag = l; }
         }
         if (best > 0.55 && lag != 0) {
-            const double distance = s.heights[0] - s.heights[2], perPicture = distance / lag;      // pixels down a picture
+            const double distance = s.heights[0] - s.heights[2], perPicture = distance / lag;
             const int expected = int(std::lround((k.top - s.heights[0]) / perPicture));
             int toKey = 0;
             double agree = 0;
@@ -452,10 +430,9 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
             if (agree > 0.4) {
                 out.bars = true;
                 out.barSpeed = perPicture / picture;
-                // Within a note, a line of the background from edge to edge is the gap to the next one.
                 const double toKeyFromBreak = toKey + (s.heights[0] - s.breakAt) / perPicture;
-                QVector<QVector<double>> lines(qsizetype(found.size()));   // when each such line reaches the key, in pictures
-                QVector<double> offsets[2], written[2];    // how far into its note each is, in pixels, and how far a name on it reaches: on white and black keys
+                QVector<QVector<double>> lines(qsizetype(found.size()));
+                QVector<double> offsets[2], written[2];
                 int looked[2]{};
                 for (size_t x = 0; x < found.size() && !s.breaks.empty(); ++x) {
                     const shhh::Note& note = found[x];
@@ -469,7 +446,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
                     const double whole = apart(bar, ground);
                     if (whole < 45) continue;
                     const double br = qRed(bar) - qRed(ground), bg = qGreen(bar) - qGreen(ground), bb = qBlue(bar) - qBlue(ground);
-                    // Something written on it: neither its own color nor the background, nor between them.
                     double name = 0;
                     ++looked[isBlack(s.first + i)];
                     for (int f = std::max(0, from - toKey); f < std::min(n, to - toKey); ++f) {
@@ -485,10 +461,8 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
                     for (int f = std::max(0, a - 2); f < std::min(n, b + 2); ++f) {
                         const std::uint8_t* q = s.breaks.data() + (size_t(f) * K + size_t(i)) * 5;
                         if (q[0] < std::max(25.0, 0.3 * whole)) continue;
-                        // (Toward the background, not just another color.)
                         const double t = ((q[2] - qRed(ground)) * br + (q[3] - qGreen(ground)) * bg + (q[4] - qBlue(ground)) * bb) / (br * br + bg * bg + bb * bb);
                         if (t > 0.7 || t < -0.35) continue;
-                        // (Its own end, a picture or two early, isn't one.)
                         if (const double when = f + toKeyFromBreak + q[1] / perPicture; when > from + 1.6 && when < to - 3.1) at << when;
                     }
                     std::sort(at.begin(), at.end());
@@ -501,7 +475,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
                         p = q;
                     }
                 }
-                // Names written on the notes: always as far from where a note starts. Gaps come anywhere.
                 double names[2]{};
                 for (int kind = 0; kind < 2; ++kind) {
                     const int notes = looked[kind];
@@ -515,7 +488,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
                         if (same >= std::max(3.0, 0.15 * notes)) names[kind] = std::max(names[kind], o + std::max(2.0, 0.6 * std::abs(perPicture)));
                     }
                 }
-                // (Written on some notes, on all: smaller on those of black keys.)
                 const double name = std::max(names[0], names[1]);
                 std::vector<shhh::Note> more;
                 for (size_t x = 0; x < found.size(); ++x) {
@@ -543,7 +515,6 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
         }
     }
 
-    // ---- In seconds, as shhh's own notes.
     const auto when = [&](int f) { return f < n ? s.times[size_t(f)] : s.times.back() + picture; };
     for (const shhh::Note& x : found) {
         const int a = int(std::lround(x.start)), b = std::min(n, a + std::max(1, int(std::lround(x.duration))));
@@ -564,4 +535,4 @@ Watched readNotes(const Strip& s, const Keyboard& k, int sensitivity) {
     return out;
 }
 
-} // namespace Video
+}

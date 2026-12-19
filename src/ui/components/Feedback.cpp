@@ -28,20 +28,15 @@
 #include <algorithm>
 #include <private/qmenu_p.h>
 
-// --------------------------------------------------------------------- Menu
 Menu::Menu(QWidget* parent) : QMenu(parent) {
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
     setMinimumWidth(200);
-    // It scrolls (by scrollTo): without this QMenu would lay its rows out in columns.
     if (auto* d = QMenuPrivate::get(this); !d->scroll) d->scroll = new QMenuPrivate::QMenuScroller;
     updateCap();
 }
 
 namespace {
-// The arrow at the top or bottom of a menu that scrolls: rows go by while the pointer rests on it,
-// and a click goes most of a page. It lies over the rows, whatever they are (a choice with its
-// description, a panel), so none shows through or takes the pointer there.
 class ScrollBand : public QWidget {
 public:
     ScrollBand(Menu* menu, bool up) : QWidget(menu), m_menu(menu), m_up(up) {
@@ -79,17 +74,15 @@ QRect availableFor(const QWidget* w) {
     if (!s) s = QGuiApplication::primaryScreen();
     return s ? s->availableGeometry() : QRect(0, 0, 1280, 720);
 }
-} // namespace
+}
 
-// The tallest it gets: kMaxRows plain rows (with its frame), or the screen; the rest scrolls.
 void Menu::updateCap() {
-    const int row = std::max(fontMetrics().height(), 16) + 16;   // the item's padding and margin
+    const int row = std::max(fontMetrics().height(), 16) + 16;
     const int screen = std::max(120, availableFor(this).height() - 16);
     setMaximumHeight(m_hasPanel ? screen : std::min(kMaxRows * row + 2 * 6, screen));
 }
 
 QSize Menu::sizeHint() const {
-    // (Scrolled, QMenu counts only the rows from there on.)
     const QSize s = QMenu::sizeHint();
     return {s.width(), std::min(s.height() - scrollOffset(), maximumHeight())};
 }
@@ -104,7 +97,6 @@ QAction* Menu::edgeRow(bool last) const {
     return found;
 }
 
-// The space between the frame and the first row, as the style sets it (the rows know, unscrolled).
 int Menu::margin() const {
     QAction* a = edgeRow(false);
     return a ? std::max(0, actionGeometry(a).top() - scrollOffset()) : 6;
@@ -122,13 +114,11 @@ bool Menu::moreBelow() const {
     return a && actionGeometry(a).bottom() > height() - margin();
 }
 
-// The rows moved, the menu where it is. (QMenu has scrolling of its own, but it first makes the
-// menu taller, up the screen; kept to fewer rows than the screen has room for, it would only move.)
 void Menu::scrollTo(int offset) {
     auto* d = QMenuPrivate::get(this);
     QAction *first = edgeRow(false), *last = edgeRow(true);
     if (!d->scroll || !first) return;
-    d->scroll->scrollFlags = QMenuPrivate::QMenuScroller::ScrollNone;   // its own scrolling stays out of it
+    d->scroll->scrollFlags = QMenuPrivate::QMenuScroller::ScrollNone;
     d->scroll->scrollTimer.stop();
     const int rows = actionGeometry(last).bottom() + 1 - actionGeometry(first).top();
     offset = std::clamp(offset, std::min(0, height() - 2 * margin() - rows), 0);
@@ -155,7 +145,6 @@ void Menu::scrollRows(int rows) {
 void Menu::ensureVisible(QAction* a) {
     if (!a) return;
     const QRect r = actionGeometry(a);
-    // Clear of the arrows, unless it's the first or last row (then there's no arrow there).
     const int band = m_up ? m_up->height() : 0, m = margin();
     const int top = m + (a == edgeRow(false) ? 0 : band), bottom = height() - m - (a == edgeRow(true) ? 0 : band);
     if (r.top() < top) scrollTo(scrollOffset() + top - r.top());
@@ -163,7 +152,6 @@ void Menu::ensureVisible(QAction* a) {
     else updateBands();
 }
 
-// Three rows a notch; a touchpad's small steps add up.
 void Menu::wheelEvent(QWheelEvent* e) {
     e->accept();
     if (!scrolls()) return;
@@ -176,7 +164,6 @@ void Menu::wheelEvent(QWheelEvent* e) {
 }
 
 void Menu::keyPressEvent(QKeyEvent* e) {
-    // A page at a time, and to either end: by rows that can be chosen.
     if (const int k = e->key(); scrolls() && (k == Qt::Key_PageUp || k == Qt::Key_PageDown || k == Qt::Key_Home || k == Qt::Key_End)) {
         QList<QAction*> rows;
         for (QAction* a : actions()) if (a->isVisible() && a->isEnabled() && !a->isSeparator()) rows << a;
@@ -186,14 +173,14 @@ void Menu::keyPressEvent(QKeyEvent* e) {
             const int to = k == Qt::Key_Home ? 0 : k == Qt::Key_End ? int(rows.size()) - 1
                          : std::clamp(at + (k == Qt::Key_PageDown ? page : -page), 0, int(rows.size()) - 1);
             const int was = scrollOffset();
-            setActiveAction(rows[to]);   // (it centers the row on its own: back first, then just into view)
+            setActiveAction(rows[to]);
             scrollTo(was);
             ensureVisible(rows[to]);
         }
         e->accept();
         return;
     }
-    const QPointer<Menu> self(this);   // (Enter or Esc can end it)
+    const QPointer<Menu> self(this);
     QMenu::keyPressEvent(e);
     if (self) ensureVisible(activeAction());
 }
@@ -232,7 +219,6 @@ bool Menu::event(QEvent* e) {
 bool Menu::scrolls() const { return moreAbove() || moreBelow(); }
 
 void Menu::paintEvent(QPaintEvent* e) {
-    // Its surface — with Glass on, its own piece of the backdrop; the rows are drawn over it.
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
@@ -260,7 +246,6 @@ QAction* Menu::add(const QString& text, const QString& icon, const QString& shor
 }
 
 namespace {
-// One choice of a menu with its description: highlighted under the pointer or the keyboard.
 class ChoiceRow : public QWidget {
 public:
     ChoiceRow(Menu* menu, QAction* action, const QString& title, const QString& description, bool current)
@@ -302,7 +287,7 @@ private:
     QString m_title, m_description;
     bool m_current;
 };
-} // namespace
+}
 
 QAction* Menu::addChoice(const QString& title, const QString& description, bool current, std::function<void()> callback) {
     auto* wa = new QWidgetAction(this);
@@ -315,7 +300,6 @@ QAction* Menu::addChoice(const QString& title, const QString& description, bool 
 
 void Menu::showEvent(QShowEvent* e) {
     QMenu::showEvent(e);
-    // Qt lets a menu cover the taskbar: it keeps clear of it.
     const QRect area = availableFor(this);
     if (QRect g = geometry(); !area.contains(g)) {
         if (g.bottom() > area.bottom()) g.moveBottom(area.bottom());
@@ -327,7 +311,6 @@ void Menu::showEvent(QShowEvent* e) {
     scrollTo(scrollOffset());
     ensureVisible(activeAction());
     if (!Theme::motion()) return;
-    // A quick fade in: enough to feel smooth, never in the way.
     setWindowOpacity(0.0);
     auto* fade = new QPropertyAnimation(this, "windowOpacity", this);
     fade->setDuration(120);
@@ -339,8 +322,6 @@ void Menu::showEvent(QShowEvent* e) {
 
 QWidgetAction* Menu::addWidget(QWidget* w) {
     auto* wa = new QWidgetAction(this);
-    // A panel with more in it than the screen is high scrolls inside the menu: QMenu scrolls
-    // whole rows, and it is one.
     w->ensurePolished();
     const int room = std::max(120, availableFor(this).height() - 40);
     const QSize wants = w->sizeHint().expandedTo(w->minimumSizeHint()).expandedTo(w->minimumSize());
@@ -359,7 +340,7 @@ QWidgetAction* Menu::addWidget(QWidget* w) {
     }
     wa->setDefaultWidget(w);
     addAction(wa);
-    m_hasPanel = true;   // rows' worth of height doesn't limit a panel: only the screen does
+    m_hasPanel = true;
     updateCap();
     return wa;
 }
@@ -373,9 +354,7 @@ void Menu::popupBelow(QWidget* anchor, bool alignRight) {
     if (alignRight) pos.rx() += anchor->width() - size.width();
     if (const QScreen* screen = anchor->screen()) {
         const QRect area = screen->availableGeometry();
-        // Not enough room below and more above: it opens upward, its foot just over the anchor.
         const int below = area.bottom() - pos.y(), above = top.y() - 6 - area.top();
-        // Too tall for either side: as tall as the roomier one lets it be, and it scrolls.
         if (const int room = std::max(below, above) - 4; size.height() > room && room >= 120) {
             setMaximumHeight(room);
             size.setHeight(room);
@@ -386,7 +365,6 @@ void Menu::popupBelow(QWidget* anchor, bool alignRight) {
     exec(pos);
 }
 
-// ------------------------------------------------------------ TooltipKeeper
 void TooltipKeeper::install() {
     static TooltipKeeper* keeper = nullptr;
     if (keeper || !qApp) return;
@@ -404,7 +382,6 @@ bool TooltipKeeper::eventFilter(QObject* o, QEvent* e) {
 void TooltipKeeper::fit(QWidget* tip) {
     auto* label = qobject_cast<QLabel*>(tip);
     if (!label || !tip->isVisible()) return;
-    // The shhh window it's for: the one under the pointer (or the active one).
     const QPoint cursor = QCursor::pos();
     QWidget* under = QApplication::widgetAt(cursor);
     QWidget* window = under && under != tip ? under->window() : QApplication::activeWindow();
@@ -412,8 +389,6 @@ void TooltipKeeper::fit(QWidget* tip) {
     const QRect area = window->frameGeometry().adjusted(4, 4, -4, -4);
     if (area.width() < 80 || area.height() < 40) return;
     QRect r = tip->geometry();
-    // Wider than the window: it wraps to fit — when it then fits (a tiny floater keeps Windows'
-    // own placement, on the screen, rather than a tip taller than itself).
     if (r.width() > area.width()) {
         const bool wrapped = label->wordWrap();
         label->setWordWrap(true);
@@ -426,7 +401,6 @@ void TooltipKeeper::fit(QWidget* tip) {
     }
     if (r.height() > area.height()) return;
     m_fitting = true;
-    // Over an edge: in from the side; from the bottom, above the pointer instead.
     if (r.right() > area.right()) r.moveRight(area.right());
     if (r.left() < area.left()) r.moveLeft(area.left());
     if (r.bottom() > area.bottom()) {
@@ -438,7 +412,6 @@ void TooltipKeeper::fit(QWidget* tip) {
     m_fitting = false;
 }
 
-// -------------------------------------------------------------------- Toast
 Toast::Toast(QWidget* parent, int kind, const QString& message, const QString& icon)
     : QWidget(parent), m_kind(kind), m_message(message), m_icon(icon) {
     if (m_icon.isEmpty()) m_icon = kind == Bus::Success ? "check" : kind == Bus::Error ? "x" : "info";
@@ -468,7 +441,6 @@ void Toast::paintEvent(QPaintEvent*) {
         p.setBrush(withAlpha(Qt::black, t.dark ? 0.035 : 0.012));
         p.drawRoundedRect(body.adjusted(-i, -i + 4, i, i + 4), 10 + i, 10 + i);
     }
-    // The kind shows in the icon's color and a faint tint of the edge; the message stays plain.
     const QColor tone = m_kind == Bus::Success ? t.success : m_kind == Bus::Warning ? t.warning
                       : m_kind == Bus::Error ? t.danger : t.text2;
     Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 10, t.menu,
@@ -485,7 +457,6 @@ void Toast::paintEvent(QPaintEvent*) {
                fm.elidedText(m_message, Qt::ElideRight, int(body.width() - 62)));
 }
 
-// ---------------------------------------------------------------- ToastHost
 ToastHost::ToastHost(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     parent->installEventFilter(this);
@@ -512,7 +483,7 @@ int ToastHost::lifetime(int kind) {
 void ToastHost::showToast(int kind, const QString& message, const QString& icon) {
     for (const auto& existing : m_toasts) {
         if (existing && existing->message() == message && existing->kind() == kind) {
-            existing->life->start(lifetime(kind));   // same message again: keep it up, don't stack
+            existing->life->start(lifetime(kind));
             return;
         }
     }

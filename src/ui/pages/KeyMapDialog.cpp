@@ -14,7 +14,6 @@
 #include <QToolTip>
 
 namespace {
-// Fixed piano colors so naturals and sharps read the same in every theme.
 const QColor kNatural(0xF7, 0xF7, 0xF8), kNaturalText(0x14, 0x15, 0x18);
 const QColor kSharp(0x1C, 0x1D, 0x21), kSharpText(0xF4, 0xF4, 0xF5);
 
@@ -26,7 +25,6 @@ QFont mono(int px, QFont::Weight w = QFont::DemiBold) {
     return f;
 }
 
-// One octave of the layout (C7 alone for the last), labelled straight from Notation::layout().
 class OctaveBoard : public QWidget {
 public:
     static constexpr int W = 44, H = 120, BW = 28, BH = 68;
@@ -56,7 +54,6 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        // naturals
         int wi = 0;
         for (int i = 0; i < m_count; ++i) {
             const int pitch = m_base + i;
@@ -69,14 +66,13 @@ protected:
             p.setFont(uiFont(11, pitch == 24 ? QFont::Bold : QFont::Medium));
             p.setPen(QColor(0x5A, 0x5D, 0x64));
             p.drawText(QRectF(r.left(), r.bottom() - 24, r.width(), 18), Qt::AlignCenter, Notation::noteName(pitch));
-            if (pitch == 24) { // middle C marker
+            if (pitch == 24) {
                 p.setPen(Qt::NoPen);
                 p.setBrush(kNaturalText);
                 p.drawEllipse(QPointF(r.center().x(), r.bottom() - 52), 2.2, 2.2);
             }
             ++wi;
         }
-        // sharps on top
         wi = 0;
         for (int i = 0; i < m_count; ++i) {
             const int pitch = m_base + i;
@@ -100,7 +96,7 @@ private:
     }
     int pitchAt(QPoint pos) const {
         int wi = 0;
-        for (int i = 0; i < m_count; ++i) { // sharps first: they sit on top
+        for (int i = 0; i < m_count; ++i) {
             const int pitch = m_base + i;
             if (!Notation::isSharp(pitch)) { ++wi; continue; }
             if (QRectF(wi * W - BW / 2.0, 0, BW, BH).contains(pos)) return pitch;
@@ -132,7 +128,7 @@ QWidget* legendChip(const QColor& fill, const QColor& text, const QString& sampl
     h->addWidget(makeLabel(label, 12, QFont::Normal, "2"));
     return w;
 }
-} // namespace
+}
 
 KeyMapDialog::KeyMapDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle("Piano key map");

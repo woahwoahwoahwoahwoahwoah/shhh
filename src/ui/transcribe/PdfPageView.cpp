@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <cmath>
 
-// ------------------------------------------------------------------ Canvas
 class PdfPageView::Canvas : public QWidget {
 public:
     explicit Canvas(PdfPageView* view) : QWidget(nullptr), m_view(view) {
@@ -60,7 +59,6 @@ protected:
                        m_view->m_message.isEmpty() ? QStringLiteral("No PDF open") : m_view->m_message);
             return;
         }
-        // The paper, a soft shadow under it.
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(0, 0, 0, t.dark ? 90 : 30));
         p.drawRoundedRect(page.translated(0, 2).adjusted(-1, -1, 1, 1), 3, 3);
@@ -126,7 +124,6 @@ private:
     int m_hover = 0;
 };
 
-// -------------------------------------------------------------- PdfPageView
 PdfPageView::PdfPageView(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
@@ -185,7 +182,6 @@ PdfPageView::PdfPageView(QWidget* parent) : QWidget(parent) {
 }
 
 PdfPageView::~PdfPageView() {
-    // A page still being drawn finishes first (it holds the file, not this view).
     for (QThread* t : findChildren<QThread*>()) t->wait();
 }
 
@@ -241,7 +237,6 @@ void PdfPageView::setPage(int page) {
 void PdfPageView::setZoom(double zoom) {
     zoom = std::clamp(zoom, 0.4, 4.0);
     if (std::abs(zoom - m_zoom) < 1e-6) return;
-    // Keep the middle of what's shown in the middle.
     const double fx = m_canvas->width() > 0 ? (m_scroll->horizontalScrollBar()->value() + m_scroll->viewport()->width() / 2.0) / m_canvas->width() : 0.5;
     const double fy = m_canvas->height() > 0 ? (m_scroll->verticalScrollBar()->value() + m_scroll->viewport()->height() / 2.0) / m_canvas->height() : 0;
     m_zoom = zoom;
@@ -322,7 +317,6 @@ void PdfPageView::render() {
     if (pts.isEmpty()) return;
     const double px = (m_canvas->width() - 2.0 * Canvas::kMargin) * devicePixelRatioF();
     double dpi = std::clamp(px * 72.0 / pts.width(), 20.0, 600.0);
-    // No more than about 40 million pixels.
     const double pixels = (pts.width() * dpi / 72.0) * (pts.height() * dpi / 72.0);
     if (pixels > 40e6) dpi *= std::sqrt(40e6 / pixels);
     m_rendering = true;

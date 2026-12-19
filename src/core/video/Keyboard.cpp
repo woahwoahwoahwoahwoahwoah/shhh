@@ -1,5 +1,5 @@
 #include "Keyboard.h"
-#include "core/audio/Transcription.h"   // noteName
+#include "core/audio/Transcription.h"
 
 #include <QJsonArray>
 #include <algorithm>
@@ -89,7 +89,7 @@ shhh::Settings Keyboard::engine() const {
     shhh::Settings s;
     s.width = s.refWidth = picture.width();
     s.height = s.refHeight = picture.height();
-    s.base = first - first % 12;                 // the engine's keyboards start on a C
+    s.base = first - first % 12;
     s.count = last - s.base + 1;
     s.spacing = whiteWidth();
     s.blackRatio = blackRatio;
@@ -102,7 +102,6 @@ shhh::Settings Keyboard::engine() const {
     for (int i = 0; i < s.count; ++i) {
         const int midi = s.base + i;
         if (midi < first) { s.keys[size_t(i)] = {-1e6, -1e6}; continue; }
-        // (The engine rounds its steps to whole pixels; these are exact.)
         const QPointF p = point(midi);
         s.keys[size_t(i)] = {p.x() - s.x, p.y() - s.y};
     }
@@ -154,7 +153,7 @@ Keyboard Keyboard::guess(const QSize& picture) {
     k.picture = picture;
     k.left = 0;
     k.right = picture.width();
-    const double tall = std::min(picture.height() * 0.3, k.whiteWidth() * 6.2);   // (as a piano's keys are)
+    const double tall = std::min(picture.height() * 0.3, k.whiteWidth() * 6.2);
     k.top = picture.height() - tall;
     k.blackBottom = k.top + tall * 0.64;
     k.bottom = picture.height();
@@ -170,4 +169,4 @@ QString handName(int hand, int hands) {
     return QStringLiteral("Part %1").arg(hand + 1);
 }
 
-} // namespace Video
+}

@@ -49,7 +49,6 @@ Scores frame(const Notes& est, const Notes& gt) {
     return scores(shared, predicted, truth, shared / std::max(1e-12, predicted + truth - shared));
 }
 
-// Maximum cardinality matching, one estimated note per reference.
 Matches match(const Notes& est, const Notes& gt, double onset, double offset) {
     std::vector<std::vector<int>> edges(gt.size());
     size_t lo = 0;
@@ -200,7 +199,7 @@ json normality(std::vector<double> data) {
                (logPhi((data[i] - mean) / scale) + logPhi((mean - data[data.size() - 1 - i]) / scale));
     return -n - sum / n;
 }
-} // namespace
+}
 
 void ValidationStats::addNotes(const Notes& prediction, const Notes& reference) {
     auto gt = reference;
@@ -303,4 +302,4 @@ void evaluate(const Path& estimate, const Path& reference, const EvaluationOptio
         out << json{{"aggregated", agg}, {"detailed", detailed}}.dump(2) << '\n';
     }
 }
-} // namespace ShhhAudioEngine
+}

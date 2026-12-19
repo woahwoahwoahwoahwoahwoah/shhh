@@ -31,8 +31,6 @@
 #include <algorithm>
 
 namespace {
-// A tile: an icon over a short name, no border — a soft fill under the pointer. Compact tiles
-// (icon only, the name in the tooltip) make a row of shortcuts.
 class Tile : public Interactive {
 public:
     Tile(const QString& icon, const QString& text, const QString& tip, bool compact = false) : m_icon(icon), m_compact(compact) {
@@ -82,7 +80,6 @@ private:
     int m_count = 0;
 };
 
-// A soft panel inside the panel (no border): the sheet playing, the recorder.
 class Well : public QWidget {
 public:
     Well() = default;
@@ -94,7 +91,7 @@ protected:
         roundRect(p, QRectF(rect()), 11, withAlpha(t.text, t.dark ? 0.045 : 0.04));
     }
 };
-} // namespace
+}
 
 ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() : nullptr), m_anchor(anchor) {
     setObjectName("controlPanel");
@@ -110,14 +107,13 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
     m_scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; } QScrollBar:vertical { width: 8px; margin: 8px 2px 8px 0; }"));
     m_content = new QWidget;
     m_content->setAutoFillBackground(false);
-    m_content->installEventFilter(this);   // its size settles once shown (styles, fonts): the panel follows
+    m_content->installEventFilter(this);
     m_scroll->setWidget(m_content);
     outer->addWidget(m_scroll);
     auto* v = new QVBoxLayout(m_content);
     v->setContentsMargins(16, 12, 16, 12);
     v->setSpacing(10);
 
-    // ---- Head
     {
         auto* head = new QHBoxLayout;
         head->setSpacing(4);
@@ -136,7 +132,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addLayout(head);
     }
 
-    // ---- Now playing
     {
         auto* s = section(QStringLiteral("Now playing"));
         auto* well = new Well;
@@ -156,7 +151,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         t->addWidget(m_sheetWhere);
         row->addLayout(t, 1);
         wv->addLayout(row);
-        // How far along.
         m_progress = new QWidget;
         m_progress->setFixedHeight(3);
         m_progress->installEventFilter(this);
@@ -209,7 +203,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addWidget(s);
     }
 
-    // ---- Recording
     {
         auto* s = section(QStringLiteral("Recording"));
         auto* well = new Well;
@@ -248,7 +241,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addWidget(s);
     }
 
-    // ---- Floating viewers
     {
         auto* trailing = new QWidget;
         auto* th = new QHBoxLayout(trailing);
@@ -293,7 +285,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addWidget(s);
     }
 
-    // ---- Go to: a row of the pages used most.
     {
         auto* s = section(QStringLiteral("Go to"));
         auto* row = new QHBoxLayout;
@@ -314,7 +305,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addWidget(s);
     }
 
-    // ---- Quick actions
     {
         auto* s = section(QStringLiteral("Quick actions"));
         auto* grid = new QGridLayout;
@@ -348,7 +338,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addWidget(s);
     }
 
-    // ---- Foot
     {
         v->addWidget(new Divider(false, 0));
         auto* foot = new QHBoxLayout;
@@ -360,7 +349,6 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         v->addLayout(foot);
     }
 
-    // Easing in and out: fading while it settles a few pixels down into place.
     m_fade = new QGraphicsOpacityEffect(this);
     m_fade->setOpacity(0);
     setGraphicsEffect(m_fade);
@@ -372,7 +360,7 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
     connect(m_tween, &Tween::finished, this, [this] {
         if (m_closing) { hide(); deleteLater(); return; }
         place();
-        setGraphicsEffect(nullptr);   // crisp text once it's in place
+        setGraphicsEffect(nullptr);
         m_fade = nullptr;
     });
 
@@ -441,7 +429,6 @@ void ControlPanel::place() {
     const QPoint a = m_anchor->mapTo(win, QPoint(m_anchor->width(), m_anchor->height()));
     const int top = a.y() + 2;
     const int room = std::max(220, win->height() - top - 8);
-    // All of its content (it scrolls only when the window is too short for it).
     const int wanted = std::max(m_content->sizeHint().height(), m_content->minimumSizeHint().height()) + (kShadow - 4) + (kShadow + 2);
     const int h = std::min(wanted, room);
     const int x = std::clamp(a.x() + kShadow - width + 4, 4, std::max(4, win->width() - width - 4));
@@ -475,7 +462,6 @@ void ControlPanel::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     const QRectF body = QRectF(rect()).adjusted(kShadow, kShadow - 4, -kShadow, -(kShadow + 2));
-    // A soft shadow under it.
     p.setPen(Qt::NoPen);
     for (int i = kShadow; i > 0; i -= 2) {
         p.setBrush(withAlpha(Qt::black, (t.dark ? 0.045 : 0.018)));
@@ -485,7 +471,6 @@ void ControlPanel::paintEvent(QPaintEvent*) {
 }
 
 bool ControlPanel::eventFilter(QObject* o, QEvent* e) {
-    // The little painted parts: the progress line, the recording dot.
     if ((o == m_progress || o == m_recDot) && e->type() == QEvent::Paint) {
         auto* w = static_cast<QWidget*>(o);
         QPainter p(w);
@@ -512,8 +497,6 @@ bool ControlPanel::eventFilter(QObject* o, QEvent* e) {
     if (m_closing) return false;
     switch (e->type()) {
     case QEvent::MouseButtonPress: {
-        // A click elsewhere in the window closes it (and does what it does). Its own button,
-        // its menus and dialogs (windows of their own) don't.
         auto* w = qobject_cast<QWidget*>(o);
         if (!w || w == this || isAncestorOf(w) || w->window() != window()) break;
         if (m_anchor && (w == m_anchor || m_anchor->isAncestorOf(w))) break;

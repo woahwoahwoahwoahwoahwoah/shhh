@@ -12,7 +12,7 @@ namespace Midi {
 namespace {
 constexpr qint64 kMaxFileBytes = 16 * 1024 * 1024;
 constexpr int kMaxNotes = 200000;
-constexpr qint64 kMaxTicks = qint64(1) << 36;   // ticks × the slowest tempo stays well inside 64 bits
+constexpr qint64 kMaxTicks = qint64(1) << 36;
 
 struct Reader {
     const QByteArray& d;
@@ -34,16 +34,16 @@ struct Reader {
             v = (v << 7) | (b & 0x7F);
             if (!(b & 0x80)) return v;
         }
-        ok = false;   // longer than the 4 bytes the standard allows
+        ok = false;
         return v;
     }
 };
-} // namespace
+}
 
 qint64 File::tickToUs(qint64 tick) const {
     if (smpte) return division > 0 ? tick * 1000000 / division : 0;
     qint64 us = 0, lastTickAt = 0;
-    int tempo = 500000;   // 120 bpm until the file says otherwise
+    int tempo = 500000;
     for (const auto& [t, uspq] : tempos) {
         if (t >= tick) break;
         us += (t - lastTickAt) * tempo / division;
@@ -66,7 +66,6 @@ bool parse(const QByteArray& data, File* out, QString* error) {
     const quint16 division = quint16(r.be(2));
     r.pos = 8 + headerLen;
     if (division & 0x8000) {
-        // SMPTE: frames per second × ticks per frame = ticks per second.
         const int fps = -qint8(division >> 8);
         const int perFrame = division & 0xFF;
         f.smpte = true;
@@ -91,13 +90,12 @@ bool parse(const QByteArray& data, File* out, QString* error) {
         track.index = int(f.tracks.size());
         qint64 tick = 0;
         quint8 status = 0;
-        QHash<int, QVector<QPair<qint64, int>>> open;   // channel*128+pitch → starts (oldest first)
+        QHash<int, QVector<QPair<qint64, int>>> open;
         while (tr.ok && tr.pos < tr.end) {
             tick += tr.varLen();
-            // Far beyond any real piece (a damaged length): times this large can't be converted.
             if (tick > kMaxTicks) return fail(QStringLiteral("Track %1's timing is damaged (events days into the music)").arg(t + 1));
             quint8 b = tr.byte();
-            if (b < 0x80) {   // running status: reuse the previous status byte
+            if (b < 0x80) {
                 if (!status) return fail(QStringLiteral("Track %1 has data without a status byte").arg(t + 1));
                 --tr.pos;
                 b = status;
@@ -135,8 +133,8 @@ bool parse(const QByteArray& data, File* out, QString* error) {
                 open[key].push_back({tick, bb});
             } else if (kind == 0x80 || (kind == 0x90 && bb == 0)) {
                 auto& starts = open[key];
-                if (starts.isEmpty()) continue;   // a note-off without a note-on: ignored
-                const auto [start, vel] = starts.takeFirst();   // overlapping notes end oldest-first
+                if (starts.isEmpty()) continue;
+                const auto [start, vel] = starts.takeFirst();
                 if (f.notes.size() < kMaxNotes)
                     f.notes.push_back({start, std::max(tick, start + 1), a & 0x7F, vel, channel, track.index});
                 ++track.notes;
@@ -148,7 +146,6 @@ bool parse(const QByteArray& data, File* out, QString* error) {
             else if (kind == 0xC0) programs.insert(channel, a);
         }
         if (!tr.ok) return fail(QStringLiteral("Track %1 is damaged").arg(t + 1));
-        // Notes still sounding when the track ends last until its end.
         for (auto it = open.begin(); it != open.end(); ++it)
             for (const auto& [start, vel] : it.value()) {
                 ++unclosed;
@@ -164,7 +161,7 @@ bool parse(const QByteArray& data, File* out, QString* error) {
     if (f.tracks.isEmpty()) return fail(QStringLiteral("The file has no tracks"));
     if (f.notes.isEmpty()) return fail(QStringLiteral("The file has no notes"));
     std::stable_sort(f.tempos.begin(), f.tempos.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (auto& tempo : f.tempos) tempo.second = std::max(1, tempo.second);   // a tempo of 0 would stop time
+    for (auto& tempo : f.tempos) tempo.second = std::max(1, tempo.second);
     if (f.seconds() > 12 * 3600 || f.seconds() < 0)
         return fail(QStringLiteral("The file's timing is damaged: its notes run %1 hours long").arg(int(f.seconds() / 3600)));
     if (f.notes.size() >= kMaxNotes) f.warnings << QStringLiteral("Only the first %1 notes were read").arg(kMaxNotes);
@@ -203,22 +200,45 @@ void Brackets::save(const QString& prefix) const {
     s.setValue(prefix + QStringLiteral("/bracketRunGapMs"), runGapMs);
 }
 
+QPair<int, int> Options::keyRange(int keys) {
+    switch (keys) {
+    case 49: return {36, 84};
+    case 76: return {28, 103};
+    case 88: return {Notation::kPianoLowest, Notation::kPianoHighest};
+    default: return {Notation::kMidiOffset, Notation::kMidiOffset + Notation::keyCount() - 1};
+    }
+}
+
+QString Options::keyRangeText(int keys) {
+    const auto r = keyRange(keys);
+    const int count = keyChoices().contains(keys) ? keys : 61;
+    return QStringLiteral("%1 keys, %2–%3").arg(count).arg(Notation::midiName(r.first), Notation::midiName(r.second));
+}
+
 Conversion convert(const File& file, const Options& o, const QString& sourceName) {
     Conversion c;
     c.warnings = file.warnings;
-    struct Picked { qint64 us, endUs, tick; int key; int velocity; };
+    struct Picked { qint64 us, endUs, tick; int key; int velocity; int sound; int track; };
     QVector<Picked> picked;
+    const auto [lowest, highest] = Options::keyRange(o.keys);
+    int beyond = 0;
+    QSet<int> tracksUsed;
     for (const Note& n : file.notes) {
         if (!o.tracks.isEmpty() && !o.tracks.contains(n.track)) continue;
         if (o.skipPercussion && n.channel == 9) continue;
-        int key = n.pitch - 36 + o.transpose;   // layout 0 = C2 = MIDI 36
-        if (key < 0 || key >= Notation::keyCount()) {
+        int sound = n.pitch + o.transpose;
+        if (sound < lowest || sound > highest) {
             if (!o.foldOutOfRange) { ++c.dropped; continue; }
-            while (key < 0) key += 12;
-            while (key >= Notation::keyCount()) key -= 12;
+            sound = Notation::foldMidi(sound, lowest, highest);
             ++c.folded;
         }
-        picked.push_back({file.tickToUs(n.tick), file.tickToUs(n.endTick), n.tick, key, n.velocity});
+        int key = sound - Notation::kMidiOffset;
+        if (key < 0 || key >= Notation::keyCount()) {
+            key = Notation::foldIntoRange(key);
+            ++beyond;
+        }
+        picked.push_back({file.tickToUs(n.tick), file.tickToUs(n.endTick), n.tick, key, n.velocity, sound, n.track});
+        tracksUsed.insert(n.track);
     }
     c.notes = int(picked.size());
     if (picked.isEmpty()) {
@@ -227,21 +247,19 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     }
     const qint64 tolerance = qint64(std::max(0, o.chordToleranceMs)) * 1000;
     const qint64 ticksPerBar = file.smpte ? 0 : qint64(file.division) * 4 * file.timeSigNumerator / std::max(1, file.timeSigDenominator);
-    // What sounds at each moment: the keys of a chord, or one note.
     struct Moment {
         qint64 us = 0, endUs = 0, tick = 0;
-        qint64 longestUs = 0;      // its longest note
+        qint64 longestUs = 0;
         int velocity = 0;
-        QVector<int> keys;         // lowest first
-        QVector<qint64> offsets;   // each key's own start, from the moment's (µs)
-        QVector<qint64> lengths;   // and its own length
+        QVector<int> keys;
+        QVector<qint64> offsets;
+        QVector<qint64> lengths;
+        QVector<int> velocities, sounds, tracks;
     };
     QVector<Moment> moments;
     for (int i = 0; i < picked.size();) {
-        // Notes starting within the window of the first one sound together: one chord. A pitch
-        // that's already in it is the same key struck again — a new note, never dropped.
         const qint64 onset = picked[i].us;
-        struct Key { int key; qint64 offset, endUs; int velocity; };
+        struct Key { int key; qint64 offset, endUs; int velocity; int sound; int track; };
         QVector<Key> keys;
         const qint64 tick = picked[i].tick;
         int j = i;
@@ -249,12 +267,10 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
             const Picked& p = picked[j];
             const auto at = std::find_if(keys.begin(), keys.end(), [&](const Key& k) { return k.key == p.key; });
             if (at != keys.end()) {
-                // The very same key at the very same moment (two tracks doubling it, or octaves
-                // folded onto one key): it sounds once. Later, it's the key struck again: the next note.
                 if (p.us - onset == at->offset) { at->endUs = std::max(at->endUs, p.endUs); ++j; continue; }
                 break;
             }
-            keys.push_back({p.key, p.us - onset, p.endUs, p.velocity});
+            keys.push_back({p.key, p.us - onset, p.endUs, p.velocity, p.sound, p.track});
             ++j;
         }
         i = j;
@@ -269,6 +285,9 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
                 m.keys << k.key;
                 m.offsets << k.offset;
                 m.lengths << std::max<qint64>(1000, k.endUs - onset - k.offset);
+                m.velocities << k.velocity;
+                m.sounds << k.sound;
+                m.tracks << k.track;
             }
             return m;
         };
@@ -276,13 +295,11 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
             std::stable_sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.key < b.key; });
             moments << moment(keys);
         } else {
-            for (const Key& k : keys) moments << moment({k});   // one note each, in the file's own order
+            for (const Key& k : keys) moments << moment({k});
         }
     }
-    // Rolled chords and quick ornaments: a few different keys one right after another, with a
-    // clear space around them. A fast passage has no such space, so it stays separate notes.
     const qint64 runGap = qint64(std::clamp(o.brackets.runGapMs, Brackets::kRunGapMin, Brackets::kRunGapMax)) * 1000;
-    auto runEnd = [&](int from) {      // the moment after the group starting at `from` (from + 1: no group)
+    auto runEnd = [&](int from) {
         if (!o.brackets.runs) return from + 1;
         int to = from + 1;
         qint64 widest = 0;
@@ -294,7 +311,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
         QSet<int> seen;
         for (int m = from; m < to; ++m)
             for (int key : moments[m].keys) {
-                if (seen.contains(key)) return from + 1;   // a key struck again is a trill or a repeat
+                if (seen.contains(key)) return from + 1;
                 seen.insert(key);
             }
         if (from > 0 && moments[from].us - moments[from - 1].us < 2 * widest) return from + 1;
@@ -305,7 +322,6 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     QString text;
     qint64 previousBar = -1;
     for (int i = 0; i < moments.size();) {
-        // (Inside a passage that isn't a group, no shorter part of it is tried: it's one passage.)
         int to = i + 1;
         if (i == 0 || moments[i].us - moments[i - 1].us > runGap) to = runEnd(i);
         const Moment& first = moments[i];
@@ -313,6 +329,8 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
         QString token;
         QJsonArray keyOffsets;
         QVector<qint64> keyLengths;
+        QJsonArray keyVelocities, keyTracks, keyFolds;
+        bool ownVelocity = false, folds = false;
         bool spread = run;
         qint64 end = 0, longest = 0;
         int velocity = 0;
@@ -325,6 +343,11 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
                 keyOffsets.append(double(offset));
                 keyLengths << x.lengths[k];
                 spread |= offset != 0;
+                keyVelocities.append(x.velocities[k]);
+                keyTracks.append(x.tracks[k]);
+                const int fold = (x.sounds[k] - Notation::kMidiOffset - x.keys[k]) / 12;
+                keyFolds.append(fold);
+                folds |= fold != 0;
             }
             if (x.keys.size() > 1) { step = QLatin1Char('[') + step + QLatin1Char(']'); ++c.chords; }
             token += step;
@@ -332,6 +355,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
             longest = std::max(longest, x.longestUs);
             velocity = std::max(velocity, x.velocity);
         }
+        for (const QJsonValue& v : keyVelocities) ownVelocity |= v.toInt() != velocity;
         if (run) { token = QLatin1Char('{') + token + QLatin1Char('}'); ++c.runs; }
         if (!text.isEmpty()) {
             const qint64 bar = ticksPerBar > 0 ? first.tick / ticksPerBar : 0;
@@ -340,33 +364,41 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
         previousBar = ticksPerBar > 0 ? first.tick / ticksPerBar : 0;
         text += token;
         QJsonObject ev{{"t", double(first.us)}, {"d", double(std::max<qint64>(1000, end - first.us))}, {"v", velocity}, {"tick", double(first.tick)}};
-        if (spread) ev["o"] = keyOffsets;   // keys that start a little after its first
-        if (run) ev["h"] = double(std::max<qint64>(1000, longest));   // how long its keys are held
-        // Each key's own length, in the order they're written: for a group, and for a chord whose
-        // keys don't all last as long as it does (left out, they do).
+        if (spread) ev["o"] = keyOffsets;
+        if (run) ev["h"] = double(std::max<qint64>(1000, longest));
         const qint64 whole = std::max<qint64>(1000, end - first.us);
         if (run || std::any_of(keyLengths.cbegin(), keyLengths.cend(), [whole](qint64 l) { return l != whole; })) {
             QJsonArray lengths;
             for (const qint64 l : keyLengths) lengths.append(double(l));
             ev["l"] = lengths;
         }
+        if (ownVelocity) ev["kv"] = keyVelocities;
+        if (tracksUsed.size() > 1) ev["k"] = keyTracks;
+        if (folds) ev["f"] = keyFolds;
         events.append(ev);
         ++c.events;
         i = to;
     }
     c.text = text;
     c.seconds = file.seconds();
-    QJsonArray trackNames;
+    QJsonArray trackNames, trackList;
     for (const Track& t : file.tracks) if (o.tracks.isEmpty() || o.tracks.contains(t.index)) trackNames.append(t.name);
+    for (const Track& t : file.tracks)
+        if (tracksUsed.contains(t.index)) trackList.append(QJsonObject{{"i", t.index}, {"n", t.name}});
     c.timing = QJsonObject{{"source", "midi"}, {"version", Timing::kKeyLengths}, {"file", sourceName}, {"division", file.division},
-                           {"textHash", Timing::textHash(text)}, {"tracks", trackNames}, {"events", events}};
-    if (c.folded) c.warnings << QStringLiteral("%1 note%2 outside C2–C7 moved by octaves to fit").arg(c.folded).arg(c.folded == 1 ? "" : "s");
-    if (c.dropped) c.warnings << QStringLiteral("%1 note%2 outside C2–C7 left out").arg(c.dropped).arg(c.dropped == 1 ? "" : "s");
+                           {"textHash", Timing::textHash(text)}, {"tracks", trackNames}, {"trackList", trackList}, {"events", events}};
+    if (o.keys != 61) c.timing["keys"] = o.keys;
+    const QString range = Options::keyRangeText(o.keys).section(QLatin1String(", "), 1);
+    if (c.folded) c.warnings << QStringLiteral("%1 note%2 outside %3 moved by octaves to fit").arg(c.folded).arg(c.folded == 1 ? "" : "s").arg(range);
+    if (c.dropped) c.warnings << QStringLiteral("%1 note%2 outside %3 left out").arg(c.dropped).arg(c.dropped == 1 ? "" : "s").arg(range);
+    if (beyond)
+        c.warnings << QStringLiteral("%1 note%2 beyond the game's 61 keys shown an octave in — MIDI output with 88 Keys on plays %3 where %4")
+                          .arg(beyond).arg(beyond == 1 ? "" : "s").arg(beyond == 1 ? "it" : "them").arg(beyond == 1 ? "it is" : "they are");
     return c;
 }
 
 QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const QString& name, int holdMs) {
-    constexpr int ppq = 480, tempo = 500000;   // 120 bpm: 1 ms = 0.96 ticks
+    constexpr int ppq = 480, tempo = 500000;
     struct Ev { qint64 tick; bool on; int pitch; int velocity; };
     QVector<Ev> evs;
     auto ticks = [](qint64 ms) { return ms * ppq * 1000 / tempo; };
@@ -379,7 +411,6 @@ QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const Q
                 const int key = Notation::pitchOf(e.steps[s].keys[k]);
                 if (key < 0) continue;
                 const qint64 at = n.startMs + n.automatic.stepOffsetMs.value(s) + n.automatic.keyOffsetMs.value(s).value(k);
-                // A key with a length of its own keeps it; else a chord's keys last as long as it does.
                 const int own = n.keyDurationMs.value(s).value(k, -1);
                 const qint64 len = own >= 0 ? std::max(holdMs, own) : e.steps.size() == 1 ? std::max(holdMs, n.durationMs) : holdMs;
                 evs.push_back({ticks(at), true, key + 36, velocity});
@@ -387,7 +418,7 @@ QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const Q
             }
     }
     std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
-        return a.tick != b.tick ? a.tick < b.tick : (!a.on && b.on);   // offs before ons at the same tick
+        return a.tick != b.tick ? a.tick < b.tick : (!a.on && b.on);
     });
     QByteArray track;
     auto varLen = [&](quint32 v) {
@@ -419,4 +450,4 @@ QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const Q
     return out;
 }
 
-} // namespace Midi
+}

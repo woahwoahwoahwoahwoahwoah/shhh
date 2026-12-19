@@ -148,8 +148,6 @@ function drawSky() {
 }
 new ResizeObserver(drawSky).observe(sky);
 
-// The Download button: the latest release's Windows zip, straight from GitHub. Until GitHub
-// answers (or if it can't), the button opens the latest release's page instead.
 const downloadLink = document.querySelector("#download-link");
 const downloadNote = document.querySelector("#download-note");
 fetch("https://api.github.com/repos/woahwoahwoahwoahwoahwoah/shhh/releases/latest", {

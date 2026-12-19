@@ -1,6 +1,5 @@
 #include "AudioReaderPage.h"
 #include "EngineChoice.h"
-#include "YouTubeCard.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
 #include "core/audio/Analysis.h"
@@ -26,20 +25,12 @@ using namespace Audio;
 using TranscribeUi::label;
 
 namespace {
-// A link dragged from the browser, or copied there.
-QString linkIn(const QMimeData* m) {
-    if (!m) return {};
-    for (const QUrl& u : m->urls()) if (!u.isLocalFile() && YouTube::parse(u.toString()).isValid()) return u.toString();
-    const QString text = m->hasText() ? m->text().trimmed() : QString();
-    return text.size() < 400 && YouTube::looksLikeLink(text) && YouTube::parse(text).isValid() ? text : QString();
-}
-
 QStringList keyNames() {
     QStringList names;
     for (int m = kLowestMidi; m <= kHighestMidi; ++m) names << noteName(m);
     return names;
 }
-} // namespace
+}
 
 AudioReaderPage::AudioReaderPage()
     : ReaderPage({QStringLiteral("audio"), QStringLiteral("Audio Reader"),
@@ -48,14 +39,12 @@ AudioReaderPage::AudioReaderPage()
     build();
 }
 
-// =============================================================== start view
 QWidget* AudioReaderPage::buildStart() {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(16);
 
-    // The recording.
     auto* zone = new TranscribeUi::DropZone;
     m_dropZone = zone;
     {
@@ -97,7 +86,6 @@ QWidget* AudioReaderPage::buildStart() {
     }
     v->addWidget(zone);
 
-    // Who listens (beside the review too, where a reading can be made again with the other).
     m_engines = new EngineChoice(QStringLiteral("audio"), false, m_settings.engine);
     connect(m_engines, &EngineChoice::changed, this, [this](Engine e) {
         m_settings.engine = e;
@@ -111,21 +99,6 @@ QWidget* AudioReaderPage::buildStart() {
     m_headSlot->setContentsMargins(0, 0, 0, 0);
     m_headSlot->addWidget(m_engines);
     v->addLayout(m_headSlot);
-
-    // Or a YouTube link: heard while it plays, then read the same way.
-    m_youTube = new YouTubeCard;
-    m_youTube->blocked = [this] {
-        if (const QString why = busy(); !why.isEmpty()) return why;
-        QString why;
-        return m_engines->ready(&why) ? QString() : why;
-    };
-    connect(m_youTube, &YouTubeCard::listeningStarted, this, [this] { pause(); });
-    connect(m_youTube, &YouTubeCard::heard, this, [this](const QString& path, const QString&) {
-        QString err;
-        if (!startFile(path, &err)) { QFile::remove(path); m_youTube->showProblem(err); return; }
-        m_fromLink = true;
-    });
-    v->addWidget(m_youTube);
 
     m_settingsBox = buildSettings();
     m_startSlot = new QVBoxLayout;
@@ -227,7 +200,6 @@ void AudioReaderPage::addFinding(QVBoxLayout* v) {
     refreshFinding();
 }
 
-// The rows that suit the engine: the one that read what's open, or the one that will read the next.
 void AudioReaderPage::refreshFinding() {
     const bool advanced = m_view == View::Review ? m_t.source == QLatin1String("advanced") : m_settings.engine == Engine::Advanced;
     for (QWidget* r : m_legacyRows) r->setVisible(!advanced);
@@ -253,7 +225,6 @@ void AudioReaderPage::setEngine(Engine e) {
     refreshFinding();
 }
 
-// ================================================================= reading
 void AudioReaderPage::chooseFile() {
     const QString start = Paths::settings().value("audioReader/lastFolder", QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).toString();
     const QString path = QFileDialog::getOpenFileName(window(), QStringLiteral("Choose a recording"), start, mediaFilter());
@@ -269,7 +240,6 @@ bool AudioReaderPage::startFile(const QString& path, QString* error) {
     QString why;
     if (!m_engines->ready(&why)) { if (error) *error = why; return false; }
     if (!recordId().isEmpty()) closeReview();
-    m_fromLink = false;
     return begin(path, {}, error);
 }
 
@@ -301,26 +271,15 @@ bool AudioReaderPage::finishedEmpty() {
         EngineChoice::remember(job()->record().seconds / (job()->elapsedMs() / 1000.0));
         m_engines->refresh();
     }
-    if (!m_fromLink || !job()->transcription().isEmpty()) return false;
-    // Heard, but not a note in it: said, rather than an empty transcription to look at.
-    const Record r = job()->record();
-    const QStringList limits = job()->transcription().limits;
-    Store::instance().remove(r.id);
-    reading()->deleteLater();
-    rebuildHistory();
-    showView(View::Start);
-    m_youTube->showProblem(QStringLiteral("The video was heard (%1:%2), but no piano notes were found in it. %3").arg(int(r.seconds) / 60).arg(int(r.seconds) % 60, 2, 10, QLatin1Char('0'))
-                               .arg(limits.isEmpty() ? QStringLiteral("Is it piano music? Detection, under Finding notes, can be raised for a quiet recording") : limits.first()));
-    return true;
+    return false;
 }
 
-// ================================================================== review
 void AudioReaderPage::loaded() {
     m_heardNotes = Heard{};
     if (m_t.source == QLatin1String("advanced")) Store::instance().loadHeard(recordId(), &m_heardNotes);
     m_reanalyze->setEnabled(canFindAgain());
     m_engines->setReadBy(engineTitle(m_t.source == QLatin1String("advanced") ? Engine::Advanced : Engine::Legacy));
-    QTimer::singleShot(0, this, [this] { refreshFinding(); });   // (once the review shows)
+    QTimer::singleShot(0, this, [this] { refreshFinding(); });
 }
 
 void AudioReaderPage::closing() {
@@ -335,13 +294,4 @@ bool AudioReaderPage::canFindAgain() const {
 
 Transcription AudioReaderPage::findAgain() const {
     return m_t.source == QLatin1String("advanced") ? refine(m_heardNotes, m_act, m_wave, m_settings, m_t.duration) : analyze(m_act, m_wave, m_settings);
-}
-
-// ============================================================ drag and drop
-bool AudioReaderPage::takes(const QMimeData* m) const { return ReaderPage::takes(m) || (view() == View::Start && !linkIn(m).isEmpty()); }
-
-void AudioReaderPage::drop(const QMimeData* m) {
-    if (ReaderPage::takes(m)) { ReaderPage::drop(m); return; }
-    m_youTube->setLink(linkIn(m));
-    ensureWidgetVisible(m_youTube);
 }

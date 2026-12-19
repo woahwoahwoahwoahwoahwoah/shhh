@@ -34,16 +34,23 @@ SourceTiming sourceFor(const QJsonObject& timing, const QString& text, int event
         QVector<qint64> lengths;
         for (const QJsonValue& l : e.value("l").toArray()) lengths << qint64(l.toDouble());
         s.keyHeldUs << lengths;
+        auto ints = [&](const char* key) {
+            QVector<int> out;
+            for (const QJsonValue& x : e.value(QLatin1String(key)).toArray()) out << x.toInt();
+            return out;
+        };
+        s.keyVelocity << ints("kv");
+        s.keyTrack << ints("k");
+        s.keyFold << ints("f");
     }
+    for (const QJsonValue& t : timing.value("trackList").toArray())
+        s.tracks << SourceTiming::Track{t.toObject().value("i").toInt(), t.toObject().value("n").toString()};
     s.source = timing.value("source").toString("midi");
     s.valid = true;
     return s;
 }
 
 QStringList noteIds(const QString& text, const Notation::Sheet& sheet) {
-    // Called for every plan and every edit: no regular expression per note (that was most of
-    // the time a big sheet took). The whitespace taken out is exactly what "\s" matched before
-    // — tab, line feed, vertical tab, form feed, carriage return and space — so ids never change.
     QStringList ids;
     ids.reserve(sheet.events.size());
     QHash<QString, int> seen;
@@ -127,7 +134,6 @@ int applyRules(int value, const QVector<HumanizerRule>& rules, HumanizerRule::Ta
     return value;
 }
 
-// Random variation, scaled by the Humanizer's intensity (100 = as set, 0 = none).
 int vary(int value, int ms, int percent, quint64 seed, QStringList* why, int intensity = 100) {
     int delta = 0;
     if (ms > 0) delta += seededRange(seed, -ms, ms);
@@ -137,7 +143,6 @@ int vary(int value, int ms, int percent, quint64 seed, QStringList* why, int int
     return value + delta;
 }
 
-// Offsets inside one press: run steps and chord spread.
 void performance(const Notation::Event& e, int eventIndex, const DelayPattern& run, const DelayPattern& roll,
                  const QVector<HumanizerRule>& rules, const NoteOverride& ov, int variationMs, quint64 seed,
                  const Context& ctx, Perf* out, int intensity, int chordVariationMs = 0) {
@@ -161,9 +166,6 @@ void performance(const Notation::Event& e, int eventIndex, const DelayPattern& r
                 int g = ov.rollMs >= 0 ? ov.rollMs : roll.at(k - 1, mixSeed(seed ^ 0xB0BBull ^ (quint64(eventIndex) << 24) ^ quint64(s) << 8));
                 if (ov.rollMs < 0) g = applyRules(g, rules, HumanizerRule::Target::Roll, ctx, nullptr);
                 if (g > 0) g = vary(g, stepVar / 4, 0, mixSeed(seed ^ 0xC0DEull ^ (quint64(eventIndex) << 12) ^ quint64(k)), nullptr, intensity);
-                // Chord variation: each key after the first comes a little later, by a random
-                // amount up to the setting — never earlier, so the keys keep their order and the
-                // first key is always exactly on time.
                 if (chordVariationMs > 0 && ov.rollMs < 0)
                     g = std::max(0, g) + int(qint64(seededRange(mixSeed(seed ^ 0xC40Dull ^ (quint64(eventIndex) << 14) ^ quint64(s) << 6 ^ quint64(k)),
                                                                 0, chordVariationMs)) * std::clamp(intensity, 0, 200) / 100);
@@ -178,11 +180,8 @@ void performance(const Notation::Event& e, int eventIndex, const DelayPattern& r
         out->why << QStringLiteral("chord spread over %1 ms").arg(out->keyOffsetMs.value(0).last());
 }
 
-} // namespace
+}
 
-// How demanding the passage around each note is, 0 (easy) to 1 (hard): how many notes come
-// in a short time, how many keys they press at once, and how uneven their timing is — over
-// the six notes before and after it.
 QVector<double> difficulty(const Plan& plan, const QVector<Notation::Event>& events) {
     const int count = int(plan.notes.size());
     QVector<double> out(count, 0.0);
@@ -200,7 +199,7 @@ QVector<double> difficulty(const Plan& plan, const QVector<Notation::Event>& eve
         if (hi > lo) {
             const double span = std::max<qint64>(1, plan.notes[hi].startMs - plan.notes[lo].startMs);
             const double perSecond = (hi - lo) * 1000.0 / span;
-            density = std::clamp((perSecond - 2.5) / 7.5, 0.0, 1.0);   // 2.5 notes a second is easy, 10 is hard
+            density = std::clamp((perSecond - 2.5) / 7.5, 0.0, 1.0);
             double sum = 0, sq = 0;
             for (int j = lo + 1; j <= hi; ++j) {
                 const double g = double(plan.notes[j].startMs - plan.notes[j - 1].startMs);
@@ -218,7 +217,6 @@ QVector<double> difficulty(const Plan& plan, const QVector<Notation::Event>& eve
 }
 
 namespace {
-// Playback speed: every time inside a press shrinks or grows with it.
 void scalePerf(Perf* p, int speed) {
     if (speed == 100) return;
     auto sc = [speed](int v) { return int(qint64(v) * 100 / speed); };
@@ -230,7 +228,6 @@ void scalePerf(Perf* p, int speed) {
 
 bool isChord(const Notation::Event& e) { return !e.run && !e.steps.isEmpty() && e.steps.first().keys.size() > 1; }
 
-// Every key down for its own time (at least 10 ms, as every length); the press's length is the longest.
 void holdEach(Perf* p, QVector<QVector<int>> lengths, int most) {
     int longest = 0;
     bool differ = false;
@@ -244,21 +241,19 @@ void holdEach(Perf* p, QVector<QVector<int>> lengths, int most) {
     p->keyHoldMs = differ ? lengths : QVector<QVector<int>>();
 }
 
-// "500 ms", or from the shortest to the longest key: "200–500 ms".
 QString spanText(const Perf& p) {
     int least = p.holdMs;
     for (const auto& keys : p.keyHoldMs) for (int l : keys) least = std::min(least, l);
     return least == p.holdMs ? QStringLiteral("%1 ms").arg(p.holdMs) : QStringLiteral("%1–%2 ms").arg(least).arg(p.holdMs);
 }
 
-// When a note presses a key, in the plan's time (-1: it doesn't).
 qint64 pressOf(const NotePlan& n, const Notation::Event& e, QChar key) {
     for (int s = 0; s < e.steps.size(); ++s)
         for (int k = 0; k < e.steps[s].keys.size(); ++k)
             if (e.steps[s].keys[k] == key) return n.startMs + n.automatic.stepOffsetMs.value(s) + n.automatic.keyOffsetMs.value(s).value(k);
     return -1;
 }
-} // namespace
+}
 
 QVector<Pattern> findPatterns(const QStringList& notes, int minLength, int maxLength) {
     QVector<Pattern> out;
@@ -273,14 +268,13 @@ QVector<Pattern> findPatterns(const QStringList& notes, int minLength, int maxLe
             if (!free) continue;
             const QString key = notes.mid(i, len).join(QChar(0x1F));
             auto& v = starts[key];
-            if (!v.isEmpty() && i < v.last() + len) continue;   // occurrences don't overlap
+            if (!v.isEmpty() && i < v.last() + len) continue;
             if (v.isEmpty()) order << key;
             v << i;
         }
         for (const QString& key : order) {
             const QVector<int>& v = starts[key];
             if (v.size() < 2) continue;
-            // Taken by a longer pattern meanwhile (same length can't overlap itself).
             bool free = true;
             for (int s0 : v) for (int k = 0; k < len && free; ++k) free = !covered[s0 + k];
             if (!free) continue;
@@ -318,7 +312,6 @@ Plan resolve(const Input& in) {
     const bool useSource = in.source.valid && in.automatic.useSourceTiming;
     const int speed = std::clamp(in.speedPercent, 10, 1000);
     plan.sourceTiming = useSource;
-    // Profiles per note: a section's own, else the sheet's.
     auto autoFor = [&](int i) -> const AutoProfile& {
         for (const Section& s : in.sections) if (s.hasAuto && i >= s.first && i <= s.last) return s.automatic;
         return in.automatic;
@@ -327,7 +320,6 @@ Plan resolve(const Input& in) {
         for (const Section& s : in.sections) if (s.hasManual && i >= s.first && i <= s.last) return s.manual;
         return in.manual;
     };
-    // Repeated phrases: notes of a later occurrence take their random values from the first.
     bool anyConsistent = in.automatic.consistentPatterns || in.manual.consistentPatterns;
     for (const Section& s : in.sections) anyConsistent |= (s.hasAuto && s.automatic.consistentPatterns) || (s.hasManual && s.manual.consistentPatterns);
     QVector<int> source;
@@ -336,17 +328,13 @@ Plan resolve(const Input& in) {
         for (const auto& e : events) displays << e.display();
         source = patternSources(findPatterns(displays), int(events.size()));
     }
-    // Original timing: everything the Humanizer adds is left out (speed still applies).
     static const AutoProfile plainAuto = [] { AutoProfile p; p.minDelayMs = 0; p.maxDelayMs = 600000; return p; }();
     static const ManualProfile plainManual;
     const int last = std::max(1, int(events.size()) - 1);
-    // Per note, for the pass after the loop that fits lengths to the notes that follow.
     struct LengthRule { int mode = 0; int releaseGapMs = 0; int lastMs = 0; bool active = false; bool manualWritten = false; };
     QVector<LengthRule> lengthRules(events.size());
-    // Natural playing: a missed note (nothing plays) or a slip (a key next to the right one).
     const NaturalPlaying& nat = in.natural;
     auto roll = [&](quint64 salt, int i) { return seededRange(mixSeed(in.seed ^ salt ^ quint64(i) * 0x9E3779B97F4A7C15ull), 0, 9999); };
-    // One perf (one mode's press) missed: nothing plays, or (a slip) a key next to the right one.
     auto applyMiss = [&](Perf* perf, NaturalPlaying::Miss kind, const Notation::Event& e, int i, const QString& note) {
         const bool wrong = kind == NaturalPlaying::WrongKey
                         || (kind == NaturalPlaying::Either && seededRange(mixSeed(in.seed ^ 0x4D16ull ^ quint64(i)), 0, 1) == 1);
@@ -363,10 +351,8 @@ Plan resolve(const Input& in) {
         perf->wrongTo = to;
         perf->why << (perf->miss == 2 ? QStringLiteral("slip: %1 instead of %2").arg(to).arg(from) : QStringLiteral("missed (humanization)")) + note;
     };
-    QVector<int> missRolls(events.size(), -1);   // harder passages miss more: decided after the loop
+    QVector<int> missRolls(events.size(), -1);
     qint64 start = 0, originalStart = 0;
-    // Scaling gaps by a percentage carries what rounding leaves over to the next gap, so a sheet
-    // of thousands of notes doesn't drift from its true length.
     double tempoCarry = 0, speedCarry = 0;
     QString previousDisplay;
     int previousEnd = 0;
@@ -377,7 +363,6 @@ Plan resolve(const Input& in) {
         n.id = ids.value(i);
         n.display = e.display();
 
-        // What surrounds the note in the notation.
         Context ctx;
         ctx.index = i;
         ctx.first = i == 0;
@@ -398,16 +383,14 @@ Plan resolve(const Input& in) {
         const int si = in.sourceIndex.value(i, -1);
         const int prevSi = i > 0 ? in.sourceIndex.value(i - 1, -1) : -1;
 
-        // ---- automatic: the delay before this note
         const AutoProfile& sheetAuto = autoFor(i);
         const AutoProfile& a = in.original ? plainAuto : sheetAuto;
-        const int vi = a.consistentPatterns && !source.isEmpty() ? source[i] : i;   // index random values come from
+        const int vi = a.consistentPatterns && !source.isEmpty() ? source[i] : i;
         bool fromGroup = false;
         const NoteOverride autoOv = in.original ? NoteOverride{} : in.autoDelays.effective(n.id, &fromGroup);
         int base = 0;
         if (i > 0) {
             if (useSource && si >= 0 && prevSi >= 0) {
-                // From both notes' exact times, each rounded once: rounding never adds up over a sheet.
                 base = int(std::max<qint64>(0, std::llround(in.source.onsetUs[si] / 1000.0) - std::llround(in.source.onsetUs[prevSi] / 1000.0)));
                 n.gapWhy << QStringLiteral("%1 ms in the MIDI file").arg(base);
             } else {
@@ -460,7 +443,6 @@ Plan resolve(const Input& in) {
             const int clamped = std::clamp(gap, lo, hi);
             if (clamped != gap) n.gapWhy << QStringLiteral("limited to %1").arg(clamped);
             gap = clamped;
-            // The note's own speed (a value, or a point on a speed curve across notes).
             if (autoOv.speedPercent > 0 && autoOv.speedPercent != 100) {
                 gap = int(qint64(gap) * 100 / autoOv.speedPercent);
                 n.gapWhy << QStringLiteral("%1 speed %2% → %3").arg(fromGroup ? "group" : "note").arg(autoOv.speedPercent).arg(gap);
@@ -472,8 +454,6 @@ Plan resolve(const Input& in) {
                 n.gapWhy << QStringLiteral("speed %1% → %2").arg(speed).arg(gap);
             }
         }
-        // Humanization, each mode its own: Automatic's a hesitation now and then and a tempo that
-        // wanders a little; Manual's (below) a hesitation after the press.
         const bool natural = nat.enabled && !in.original;
         const bool manualNatural = nat.manual.enabled && !in.original;
         auto chance = [&](quint64 salt, int percent) {
@@ -502,8 +482,6 @@ Plan resolve(const Input& in) {
         performance(e, vi, a.run, a.roll, a.rules, autoOv, a.variationMs, in.seed, ctx, &n.automatic, a.intensity, a.chordVariationMs);
         if (autoOv.speedPercent > 0) scalePerf(&n.automatic, autoOv.speedPercent);
         scalePerf(&n.automatic, speed);
-        // A chord or a {group} from a MIDI file: each key when the file has it, not all at once or
-        // evenly spaced (a run speed you gave the note itself comes first).
         int keyCount = 0;
         for (const auto& st : e.steps) keyCount += int(st.keys.size());
         if (useSource && si >= 0 && si < in.source.keyOffsetUs.size() && keyCount > 0
@@ -516,7 +494,7 @@ Plan resolve(const Input& in) {
             int at = 0;
             for (int s = 0; s < e.steps.size(); ++s) {
                 const int count = int(e.steps[s].keys.size());
-                int from = e.run ? std::numeric_limits<int>::max() : 0;   // a chord starts with the note
+                int from = e.run ? std::numeric_limits<int>::max() : 0;
                 for (int k = 0; k < count && e.run; ++k) from = std::min(from, ms(at + k));
                 QVector<int>& keys = n.automatic.keyOffsetMs[s];
                 keys.resize(count);
@@ -533,7 +511,6 @@ Plan resolve(const Input& in) {
             n.automatic.why << QStringLiteral("%1 struck %2×").arg(fromGroup ? "group" : "note").arg(autoOv.strikes);
         }
         if (autoOv.holdMs >= 0) n.automatic.why << QStringLiteral("%1 key hold %2 ms").arg(fromGroup ? "group" : "note").arg(autoOv.holdMs);
-        // The Automatic Humanizer's note length (a note's own key hold comes first).
         if (autoOv.holdMs < 0 && !in.original) {
             const NoteLength mode = NoteLength(sheetAuto.lengthMode);
             if (mode == NoteLength::Fixed) {
@@ -554,7 +531,6 @@ Plan resolve(const Input& in) {
             lr.active = mode != NoteLength::Profile || sheetAuto.lengthVariationMs > 0;
             n.automatic.ownLength = lr.active;
         } else if (autoOv.holdMs < 0) {
-            // Original timing: no Humanizer, but notes still sound for the length the sheet gives them.
             lengthRules[i].mode = int(NoteLength::AsWritten);
             lengthRules[i].active = true;
             n.automatic.ownLength = true;
@@ -562,7 +538,6 @@ Plan resolve(const Input& in) {
         lengthRules[i].releaseGapMs = sheetAuto.releaseGapMs;
         lengthRules[i].lastMs = sheetAuto.lengthMs;
 
-        // ---- manual: what happens inside the press
         const ManualProfile& m = in.original ? plainManual : manualFor(i);
         const int mvi = m.consistentPatterns && !source.isEmpty() ? source[i] : i;
         bool manualFromGroup = false;
@@ -582,8 +557,6 @@ Plan resolve(const Input& in) {
         if (const int sp = manOv.speedPercent > 0 ? manOv.speedPercent : autoOv.speedPercent; sp > 0) scalePerf(&n.manual, sp);
         scalePerf(&n.manual, speed);
         if (speed != 100 && n.manual.pressMs > 0) n.manual.why << QStringLiteral("speed %1%").arg(speed);
-        // The note's own length applies in Manual too: a Manual setting first, else the one
-        // the note (or its group) has for playback, else the playback profile's.
         n.manual.ownLength = manOv.holdMs >= 0 || autoOv.holdMs >= 0;
         if (manOv.holdMs >= 0) {
             n.manual.holdMs = manOv.holdMs;
@@ -593,14 +566,12 @@ Plan resolve(const Input& in) {
             n.manual.why << QStringLiteral("%1 length %2 ms").arg(fromGroup ? "group" : "note").arg(autoOv.holdMs);
         } else {
             n.manual.holdMs = in.holdMs;
-            // The Manual Humanizer's note length.
             if (!in.original) {
                 if (NoteLength(m.lengthMode) == NoteLength::Fixed) {
                     n.manual.holdMs = m.lengthMs;
                     n.manual.why << QStringLiteral("length %1 ms").arg(m.lengthMs);
                     n.manual.ownLength = true;
                 }
-                // As written: set once every note's place is known (below).
                 if (NoteLength(m.lengthMode) == NoteLength::AsWritten) {
                     lengthRules[i].manualWritten = true;
                     n.manual.ownLength = true;
@@ -615,16 +586,21 @@ Plan resolve(const Input& in) {
                 }
             }
         }
-        // Struck more than once: the Manual setting first, else the note's own for playback.
         if (manOv.strikes >= 1) n.manual.strikes = manOv.strikes;
         else if (autoOv.strikes >= 1) n.manual.strikes = autoOv.strikes;
         if (n.manual.strikes) n.manual.why << QStringLiteral("struck %1×").arg(n.manual.strikes);
+        {
+            const NoteOverride a = in.original ? in.autoDelays.effective(n.id) : autoOv;
+            const NoteOverride m = in.original ? in.manualDelays.effective(n.id) : manOv;
+            n.automatic.velocity = std::max(0, a.velocity);
+            n.manual.velocity = m.velocity >= 1 ? m.velocity : std::max(0, a.velocity);
+            if (n.automatic.velocity) n.automatic.why << QStringLiteral("velocity %1").arg(n.automatic.velocity);
+            if (n.manual.velocity) n.manual.why << QStringLiteral("velocity %1").arg(n.manual.velocity);
+        }
         n.hasOverride = !autoOv.isEmpty() || !manOv.isEmpty();
-        // Humanization: a missed or wrong key, a key struck twice by accident — Automatic's and
-        // Manual's own chances, from the same roll of the dice for a note.
         if (natural || manualNatural) {
             const int r = roll(0x4D15ull, i);
-            if (nat.difficultyMisses || nat.manual.difficultyMisses) missRolls[i] = r;   // decided after the loop
+            if (nat.difficultyMisses || nat.manual.difficultyMisses) missRolls[i] = r;
             if (natural && !nat.difficultyMisses && r < nat.missPercent * 100) applyMiss(&n.automatic, nat.miss, e, i, QString());
             if (manualNatural && !nat.manual.difficultyMisses && r < nat.manual.missPercent * 100) applyMiss(&n.manual, nat.manual.miss, e, i, QString());
             const int d = roll(0x2B2Bull, i);
@@ -643,11 +619,9 @@ Plan resolve(const Input& in) {
             n.manual.why << QStringLiteral("hesitation +%1").arg(wait);
         }
 
-        // Duration: the note's own key hold, else the MIDI note's, else how long the keys are down.
         if (useSource && si >= 0) n.velocity = in.source.velocity.value(si, -1);
         if (autoOv.holdMs < 0 && useSource && si >= 0) {
             n.durationMs = int(std::max<qint64>(1, in.source.durationUs.value(si) / 1000 * 100 / speed));
-            // Each key of a chord or a group for its own length, when the file's are known.
             const QVector<qint64>& own = in.source.keyHeldUs.value(si);
             if (in.keyLengths && keyCount > 1 && own.size() == keyCount) {
                 int at = 0;
@@ -663,8 +637,6 @@ Plan resolve(const Input& in) {
         previousDisplay = n.display;
         previousEnd = e.start + e.length;
     }
-    // Lengths that depend on the next note: "until the next note", and a key that would still
-    // be down when the next note presses it again — its release comes first, by the release gap.
     for (int i = 0; i < plan.notes.size(); ++i) {
         const LengthRule& lr = lengthRules[i];
         NotePlan& n = plan.notes[i];
@@ -673,11 +645,9 @@ Plan resolve(const Input& in) {
         const qint64 room = hasNext ? plan.notes[i + 1].startMs - lr.releaseGapMs - lastPress : 0;
         const int si = in.sourceIndex.value(i, -1);
         const bool midi = useSource && si >= 0;
-        // The length the sheet gives the note: the MIDI note's, else until the next note.
         const qint64 heldUs = midi && in.source.heldUs.value(si) > 0 ? in.source.heldUs.value(si) : in.source.durationUs.value(si);
         const int written = midi ? int(std::clamp<qint64>(heldUs / 1000 * 100 / speed, 10, 60000))
                           : hasNext ? int(std::clamp<qint64>(room, 10, 60000)) : lr.lastMs;
-        // A chord's or a group's keys for their own lengths, when the file's are known.
         const bool ownKeys = midi && !n.keyDurationMs.isEmpty();
         if (lr.manualWritten && ownKeys) {
             holdEach(&n.manual, n.keyDurationMs, 10000);
@@ -688,8 +658,6 @@ Plan resolve(const Input& in) {
         }
         if (!lr.active) continue;
         if (NoteLength(lr.mode) == NoteLength::AsWritten && midi && (ownKeys || (in.keyLengths && in.source.keyLengths && isChord(events[i])))) {
-            // Each key for as long as the file has it; only a key the next note plays again is let
-            // go early, before it does.
             QVector<QVector<int>> lengths = n.keyDurationMs;
             if (!ownKeys) for (const auto& st : events[i].steps) lengths << QVector<int>(st.keys.size(), written);
             holdEach(&n.automatic, lengths, 60000);
@@ -711,7 +679,6 @@ Plan resolve(const Input& in) {
         } else if (NoteLength(lr.mode) == NoteLength::AsWritten) {
             n.automatic.holdMs = written;
             n.automatic.why << QStringLiteral("held for its written length (%1 ms%2)").arg(written).arg(midi ? ", from the MIDI file" : "");
-            // A MIDI note can run into the same key's next note: let it go first.
             if (midi && hasNext && written > room) {
                 QSet<QChar> mine;
                 for (const auto& st : events[i].steps) for (QChar c : st.keys) mine.insert(c);
@@ -735,17 +702,14 @@ Plan resolve(const Input& in) {
         }
         if (!midi) n.durationMs = n.automatic.lengthMs() + n.automatic.holdMs;
     }
-    // Harder passages miss more: the miss chance of each note grows with how demanding the
-    // notes around it are, measured once every note's time is known — for each mode that asks.
     const bool autoHard = nat.enabled && nat.difficultyMisses && nat.missPercent > 0;
     const bool manualHard = nat.manual.enabled && nat.manual.difficultyMisses && nat.manual.missPercent > 0;
     if (!in.original && (autoHard || manualHard)) {
         const QVector<double> hard = difficulty(plan, events);
         auto decide = [&](Perf* perf, int i, int percent, int strength, NaturalPlaying::Miss kind) {
-            // Easy passages (below 0.15) keep the chance exactly as set; harder ones raise it.
             const double over = std::max(0.0, (hard.value(i) - 0.15) / 0.85);
             const double factor = 1.0 + strength / 100.0 * 2.0 * over;
-            const int limit = std::min(percent * 300, 2500);   // never past 3× the set chance, or 25%
+            const int limit = std::min(percent * 300, 2500);
             const int threshold = std::min(int(std::lround(percent * 100 * factor)), limit);
             if (missRolls[i] >= threshold) return;
             applyMiss(perf, kind, events[i], i, factor >= 1.05 ? QStringLiteral(" — a harder passage, ×%1").arg(factor, 0, 'f', 1) : QString());
@@ -764,4 +728,4 @@ Plan resolve(const Input& in) {
     return plan;
 }
 
-} // namespace Timing
+}

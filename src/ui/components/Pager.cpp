@@ -13,8 +13,6 @@
 #include <algorithm>
 
 namespace {
-// The page number, typed in place: as wide as its digits, centered, Enter to go. No outline: a
-// soft pill like the size beside it, ringed in the accent only while you type in it.
 class PageField : public QLineEdit {
 public:
     PageField() {
@@ -87,8 +85,6 @@ Pager::Pager(const QString& settingsKey, bool compact, QWidget* parent) : QWidge
     connect(m_sizes, &Dropdown::changed, this, [this](const QString& v) { setPageSize(v.toInt()); });
     m_actions = new QHBoxLayout;
     m_actions->setSpacing(4);
-    // One line, centered, every part on one middle line and one height: the page and its
-    // arrows, then — set apart — the page size.
     for (QWidget* w : {static_cast<QWidget*>(m_prev), static_cast<QWidget*>(m_next)}) w->setFixedHeight(PageField::kRowHeight);
     h->addStretch(1);
     h->addWidget(m_prev, 0, Qt::AlignVCenter);
@@ -130,7 +126,6 @@ bool Pager::submitTypedPage() {
     const int typed = m_field->text().trimmed().toInt(&ok);
     const int pages = pageCount();
     if (!ok || typed < 1 || typed > pages) {
-        // Not a page there is: back to the page shown, and why.
         if (!m_field->text().trimmed().isEmpty() && isVisible())
             QToolTip::showText(m_field->mapToGlobal(QPoint(0, m_field->height())),
                                pages == 1 ? QStringLiteral("There's only one page") : QStringLiteral("Pages go from 1 to %1").arg(pages), m_field);
@@ -144,7 +139,6 @@ bool Pager::submitTypedPage() {
 void Pager::setPageSize(int size) {
     size = std::clamp(size, 1, kMaxSize);
     if (size == m_size) return;
-    // The first item shown stays on the page shown.
     const int firstShown = first();
     m_size = size;
     Paths::settings().setValue(m_key, size);
@@ -159,7 +153,6 @@ void Pager::addAction(QWidget* w) {
     m_actions->addWidget(w);
 }
 
-// The size choices, with the size in use among them (one saved earlier stays a choice).
 void Pager::syncSizes() {
     QList<int> sizes = sizeChoices();
     if (!sizes.contains(m_size)) {

@@ -4,9 +4,6 @@
 #include <QStandardPaths>
 #include <QString>
 
-// Local storage layout: %LOCALAPPDATA%\shhh\{settings.ini, sheets\}
-// SHHH_DATA_DIR overrides the location (used by the test suite). The sheets folder can be
-// another one of your choosing (Settings › Application, "sheets/folder").
 namespace Paths {
 
 inline QString dataDir() {
@@ -33,8 +30,6 @@ inline QSettings& settings() {
 
 inline QString defaultSheetsDir() { return QDir(dataDir()).filePath(QStringLiteral("sheets")); }
 
-// Your sheets: the folder you chose, else the one in the data folder. A chosen folder that
-// can't be reached now (a drive that isn't there) falls back to the default, never to nothing.
 inline QString sheetsDir() {
     const QString chosen = settings().value(QStringLiteral("sheets/folder")).toString();
     if (!chosen.isEmpty() && (QDir(chosen).exists() || QDir().mkpath(chosen))) return QDir(chosen).absolutePath();
@@ -43,4 +38,4 @@ inline QString sheetsDir() {
 }
 inline bool sheetsDirIsCustom() { return !settings().value(QStringLiteral("sheets/folder")).toString().isEmpty(); }
 
-} // namespace Paths
+}

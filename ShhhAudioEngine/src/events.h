@@ -4,8 +4,6 @@
 #include <fstream>
 
 namespace ShhhAudioEngine {
-// TensorBoard scalar events use the TFRecord framing format and the simple_value
-// field of Summary.Value. Only the scalar subset of the protobuf schema is needed.
 class Events {
     std::ofstream file;
     static uint32_t checksum(const std::string& bytes) {
@@ -57,4 +55,4 @@ class Events {
         record(step, field(0x2a, summary));
     }
 };
-} // namespace ShhhAudioEngine
+}

@@ -35,13 +35,11 @@ struct Prediction {
 struct Attributes {
     Tensor velocities, times, tracks;
 };
-// One workspace per transcription, never shared between models or training steps.
 struct InferenceWorkspace {
     Tensor windows, inputPosition, frequencyPosition, targetPosition;
     Tensor scoreTile;
     std::vector<float> best;
     std::vector<int> next;
-    // With `measure` on, decode also works out how sure each interval is, in path order.
     struct Certainty {
         float presence, attack;
     };
@@ -53,7 +51,6 @@ struct InferenceWorkspace {
     std::vector<float> single, forward, backward, spans, terms;
     void weigh(const float* matrix, int frames, int first, const std::vector<Interval>& path);
 };
-// Joins the notes of overlapping segments into one recording's.
 class Stitcher {
     std::map<int, Notes> tracks;
     bool ablation;
@@ -80,7 +77,6 @@ class Model {
     bool training = false;
     Model(const Path& config, const Path& file, const std::string& deviceName);
     Prediction predict(const Tensor& audio) const;
-    // Audio layout [batch, channels, samples], times in seconds.
     Tensor logProbability(const Tensor& audio, const std::vector<Notes>& truth,
                           ValidationStats* stats = nullptr) const;
     Notes decode(const Prediction&, std::vector<int64_t>& starts, int64_t lastFrame,
@@ -102,4 +98,4 @@ class Model {
     SemiCRF pairwise(Tensor) const;
     Attributes attributes(const Tensor&, const Paths&) const;
 };
-} // namespace ShhhAudioEngine
+}

@@ -112,4 +112,4 @@ Notes sliceNotes(const Recording& recording, double begin, double length) {
     }
     return result;
 }
-} // namespace ShhhAudioEngine
+}

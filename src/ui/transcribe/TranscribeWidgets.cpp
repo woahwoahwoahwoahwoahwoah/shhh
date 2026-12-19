@@ -24,7 +24,6 @@ QLabel* label(const QString& text, int px, QFont::Weight weight, const char* ton
     return l;
 }
 
-// ------------------------------------------------------------- ClickLabel
 ClickLabel::ClickLabel(const QString& text, std::function<void()> onClick) : m_onClick(std::move(onClick)) {
     setText(text);
     setWordWrap(true);
@@ -42,7 +41,6 @@ void ClickLabel::keyPressEvent(QKeyEvent* e) {
 void ClickLabel::enterEvent(QEnterEvent*) { QFont f = font(); f.setUnderline(true); setFont(f); }
 void ClickLabel::leaveEvent(QEvent*) { QFont f = font(); f.setUnderline(false); setFont(f); }
 
-// --------------------------------------------------------------- DropZone
 DropZone::DropZone(QWidget* parent) : QWidget(parent) { setMinimumHeight(210); }
 void DropZone::setHot(bool on) {
     if (m_hot == on) return;
@@ -61,7 +59,6 @@ void DropZone::paintEvent(QPaintEvent*) {
     p.drawRoundedRect(r, 14 * t.radius, 14 * t.radius);
 }
 
-// ----------------------------------------------------------- ProgressLine
 ProgressLine::ProgressLine() { setFixedHeight(8); }
 void ProgressLine::setValue(double v) { m_value = std::clamp(v, 0.0, 1.0); update(); }
 void ProgressLine::setFailed(bool on) { m_failed = on; update(); }
@@ -78,7 +75,6 @@ void ProgressLine::paintEvent(QPaintEvent*) {
     p.drawRoundedRect(QRectF(0, 0, std::max(8.0, r.width() * m_value), r.height()), 4, 4);
 }
 
-// --------------------------------------------------------------- StageRow
 StageRow::StageRow(const QString& title) {
     auto* h = new QHBoxLayout(this);
     h->setContentsMargins(0, 4, 0, 4);
@@ -146,4 +142,4 @@ bool StageRow::eventFilter(QObject* o, QEvent* e) {
     return true;
 }
 
-} // namespace TranscribeUi
+}

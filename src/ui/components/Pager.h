@@ -7,14 +7,6 @@ class QLabel;
 class QLineEdit;
 class QHBoxLayout;
 
-// Pages of a long list, in one centered line: [Previous] Page [2] of 5 [Next]  Per page [7 ▾].
-// The page number is typed in place (Enter or leaving the field goes there; a page that doesn't
-// exist is refused, and the field shows the page you're on again). How many items a page holds
-// is a dropdown (kept in the settings under `settingsKey`; a size saved before that isn't one of
-// its choices stays one). The list asks for its range with first() and end() after setCount();
-// changed() says the page or its size changed. Extra controls (moving an item to another page)
-// go at the end of the line with addAction(). Compact: arrows instead of Previous and Next, for
-// a narrow column.
 class Pager : public QWidget {
     Q_OBJECT
 public:
@@ -23,20 +15,18 @@ public:
     static const QList<int>& sizeChoices();
     explicit Pager(const QString& settingsKey, bool compact = false, QWidget* parent = nullptr);
 
-    void setCount(int count);          // the items in the list now; the page stays in range
+    void setCount(int count);
     int count() const { return m_count; }
-    int page() const { return m_page; }            // from 0
+    int page() const { return m_page; }
     int pageSize() const { return m_size; }
-    int pageCount() const;                         // at least 1
-    int first() const { return m_page * m_size; }  // the first item of the page
-    int end() const;                               // one past its last item
+    int pageCount() const;
+    int first() const { return m_page * m_size; }
+    int end() const;
     int pageOf(int index) const { return m_size > 0 ? index / m_size : 0; }
-    void setPage(int page);            // clamped; changed() when it moves
-    void setPageSize(int size);        // 1–100, saved; changed()
-    void reset() { m_page = 0; sync(); }           // back to the first page, quietly (a new search, sort or filter)
+    void setPage(int page);
+    void setPageSize(int size);
+    void reset() { m_page = 0; sync(); }
     void addAction(QWidget* w);
-    // The page typed in the field: goes there if it exists; otherwise false and the field goes
-    // back to the page shown (what Enter and leaving the field do).
     bool submitTypedPage();
 
 signals:

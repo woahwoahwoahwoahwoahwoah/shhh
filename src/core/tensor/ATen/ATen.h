@@ -1,11 +1,4 @@
 #pragma once
-// The tensor operations ShhhAudioEngine is written with, for shhh itself: the engine's own source
-// (ShhhAudioEngine/src) is compiled into shhh against this instead of LibTorch, which doesn't link
-// with shhh's compiler and would add 250 MB. Same names, same meaning (PyTorch's documentation
-// describes them), on the CPU, for reading recordings: what only training needs says it isn't here.
-//
-// The heavy ones (linear layers, convolutions, attention) are in Kernels.inl, once for AVX2 and once
-// for any 64-bit PC; which one is used is decided while running.
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -78,7 +71,6 @@ struct TensorOptions {
     TensorOptions device(Device) const { return *this; }
 };
 
-// Gradients are never kept here; the switch exists because the engine asks for it.
 struct GradMode {
     static bool is_enabled() { return enabled(); }
     static bool& enabled() { static thread_local bool on = true; return on; }
@@ -92,7 +84,7 @@ private:
     bool was;
 };
 
-[[noreturn]] void unavailable(const char* what);     // an operation only training uses
+[[noreturn]] void unavailable(const char* what);
 [[noreturn]] void failed(const std::string& what);
 template <class... T> [[noreturn]] void failedWith(const T&... parts) {
     std::ostringstream s;
@@ -102,19 +94,16 @@ template <class... T> [[noreturn]] void failedWith(const T&... parts) {
 #define TORCH_CHECK(condition, ...) \
     do { if (!(condition)) ::at::failedWith(__VA_ARGS__); } while (false)
 
-// While one of these stands, the operations share the work over the PC's cores (at low priority, so
-// shhh's window stays quick) and reuse each other's memory; at its end both are let go. `stop`: set
-// it from any thread, and the operation under way ends by throwing Interrupted.
 struct Interrupted : std::runtime_error { Interrupted() : std::runtime_error("Cancelled") {} };
 class Session {
 public:
-    explicit Session(const std::atomic_bool* stop = nullptr, int threads = 0);   // 0: as many as the processor runs
+    explicit Session(const std::atomic_bool* stop = nullptr, int threads = 0);
     ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     static int cores();
-    static bool fast();              // this PC has AVX2 and FMA
-    static void useFast(bool on);    // false: the plain kernels, whatever the PC has (tests)
+    static bool fast();
+    static void useFast(bool on);
 };
 
 struct Storage;
@@ -157,7 +146,6 @@ public:
     }
     template <class T> T item() const { return static_cast<T>(number()); }
 
-    // Other views of the same numbers.
     Tensor select(int64_t d, int64_t i) const;
     Tensor operator[](int64_t i) const { return select(0, i); }
     Tensor narrow(int64_t d, int64_t start, int64_t length) const;
@@ -170,15 +158,14 @@ public:
     Tensor expand(const Shape& sizes) const;
     Tensor unfold(int64_t d, int64_t size, int64_t step) const;
     Tensor diagonal(int64_t offset = 0, int64_t a = 0, int64_t b = 1) const;
-    Tensor view(const Shape& sizes) const;       // only where the numbers lie right for it
+    Tensor view(const Shape& sizes) const;
     Tensor view_as(const Tensor& o) const { return view(o.m_sizes); }
-    Tensor reshape(const Shape& sizes) const;    // a view where that works, otherwise a copy
+    Tensor reshape(const Shape& sizes) const;
     Tensor flatten(int64_t from = 0, int64_t to = -1) const;
     Tensor unflatten(int64_t d, const Shape& sizes) const;
     std::vector<Tensor> split_with_sizes(const Shape& sizes, int64_t d = 0) const;
     Tensor detach() const { return *this; }
 
-    // Copies.
     Tensor contiguous() const { return is_contiguous() ? *this : clone(); }
     Tensor clone() const;
     Tensor cpu() const { return *this; }
@@ -190,7 +177,6 @@ public:
     const Tensor& fill_(double v) const;
     const Tensor& zero_() const { return fill_(0); }
 
-    // Number by number.
     Tensor cos() const;
     Tensor exp() const;
     Tensor log() const;
@@ -213,7 +199,6 @@ public:
     const Tensor& logical_and_(const Tensor& o) const;
     bool equal(const Tensor& o) const;
 
-    // Over dimensions.
     Tensor sum() const;
     Tensor sum(const Shape& dims, bool keep = false) const;
     Tensor mean(const Shape& dims, bool keep = false) const;
@@ -224,7 +209,6 @@ public:
     Tensor softmax(int64_t d) const;
     Tensor cumsum(int64_t d) const;
 
-    // Training only.
     const Tensor& uniform_(double, double) const { unavailable("uniform_"); }
     const Tensor& normal_(double = 0, double = 1) const { unavailable("normal_"); }
     const Tensor& tril_() const { unavailable("tril_"); }
@@ -246,7 +230,7 @@ private:
     void expect(ScalarType t) const { if (t != m_type) failed("Expected another type of number"); }
     double number() const;
     std::shared_ptr<Storage> m_storage;
-    Shape m_sizes, m_strides;      // strides in elements
+    Shape m_sizes, m_strides;
     int64_t m_offset = 0;
     ScalarType m_type = kFloat;
 };
@@ -268,21 +252,19 @@ Tensor operator<(const Tensor& a, double b);
 Tensor operator>(const Tensor& a, double b);
 std::ostream& operator<<(std::ostream& out, const Tensor& t);
 
-// Making tensors.
 Tensor empty(const Shape& sizes, TensorOptions o = {});
 inline Tensor empty_like(const Tensor& t) { return empty(t.sizes(), t.options()); }
 Tensor zeros(const Shape& sizes, TensorOptions o = {});
 Tensor arange(double end, TensorOptions o);
 Tensor arange(double start, double end, TensorOptions o);
-Tensor from_blob(void* data, const Shape& sizes, TensorOptions o);     // the numbers stay the caller's
+Tensor from_blob(void* data, const Shape& sizes, TensorOptions o);
 Tensor tensor(const std::vector<float>& v);
 Tensor tensor(const std::vector<int64_t>& v, TensorOptions o);
 Tensor cat(const TensorList& parts, int64_t d = 0);
 Tensor stack(const TensorList& parts, int64_t d = 0);
 std::vector<Tensor> meshgrid(const TensorList& axes, const std::string& indexing);
-Tensor constant_pad_nd(const Tensor& x, const Shape& pad);             // zeros; the last dimension's pair first
+Tensor constant_pad_nd(const Tensor& x, const Shape& pad);
 
-// The network.
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor& bias);
 Tensor matmul(const Tensor& a, const Tensor& b);
 Tensor& bmm_out(Tensor& out, const Tensor& a, const Tensor& b);
@@ -298,7 +280,6 @@ Tensor diag_embed(const Tensor& x);
 inline Tensor dropout(const Tensor& x, double, bool train) { if (train) unavailable("dropout"); return x; }
 inline Tensor feature_dropout(const Tensor& x, double p, bool train) { return dropout(x, p, train); }
 
-// Training only, or the reference network without weights.
 inline Tensor randn(const Shape&, TensorOptions = {}) { unavailable("randn"); }
 inline Tensor softplus(const Tensor&) { unavailable("softplus"); }
 inline Tensor logaddexp(const Tensor&, const Tensor&) { unavailable("logaddexp"); }
@@ -313,4 +294,4 @@ inline Tensor avg_pool2d(const Tensor&, const Shape&) { unavailable("avg_pool2d"
 inline Tensor batch_norm(const Tensor&, const Tensor&, const Tensor&, const Tensor&, const Tensor&, bool, double, double, bool) { unavailable("batch_norm"); }
 inline std::tuple<Tensor, Tensor> gru(const Tensor&, const Tensor&, const TensorList&, bool, int64_t, double, bool, bool, bool) { unavailable("gru"); }
 
-} // namespace at
+}

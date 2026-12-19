@@ -55,7 +55,7 @@ PlaybackSession fromJson(const QJsonObject& o) {
         if (s.intervalsMs.size() < PlaybackSession::kMaxIntervals) s.intervalsMs << std::max(0, v.toInt());
     return s;
 }
-} // namespace
+}
 
 PlaybackHistory& PlaybackHistory::instance() {
     static PlaybackHistory h;
@@ -68,7 +68,6 @@ PlaybackHistory::PlaybackHistory() {
     m_retention.setInterval(60 * 60 * 1000);
     connect(&m_retention, &QTimer::timeout, this, &PlaybackHistory::applyRetention);
     m_retention.start();
-    // A shorter retention takes effect as soon as it's chosen (Settings asks first).
     connect(&Preferences::instance(), &Preferences::changed, this, &PlaybackHistory::applyRetention);
 }
 
@@ -120,7 +119,7 @@ bool PlaybackHistory::save() const {
 }
 
 void PlaybackHistory::add(const PlaybackSession& session) {
-    if (session.notesPlayed <= 0) return;   // nothing was played: not a session
+    if (session.notesPlayed <= 0) return;
     PlaybackSession s = session;
     if (s.id.isEmpty()) s.id = QUuid::createUuid().toString(QUuid::Id128).left(12);
     m_items.prepend(s);
@@ -154,7 +153,6 @@ qint64 PlaybackHistory::totalActiveMs() const {
 }
 
 QVector<QPair<QString, int>> PlaybackHistory::mostPlayed(int limit) const {
-    // Grouped by sheet id (a renamed sheet stays one entry); shown with its current name.
     QHash<QString, int> count;
     QHash<QString, QString> name;
     QHash<QString, QDateTime> last;

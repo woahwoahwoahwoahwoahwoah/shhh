@@ -12,7 +12,6 @@
 #include <QScreen>
 
 namespace {
-// Curated presets: neutrals, then the families shhh's syntax colors come from.
 const char* const kPresets[] = {
     "#FFFFFF", "#D4D6DB", "#8B8D94", "#4D5058", "#111113", "#F0B866",
     "#6EE7A0", "#3FB774", "#B9E769", "#86B83E", "#7EB6F2", "#4C8DF0",
@@ -40,9 +39,8 @@ private:
     QColor m_c;
     bool m_selected;
 };
-} // namespace
+}
 
-// --------------------------------------------------------------- swatch
 ColorSwatch::ColorSwatch(const QColor& color, QWidget* parent) : Interactive(parent), m_color(color) {
     setFixedSize(30, 30);
     setFocusPolicy(Qt::StrongFocus);
@@ -72,7 +70,6 @@ void ColorSwatch::openPopover() {
     pop->show();
 }
 
-// -------------------------------------------------------------- popover
 ColorPopover::ColorPopover(const QColor& current, const QColor& fallback, QWidget* parent) : QWidget(parent) {
     setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -110,7 +107,6 @@ ColorPopover::ColorPopover(const QColor& current, const QColor& fallback, QWidge
     auto* more = new Button("More…", {}, Button::Ghost, true);
     more->setToolTip("Pick any color");
     connect(more, &QAbstractButton::clicked, this, [this, current] {
-        // Keep the popover alive behind the dialog; close it after.
         QPointer<ColorPopover> self(this);
         hide();
         QColorDialog dlg(current, parentWidget() ? parentWidget()->window() : nullptr);

@@ -43,7 +43,6 @@ Tensor Model::features(Tensor x, InferenceWorkspace* workspace) const {
         if (workspace)
             workspace->windows = windows;
     }
-    // Average power across channels before mel projection to avoid phase cancellation.
     auto spectrum = at::fft_rfft(x.unsqueeze(-2) * windows, std::nullopt, -1, "ortho");
     auto power = spectrum.abs();
     if (workspace) {
@@ -126,7 +125,6 @@ Tensor Model::transformer(Tensor x, InferenceWorkspace* workspace) const {
                 return proj.unflatten(-1, {c.heads, -1}).transpose(-2, -3);
             };
             auto q = qkv(norm(z), "q"), k = qkv(memory, "k"), v = qkv(memory, "v");
-            // Flatten the two batch axes so the fused CPU kernel can handle long segments.
             auto b = std::max(q.size(1), k.size(1));
             auto flatten = [&](Tensor a) { return a.expand({batch, b, -1, -1, -1}).flatten(0, 1); };
             auto result = at::scaled_dot_product_attention(flatten(q), flatten(k), flatten(v));
@@ -137,7 +135,6 @@ Tensor Model::transformer(Tensor x, InferenceWorkspace* workspace) const {
             auto key = p + "fnnBlock" + axis;
             return residual(key, z, mlp(key + ".module", norm(z), c.dropout));
         };
-        // The two attention axes share the unnormalized input of this layer as memory.
         auto memory = h;
         if (c.attention.count("F"))
             h = ff("F", attn("F", h, memory));
@@ -235,4 +232,4 @@ Prediction Model::predict(const Tensor& audio) const {
     auto skips = at::zeros({n - 1, ctx.size(0) * symbols}, x.options());
     return {SemiCRF(scores.permute({2, 3, 0, 1}).flatten(2), skips), ctx};
 }
-} // namespace ShhhAudioEngine
+}

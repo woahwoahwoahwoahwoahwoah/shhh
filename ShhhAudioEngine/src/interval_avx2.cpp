@@ -2,8 +2,6 @@
 #include <immintrin.h>
 
 namespace ShhhAudioEngine {
-// Each lane represents a different possible start frame at a fixed end.
-// Keep multiply and add separate, matching the FP32 tensor reference.
 void updateAvx2(const float* scores, float value, int end, int first, float* best, int* next) {
     auto lengths = _mm256_sub_ps(_mm256_set1_ps(float(end - first)), _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7));
     const auto target = _mm256_set1_epi32(end);
@@ -21,4 +19,4 @@ void updateAvx2(const float* scores, float value, int end, int first, float* bes
     }
     updateScalar(scores, value, end, j, best, next);
 }
-} // namespace ShhhAudioEngine
+}

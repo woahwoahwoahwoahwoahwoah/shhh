@@ -21,13 +21,12 @@ namespace {
 int indexOf(Engine e) { return e == Engine::Advanced ? 0 : e == Engine::Legacy ? 1 : 2; }
 Engine engineAt(int i) { return i == 0 ? Engine::Advanced : i == 1 ? Engine::Legacy : Engine::Off; }
 
-// "about 4 minutes", for three minutes of music.
 QString howLong(double speed) {
     const double s = 180 / speed;
     if (s < 90) return QStringLiteral("about a minute");
     return QStringLiteral("about %1 minutes").arg(int(std::lround(s / 60)));
 }
-} // namespace
+}
 
 EngineChoice::EngineChoice(const QString& name, bool forVideo, Engine engine)
     : Card(QMargins(18, 14, 18, 14), false, 8), m_engine(engine), m_forVideo(forVideo) {
@@ -51,7 +50,6 @@ EngineChoice::EngineChoice(const QString& name, bool forVideo, Engine engine)
     ph->addStretch(1);
     row->box()->addWidget(pick, 0);
     const auto place = [this, row, ph] {
-        // Beside each other while there's room for their whole names, else one under another, as wide as the card.
         m_pick->setStacked(!row->horizontal() && row->width() < m_pick->besideWidth());
         ph->setStretch(0, m_pick->stacked() ? 1 : 0);
         ph->setStretch(1, row->horizontal() || m_pick->stacked() ? 0 : 1);
@@ -108,7 +106,7 @@ EngineChoice::EngineChoice(const QString& name, bool forVideo, Engine engine)
 
 void EngineChoice::resizeEvent(QResizeEvent* e) {
     Card::resizeEvent(e);
-    QTimer::singleShot(0, this, m_place);   // (once its rows have their widths)
+    QTimer::singleShot(0, this, m_place);
 }
 
 void EngineChoice::setEngine(Engine e) {
@@ -150,7 +148,6 @@ void EngineChoice::refresh() {
     m_trouble->setVisible(!there || vc);
     m_troubleText->setText(why);
     m_vc->setVisible(vc);
-    // The other one, if that can run.
     const bool otherThere = m_engine == Engine::Advanced ? NoteModel::available() : AdvancedEngine::available();
     m_other->setVisible((!there || vc) && otherThere);
     m_other->setText(m_engine == Engine::Advanced ? QStringLiteral("Use the Legacy engine") : QStringLiteral("Use the Shhh Audio Engine"));

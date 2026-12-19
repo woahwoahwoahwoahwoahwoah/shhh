@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include "AboutDialog.h"
 #include "ControlPanel.h"
 #include "ui/Glass.h"
 
@@ -28,7 +29,6 @@
 #include <QUrl>
 
 QString shortcutsText() {
-    // Your shortcuts as they are now (one you removed isn't mentioned).
     const AppShortcuts& k = AppShortcuts::instance();
     QStringList parts{QStringLiteral("%1 plays the next note").arg(Preferences::instance().keyNames(Preferences::Action::Trigger))};
     const QList<QPair<const char*, const char*>> shown = {{"palette", "commands"}, {"pages", "pages"}, {"focus", "focus"},
@@ -38,8 +38,6 @@ QString shortcutsText() {
     return parts.join(QStringLiteral(" · "));
 }
 
-// Looks like a search field; opens the command palette, which searches pages, sheets,
-// collections, settings and actions.
 class PaletteButton : public Interactive {
 public:
     PaletteButton() {
@@ -213,13 +211,14 @@ void TopBar::helpMenu() {
     m.add("Keyboard shortcuts", "keyboard", {}, [] { toast(shortcutsText(), "keyboard"); });
     m.add("Open data folder", "folder", {}, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::dataDir())); });
     m.addSeparator();
-    m.add("About shhh", "info", {}, [] { toast(QStringLiteral("shhh %1 · virtual piano autoplayer · Qt %2").arg(SHHH_VERSION, qVersion()), "sparkle"); });
+    m.add("How to Use", "help", {}, [this] { AboutDialog::showFor(this, AboutDialog::HowToUse); });
+    m.add("What's New", "sparkle", {}, [this] { AboutDialog::showFor(this, AboutDialog::WhatsNew); });
+    m.add("Get Started tour", "play", {}, [this] { GetStartedDialog::showFor(this); });
+    m.add("About shhh", "info", {}, [this] { AboutDialog::showFor(this, AboutDialog::About); });
     m.popupBelow(m_help, true);
 }
 
 ControlPanel* TopBar::openControlPanel() {
-    // The Control Panel: a second way around shhh (it took the place of "Local profile"). Its
-    // button opens it, and closes it again.
     static QPointer<ControlPanel> open;
     if (open && !open->closing()) {
         open->dismiss();

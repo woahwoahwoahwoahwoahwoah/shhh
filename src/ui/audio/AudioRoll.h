@@ -7,46 +7,28 @@
 
 class QScrollBar;
 
-// Audio Reader's timeline: one time axis for everything —
-//
-//   ruler      bars and beats (when a beat was found), else seconds
-//   waveform   the recording; the part played is tinted; drag across it to mark a section
-//   notes      a piano roll of the notes found, by how sure they are: solid (sure), amber
-//              (check it), red (doubtful); a dot marks notes you checked, changed or added.
-//              Behind them, optionally, what the note model heard (its raw note strength).
-//
-// Selecting: click a note (Ctrl toggles, Shift adds), drag an empty spot to select a box,
-// Ctrl+A all. Editing: drag notes to move them in time and pitch, drag an end to change it;
-// in Draw a drag on an empty spot adds a note there (in Select, a double-click does).
-// Moves and new notes keep to the grid (Alt: free). Keys: ↑ ↓ pitch (Shift: octave), ← → move,
-// Shift+← → length, Delete, Space plays. Wheel scrolls, Shift+wheel moves through the keys,
-// Ctrl+wheel zooms. Click the keyboard to hear a key.
 class AudioRoll : public QWidget {
     Q_OBJECT
 public:
     explicit AudioRoll(QWidget* parent = nullptr);
-    // Kept, not copied; call refresh() after they change.
     void setData(const Audio::Transcription* t, const Audio::Waveform* w, const Audio::Activations* a);
     void refresh();
 
-    // The view.
     double pixelsPerSecond() const { return m_pps; }
     void setPixelsPerSecond(double pps, double aroundSeconds = -1);
     void zoomBy(double factor);
-    void fit();                                      // the whole recording in view
-    void reveal(double seconds);                     // scrolls it into view
+    void fit();
+    void reveal(double seconds);
     double viewStart() const { return m_left; }
     double viewSeconds() const;
-    void setPlayhead(double seconds, bool follow);   // < 0: none
+    void setPlayhead(double seconds, bool follow);
     double playhead() const { return m_playhead; }
 
-    // A section of the recording (to play once or loop); b <= a: none.
     void setSection(double a, double b);
     bool hasSection() const { return m_b > m_a; }
     double sectionStart() const { return m_a; }
     double sectionEnd() const { return m_b; }
 
-    // Selected notes.
     QList<int> selection() const { return m_selection; }
     void setSelection(const QList<int>& ids, bool show = true);
     void selectAll();
@@ -55,32 +37,30 @@ public:
     enum class Tool { Select, Draw };
     void setTool(Tool t);
     Tool tool() const { return m_tool; }
-    void setGrid(int division);                      // 1/division of a beat; 0: free (10 ms)
+    void setGrid(int division);
     int grid() const { return m_grid; }
-    double snap(double seconds) const;               // on the grid
-    double gridStep(double atSeconds) const;         // how far one grid step is there, in seconds
+    double snap(double seconds) const;
+    double gridStep(double atSeconds) const;
     void setShowHeard(bool on);
     bool showHeard() const { return m_showHeard; }
-    // Where a suggestion's notes would go: dashed outlines among the notes.
     struct Ghost { int midi; double start, end; };
     void setGhosts(const QVector<Ghost>& g) { m_ghosts = g; update(); }
     const QVector<Ghost>& ghosts() const { return m_ghosts; }
 
-    // For tests: where things are drawn.
     QRectF noteRect(int id) const;
-    QPointF pointFor(double seconds, int midi) const;   // the middle of that key's row
+    QPointF pointFor(double seconds, int midi) const;
     QRect waveformRect() const;
     QRect rollRect() const;
 
 signals:
     void seekRequested(double seconds);
-    void playheadMoved(double seconds);              // however it moved
+    void playheadMoved(double seconds);
     void sectionChanged(double a, double b);
     void selectionChanged();
     void moveRequested(const QList<int>& ids, double seconds, int semitones);
     void resizeRequested(int id, double start, double end);
     void addRequested(double start, double end, int midi);
-    void editRequested(const QString& kind, int amount);   // "pitch", "octave", "move", "length" (±1), "delete"
+    void editRequested(const QString& kind, int amount);
     void auditionRequested(int midi);
     void playRequested();
     void contextMenuRequested(const QPoint& globalPos);
@@ -103,12 +83,12 @@ private:
     enum class Drag { None, Section, Seek, Box, Move, ResizeStart, ResizeEnd, Draw };
     double xOf(double seconds) const;
     double timeAt(double x) const;
-    double yOf(int midi) const;                      // top of the key's row
+    double yOf(int midi) const;
     int midiAt(double y) const;
-    double total() const;                            // seconds the timeline spans
+    double total() const;
     QRect rulerRect() const;
     QRect gutterRect() const;
-    int noteAt(const QPointF& p, int* edge = nullptr) const;   // edge: -1 start, 1 end, 0 body
+    int noteAt(const QPointF& p, int* edge = nullptr) const;
     void clampView();
     void syncBars();
     void fitRows();
@@ -123,35 +103,34 @@ private:
     const Audio::Transcription* m_t = nullptr;
     const Audio::Waveform* m_w = nullptr;
     const Audio::Activations* m_act = nullptr;
-    double m_pps = 60;                               // pixels a second
-    double m_left = 0;                               // the time at the left edge
+    double m_pps = 60;
+    double m_left = 0;
     double m_rowHeight = 8;
-    int m_top = 0;                                   // pixels scrolled down through the keys
+    int m_top = 0;
     double m_playhead = -1;
-    double m_a = 0, m_b = -1;                        // the section
+    double m_a = 0, m_b = -1;
     QVector<Ghost> m_ghosts;
     QList<int> m_selection;
     Tool m_tool = Tool::Select;
     int m_grid = 4;
     bool m_showHeard = true;
-    double m_longest = 0;                            // the longest note (for finding visible ones)
-    double m_waveGain = 1;                           // a quiet recording drawn as large as a loud one
-    // Dragging.
+    double m_longest = 0;
+    double m_waveGain = 1;
     Drag m_drag = Drag::None;
     QPointF m_press, m_mouse{-1, -1};
     bool m_moved = false;
     double m_pressTime = 0;
     int m_pressMidi = 0;
     int m_pressNote = 0;
-    QList<int> m_boxBase;                            // selection before a Shift-box
-    double m_dragSeconds = 0;                        // the move (or new end) being dragged
+    QList<int> m_boxBase;
+    double m_dragSeconds = 0;
     int m_dragSemitones = 0;
     int m_hover = 0, m_hoverKey = -1, m_playingKey = -1;
-    QImage m_heard;                                  // what the model heard, for the current view
+    QImage m_heard;
     QString m_heardKey;
     QScrollBar* m_hbar;
     QScrollBar* m_vbar;
     bool m_syncing = false;
-    bool m_fitPending = false;                       // fit the view at its first real size
+    bool m_fitPending = false;
     static constexpr int kGutter = 52, kRuler = 22, kWave = 66, kGap = 6, kBar = 10;
 };

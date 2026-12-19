@@ -51,7 +51,6 @@ QString codecName(const GUID& g) {
 
 constexpr DWORD kVideo = DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 
-// Brightness and color of NV12 to red, green and blue, in 16.16.
 struct Matrix { int y, rv, gu, gv, bu, floor; };
 Matrix matrixFor(bool hd, bool full) {
     const double kr = hd ? 0.2126 : 0.299, kb = hd ? 0.0722 : 0.114, kg = 1 - kr - kb;
@@ -60,7 +59,7 @@ Matrix matrixFor(bool hd, bool full) {
     return {f(ys), f(cs * 2 * (1 - kr)), f(-cs * 2 * (1 - kb) * kb / kg), f(-cs * 2 * (1 - kr) * kr / kg), f(cs * 2 * (1 - kb)), full ? 0 : 16};
 }
 std::uint8_t clip(int v) { return std::uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
-} // namespace
+}
 
 struct File::Reader {
     bool com = false, mf = false;
@@ -70,7 +69,7 @@ struct File::Reader {
     double fps = 0, seconds = 0;
     QString format;
     Matrix matrix{};
-    qint64 base = -1;        // the first picture's own time
+    qint64 base = -1;
     bool ended = false;
 
     ~Reader() {
@@ -84,7 +83,6 @@ struct File::Reader {
         if (FAILED(reader->GetCurrentMediaType(kVideo, &type))) return false;
         UINT32 w = 0, h = 0;
         if (FAILED(MFGetAttributeSize(type.p, MF_MT_FRAME_SIZE, &w, &h)) || !w || !h) return false;
-        // What's shown can be less than what's stored (1080 rows of 1088).
         left = top = 0;
         width = int(w);
         height = codedHeight = int(h);
@@ -126,7 +124,6 @@ struct File::Reader {
         }
     }
 
-    // 1: a picture; 0: the end; -1: an error. Without `out` the picture is only counted off.
     int read(Picture* out, int from, int to, double notBefore, QString* error) { return read(out, {qMakePair(from, to)}, notBefore, error); }
     int read(Picture* out, const QVector<QPair<int, int>>& rows, double notBefore, QString* error) {
         while (!ended) {
@@ -190,7 +187,7 @@ bool File::open(const QString& path, QString* error) {
     d->mf = true;
     Com<IMFAttributes> options;
     if (SUCCEEDED(MFCreateAttributes(&options, 2))) {
-        options->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);   // (10-bit video and the like to NV12)
+        options->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
         options->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     }
     const std::wstring url = QDir::toNativeSeparators(fi.absoluteFilePath()).toStdWString();
@@ -242,15 +239,13 @@ bool File::seek(double seconds) {
 bool File::at(double seconds, Picture* out, QString* error) {
     if (error) error->clear();
     if (!d) return false;
-    if (d->base < 0) {   // the first picture's time, which the others are counted from
+    if (d->base < 0) {
         Picture first;
         if (d->read(&first, 0, 0, -1, error) != 1) return false;
     }
-    // (Half a picture early: the one on screen then, not the one after.)
     const double half = 0.5 / (d->fps > 0 ? d->fps : 30);
     if (!seek(seconds)) return false;
     if (d->read(out, 0, -1, seconds - half, error) == 1) return true;
-    // Past the last picture: the last one there is.
     if (error && !error->isEmpty()) return false;
     for (double back = 0.25; back <= 4; back *= 2) {
         if (!seek(std::max(0.0, seconds - back))) return false;
@@ -290,4 +285,4 @@ double File::fps() const { return d ? d->fps : 0; }
 double File::seconds() const { return d ? d->seconds : 0; }
 QString File::format() const { return d ? d->format : QString(); }
 
-} // namespace Video
+}

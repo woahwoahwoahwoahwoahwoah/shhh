@@ -45,7 +45,6 @@ QString midiIn(const QMimeData* m) {
     return {};
 }
 
-// Where a sheet goes from here: the Autoplayer, the Visual Viewer, the Sheet Editor.
 void addSheetButtons(QHBoxLayout* row, QWidget* owner, const std::function<QString()>& sheet, bool small) {
     auto* play = new Button(QStringLiteral("Play in Autoplayer"), "play", Button::Secondary, true);
     auto* viewer = new Button(QStringLiteral("Visual Viewer"), "eye", Button::Secondary, true);
@@ -56,12 +55,12 @@ void addSheetButtons(QHBoxLayout* row, QWidget* owner, const std::function<QStri
     QObject::connect(play, &QAbstractButton::clicked, owner, [owner, sheet] { Library::loadIntoAutoplayer(sheet(), owner); });
     QObject::connect(viewer, &QAbstractButton::clicked, owner, [owner, sheet] { if (Library::loadIntoAutoplayer(sheet(), owner, false)) navigateTo("viewer"); });
     QObject::connect(sheets, &QAbstractButton::clicked, owner, [sheet] { const QString id = sheet(); navigateTo("sheets"); emit Bus::instance().openSheet(id); });
-    if (small) { viewer->hide(); }   // in a list: the two that matter most
+    if (small) { viewer->hide(); }
     row->addWidget(play);
     row->addWidget(viewer);
     row->addWidget(sheets);
 }
-} // namespace
+}
 
 MidiImporterPage::MidiImporterPage()
     : Page("midi", "MIDI Importer",
@@ -70,7 +69,6 @@ MidiImporterPage::MidiImporterPage()
     m_start = buildStart();
     body()->addWidget(m_start);
 
-    // The file read: shhh's MIDI import, in place.
     m_fileView = new Card(QMargins(22, 18, 22, 18), false, 10);
     m_fileView->setObjectName("midiFileCard");
     m_import = new MidiImportView;
@@ -103,7 +101,6 @@ QWidget* MidiImporterPage::buildStart() {
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(16);
 
-    // The sheet just made, and where to take it.
     m_result = new Card(QMargins(18, 12, 18, 12), false, 8);
     m_result->setObjectName("midiResult");
     {
@@ -123,7 +120,6 @@ QWidget* MidiImporterPage::buildStart() {
     m_result->hide();
     v->addWidget(m_result);
 
-    // A file that couldn't be read, and why.
     m_error = new Card(QMargins(18, 12, 18, 12), false, 8);
     m_error->setObjectName("midiError");
     {
@@ -141,7 +137,6 @@ QWidget* MidiImporterPage::buildStart() {
     m_error->hide();
     v->addWidget(m_error);
 
-    // The file.
     auto* zone = new DropZone;
     zone->setObjectName("midiDropZone");
     m_dropZone = zone;
@@ -181,7 +176,6 @@ QWidget* MidiImporterPage::buildStart() {
 
     v->addWidget(buildSettings());
 
-    // Files imported here before.
     auto* history = new ::Panel("history", QStringLiteral("Imported here"), QStringLiteral("The sheets MIDI files became, to play or open again"));
     history->setObjectName("midiHistory");
     m_historyList = new QVBoxLayout;
@@ -191,7 +185,6 @@ QWidget* MidiImporterPage::buildStart() {
     return w;
 }
 
-// The defaults every file opens with (each file's own choices are made beside its preview).
 QWidget* MidiImporterPage::buildSettings() {
     auto* p = new ::Panel("settings", QStringLiteral("How files are read"), QStringLiteral("What every MIDI file starts with; change them for one file beside its preview"));
     p->setObjectName("midiSettings");
@@ -209,10 +202,14 @@ QWidget* MidiImporterPage::buildSettings() {
                                         chord, Help{QStringLiteral("Small keeps fast passages as separate notes (32nd notes at 270 BPM are 14 ms apart)."),
                                                     QStringLiteral("0: only notes starting at the very same moment."), QStringLiteral("Larger: rolled chords become one."),
                                                     QStringLiteral("10 ms suits most files.")}));
+    auto* keys = KeyRange::make(s.value("midi/keys", 61).toInt());
+    keys->setObjectName("midiDefaultKeys");
+    connect(keys, &Dropdown::changed, this, [keys] { Paths::settings().setValue("midi/keys", KeyRange::chosen(keys)); });
+    p->body()->addWidget(new ControlRow(QStringLiteral("Keys to import"), KeyRange::summary(), keys, Help{KeyRange::help(), {}, {}, {}}));
     auto* range = new SegmentedControl({QStringLiteral("Move by octaves"), QStringLiteral("Leave out")}, s.value("midi/fold", true).toBool() ? 0 : 1);
     range->setObjectName("midiDefaultRange");
     connect(range, &SegmentedControl::changed, this, [](int i) { Paths::settings().setValue("midi/fold", i == 0); });
-    p->body()->addWidget(new ControlRow(QStringLiteral("Notes out of range"), QStringLiteral("Notes outside the 61 keys (C2–C7)."), range));
+    p->body()->addWidget(new ControlRow(QStringLiteral("Notes out of range"), QStringLiteral("Notes outside the keys imported."), range));
     auto* bars = new Toggle(s.value("midi/lineBreakPerBar", true).toBool());
     bars->setObjectName("midiDefaultLines");
     connect(bars, &QAbstractButton::toggled, this, [](bool on) { Paths::settings().setValue("midi/lineBreakPerBar", on); });
@@ -220,10 +217,10 @@ QWidget* MidiImporterPage::buildSettings() {
     auto* brackets = new BracketOptions(Midi::Brackets::load(QStringLiteral("midi")));
     connect(brackets, &BracketOptions::changed, this, [](const Midi::Brackets& b) { b.save(QStringLiteral("midi")); });
     p->body()->addWidget(brackets);
-    // A file's own choices are what the next file starts with: back on the start, these show them.
-    m_syncSettings = [drums, chord, range, bars, brackets] {
+    m_syncSettings = [drums, chord, keys, range, bars, brackets] {
         QSettings& st = Paths::settings();
         drums->setCheckedSilently(st.value("midi/skipPercussion", true).toBool());
+        KeyRange::show(keys, st.value("midi/keys", 61).toInt());
         chord->setValue(st.value("midi/chordWindowMs", Midi::Options{}.chordToleranceMs).toInt());
         range->setIndex(st.value("midi/fold", true).toBool() ? 0 : 1, false);
         bars->setCheckedSilently(st.value("midi/lineBreakPerBar", true).toBool());
@@ -275,7 +272,6 @@ void MidiImporterPage::closeFile() {
 
 void MidiImporterPage::imported(const QString& id, bool play) {
     m_lastSheet = id;
-    // Kept in "Imported here", newest first.
     QJsonArray entries = history(), kept;
     kept.append(QJsonObject{{"sheet", id}, {"file", m_lastFile}, {"at", QDateTime::currentDateTime().toString(Qt::ISODate)}});
     for (const QJsonValue& e : entries)
@@ -302,7 +298,6 @@ void MidiImporterPage::refreshResult() {
     int chords = 0;
     for (const auto& ev : sheet.events) chords += !ev.steps.isEmpty() && ev.steps.first().keys.size() > 1;
     const qint64 ms = Autoplayer::instance().estimateMs(e->id);
-    // (All at once: a name with % in it stays as it is.)
     m_resultText->setText(QStringLiteral("<b>%1</b> is a sheet now, from %2 — %3 notes, %4 chord%5%6, with the file's own timing and lengths.")
                               .arg(e->name.toHtmlEscaped(), m_lastFile.toHtmlEscaped(), QString::number(sheet.events.size()), QString::number(chords),
                                    chords == 1 ? QString() : QStringLiteral("s"),
@@ -334,7 +329,7 @@ void MidiImporterPage::rebuildHistory() {
         const QJsonObject o = v.toObject();
         const QString id = o.value("sheet").toString();
         const SheetEntry* e = SheetStore::instance().find(id);
-        if (!e) continue;   // the sheet was deleted since
+        if (!e) continue;
         ++shown;
         auto* row = new QWidget;
         row->setObjectName("midiHistoryRow");

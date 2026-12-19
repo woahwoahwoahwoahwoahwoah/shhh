@@ -11,7 +11,6 @@ namespace Transcribe {
 
 namespace {
 QString beatsText(const Frac& quarters, int beatType) {
-    // In the measure's own beats: 3/4 has quarter beats, 6/8 eighth beats.
     const Frac beats = quarters * Frac(beatType, 4);
     if (beats.den == 1) return QString::number(beats.num);
     return QString::number(beats.value(), 'f', 2).remove(QRegularExpression(QStringLiteral("0+$"))).remove(QRegularExpression(QStringLiteral("\\.$")));
@@ -23,7 +22,7 @@ void worsen(Note& n, Confidence c, const QString& why) {
 }
 
 QString staffWord(int staff) { return staff == 1 ? QStringLiteral("upper staff") : staff == 2 ? QStringLiteral("lower staff") : QStringLiteral("staff %1").arg(staff); }
-} // namespace
+}
 
 ValidationSummary validate(Score* score, const ValidateOptions& o) {
     ValidationSummary sum;
@@ -31,7 +30,6 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
     Score& s = *score;
     s.issues.clear();
 
-    // Duplicates: the same note read twice (same moment, staff and pitch) — the longer stays.
     {
         QHash<QString, int> seen;
         QVector<Note> kept;
@@ -55,8 +53,7 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
     for (Note& n : s.notes) {
         n.doubts = n.readDoubts;
         n.confidence = n.readDoubts.isEmpty() ? Confidence::High : Confidence::Medium;
-        if (n.edited || n.added) { n.confidence = Confidence::High; n.doubts.clear(); continue; }   // checked by you
-        // The engine's own grade for the head.
+        if (n.edited || n.added) { n.confidence = Confidence::High; n.doubts.clear(); continue; }
         if (n.engineScore >= 0) {
             const int pct = int(std::lround(n.engineScore * 100));
             if (n.engineScore < o.lowBelow) worsen(n, Confidence::Low, QStringLiteral("The note head was hard to read (%1% sure)").arg(pct));
@@ -68,7 +65,6 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
         if (!n.grace && n.duration < Frac(1, 16)) worsen(n, Confidence::Medium, QStringLiteral("Shorter than a 64th note"));
     }
 
-    // Measures: as long as their time signature says, on every staff.
     QSet<int> staves;
     for (const Note& n : s.notes) staves.insert(n.staff);
     for (const Rest& r : s.rests) staves.insert(r.staff);
@@ -77,11 +73,10 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
     for (int m = 0; m <= last; ++m) starts << s.measureStart(m);
     for (int m = 0; m <= last; ++m) {
         const Measure& meas = s.measures[m];
-        // Heads the recognizer saw here but left out of the music: notes are missing.
         if (meas.unplacedHeads > 0)
             s.issues << Issue{m, 0, Confidence::Low, QStringLiteral("Measure %1: %2 note head%3 seen on the page couldn't be fitted into its rhythm, so they're missing — add them here")
                                                          .arg(meas.number).arg(meas.unplacedHeads).arg(meas.unplacedHeads == 1 ? "" : "s")};
-        const bool pickup = meas.implicit || m == 0 || m == last;   // a pickup or a closing part-measure is normal
+        const bool pickup = meas.implicit || m == 0 || m == last;
         if (meas.expected < meas.length) {
             ++sum.measuresLong;
             const QString why = QStringLiteral("Measure %1 holds %2 beats where %3/%4 has %5 — a duration may be misread")
@@ -96,13 +91,11 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
             for (const Note& n : s.notes) if (n.measure == m && n.staff == st) { any = true; fill = std::max(fill, std::min(meas.length, n.offset + n.duration)); }
             for (const Rest& r : s.rests) if (r.measure == m && r.staff == st) { any = true; fill = std::max(fill, std::min(meas.length, r.offset + r.duration)); }
             if (!any) continue;
-            // A stretch of the staff with neither a note nor a rest: something there wasn't read.
             {
                 QVector<QPair<Frac, Frac>> spans;
                 for (const Note& n : s.notes) {
                     if (n.staff != st || n.measure > m || n.measure < 0) continue;
                     if (n.measure == m) { spans << qMakePair(n.offset, std::min(meas.length, n.offset + n.duration)); continue; }
-                    // Tied over the bar line from an earlier measure: it sounds here too.
                     const Frac end = starts[n.measure] + n.offset + n.duration - starts[m];
                     if (Frac() < end) spans << qMakePair(Frac(), std::min(meas.length, end));
                 }
@@ -133,7 +126,6 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
         }
     }
 
-    // Alterations: the key signature and the accidentals before it in the measure.
     {
         Score probe = s;
         for (int m = 0; m <= last; ++m)
@@ -155,4 +147,4 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
     return sum;
 }
 
-} // namespace Transcribe
+}

@@ -9,8 +9,6 @@ class QGraphicsOpacityEffect;
 class PageHeader;
 class Tween;
 
-// Base for every section: scrolling, centered column, header and entrance motion.
-// Subclasses build their content in their constructor using body() and header().
 class Page : public SteadyScroll {
     Q_OBJECT
 public:
@@ -23,7 +21,7 @@ public:
 protected:
     QVBoxLayout* body() const { return m_body; }
     PageHeader* header() const { return m_header; }
-    void finish(); // call at the end of a subclass constructor
+    void finish();
     void resizeEvent(QResizeEvent* e) override;
 
 private:

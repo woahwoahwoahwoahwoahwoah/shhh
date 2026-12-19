@@ -24,7 +24,6 @@ double medianOf(QVector<double> v) {
     return v[v.size() / 2];
 }
 
-// "beat 2", "beat 2.5" — in the measure's own beats.
 QString beatText(const Measure& m, const Frac& offset) {
     const double beat = (offset * Frac(m.beatType, 4)).value() + 1;
     QString t = QString::number(beat, 'f', 2);
@@ -35,7 +34,6 @@ QString beatText(const Measure& m, const Frac& offset) {
 
 QString staffText(int staff) { return staff == 1 ? QStringLiteral("upper staff") : staff == 2 ? QStringLiteral("lower staff") : QStringLiteral("staff %1").arg(staff); }
 
-// What sounds on the note's letter at its moment: the last sign before it on the staff, else the key.
 int contextAlter(const Score& s, int measure, int staff, QChar step, int octave, const Frac& offset) {
     int alter = keyAlter(step, s.measures.value(measure).fifths);
     Frac at(-1);
@@ -76,7 +74,6 @@ private:
     static double centerX(const Note& n) { return n.box.center().x(); }
     bool free(int i) const { const Note& n = s.notes[i]; return !n.edited && !n.added && !m_settled.contains(n.id); }
 
-    // How wide a note head is in this measure, as a share of the page.
     double headWidth(int m) const {
         QVector<double> w;
         for (int i : m_byMeasure[m]) if (printed(s.notes[i])) w << s.notes[i].box.width();
@@ -128,14 +125,11 @@ private:
     void settle(const Finding& f) { for (const Finding::Change& c : f.changes) if (c.id) m_settled.insert(c.id); }
     QString where(int m) const { return QStringLiteral("measure %1").arg(s.measures[m].number); }
 
-    // What a head left out sounds: the sign before it, one before it on the same line, else the context's.
     int soundOf(const LooseHead& h, int m, const Frac& when) const {
         const int alter = h.accidental != kNoAccidental ? h.accidental : contextAlter(s, m, h.staff, h.step, h.octave, when);
         return midiOf(h.step, alter, h.octave);
     }
 
-    // ---- A measure read out of order: its columns of heads, left to right as they're printed, fill it
-    // exactly — but a note printed later sounds earlier, or a whole column was left out of the rhythm.
     bool order(int m) {
         const Measure& meas = s.measures[m];
         const double hw = headWidth(m);
@@ -155,15 +149,12 @@ private:
         }
         std::sort(all.begin(), all.end(), [](const Head& a, const Head& b) { return a.x < b.x; });
         QVector<int> sounds;
-        // The columns. (A step in a chord puts a head beside the others: up to one head's width.)
         QVector<QVector<Head>> cols;
         for (const Head& h : all) {
             if (cols.isEmpty() || h.x - cols.last().last().x > 1.15 * hw) cols << QVector<Head>{};
             cols.last() << h;
         }
         if (cols.size() < 2) return false;
-        // How long each lasts until the next: its shortest note. Where the engine left the whole column
-        // out, its heads' kind says (and, for the only one, what the others leave it: dotted, or shorter).
         struct Step { Frac length; bool known = true; };
         auto stepOf = [&](const QVector<Head>& c) {
             Step s1{Frac(1000), false};
@@ -171,7 +162,7 @@ private:
                 if (h.note >= 0) { s1.length = std::min(s1.length, s.notes[h.note].duration); s1.known = true; }
                 else if (h.loose->kind) s1.length = std::min(s1.length, h.loose->kind == 2 ? Frac(4) : Frac(2));
             }
-            if (s1.length == Frac(1000)) s1.length = Frac(1);   // filled heads: a quarter, or shorter
+            if (s1.length == Frac(1000)) s1.length = Frac(1);
             return s1;
         };
         bool guessed = false;
@@ -204,8 +195,6 @@ private:
         QVector<Step> steps;
         int dropped = -1;
         if (!fill(cols, &steps)) {
-            // Too much in it: a lone head close before a chord, where the chord's sharps, flats and
-            // naturals are printed, may be one of those.
             double worst = 2;
             int at = -1;
             for (int k = 0; k + 1 < cols.size(); ++k) {
@@ -327,7 +316,6 @@ private:
         return true;
     }
 
-    // ---- Note heads the recognizer saw but left out of the music.
     void missing(int m) {
         if (m_fixed.contains(m) && std::any_of(m_out.cbegin(), m_out.cend(), [m](const Finding& f) { return f.measure == m && f.wholeMeasure; })) return;
         const Measure& meas = s.measures[m];
@@ -341,7 +329,6 @@ private:
         for (const LooseHead& h : heads) {
             if (h.step.isNull() || h.staff < 1 || h.staff > 2) continue;
             const double x = h.box.center().x();
-            // Its moment: the column it's printed in, else between the two it stands between.
             const Moment *column = nullptr, *before = nullptr, *after = nullptr;
             double off = 1e9;
             for (const Moment& t : all) {
@@ -369,7 +356,6 @@ private:
             for (int i : m_byMeasure[m]) there |= s.notes[i].midi == midi && s.notes[i].offset == when;
             there |= added.contains(qMakePair(when, midi));
             if (there) continue;
-            // As long as its head's kind and the next note on its staff allow, or as the chord it joins.
             Frac next = length, chord;
             for (int i : m_byMeasure[m]) {
                 const Note& n = s.notes[i];
@@ -408,7 +394,6 @@ private:
         }
     }
 
-    // ---- Two heads a step apart in one column: the stem keeps real ones apart.
     void impossibleSeconds(int m) {
         const double hw = headWidth(m);
         if (hw <= 0) return;
@@ -434,7 +419,6 @@ private:
             }
     }
 
-    // ---- Notes printed in one column, written at different moments.
     void columns(int m) {
         const double hw = headWidth(m);
         if (hw <= 0 || m_fixed.contains(m)) return;
@@ -443,7 +427,6 @@ private:
         for (int k = 0; k + 1 < all.size(); ++k) {
             const Moment &a = all[k], &b = all[k + 1];
             if (a.x < 0 || b.x < 0 || b.x - a.x > 0.3 * hw || b.x - a.x < -0.6 * hw) continue;
-            // The one that moves: the fewer notes; alike, the one out of step with the beat.
             const bool moveB = a.notes.size() != b.notes.size() ? b.notes.size() < a.notes.size() : b.offset.den >= a.offset.den;
             const Moment &from = moveB ? b : a, &to = moveB ? a : b;
             bool can = true, sameStaff = false;
@@ -469,7 +452,6 @@ private:
         }
     }
 
-    // ---- The dot or triplet that makes a measure add up.
     struct Group { Frac offset, duration; QVector<int> notes; double x = -1; };
     QVector<Group> voice(int m, int staff, int v) const {
         QVector<Group> out;
@@ -491,7 +473,6 @@ private:
         return out;
     }
 
-    // How well a voice, with its groups at `offsets`, lines up with every other note printed in its columns.
     int lineUp(int m, int staff, int v, const QVector<Group>& groups, const QVector<Frac>& offsets, double hw) const {
         int score = 0;
         for (int g = 0; g < groups.size(); ++g) {
@@ -510,7 +491,7 @@ private:
     void rhythm(int m) {
         const Measure& meas = s.measures[m];
         if (meas.implicit || meas.length == meas.expected || m_byMeasure[m].isEmpty()) return;
-        if (meas.length < meas.expected && (m == 0 || m == s.measures.size() - 1)) return;   // a pickup, a closing part-measure
+        if (meas.length < meas.expected && (m == 0 || m == s.measures.size() - 1)) return;
         const bool tooLong = meas.expected < meas.length;
         const Frac off = tooLong ? meas.length - meas.expected : meas.expected - meas.length;
         const double hw = headWidth(m);
@@ -523,7 +504,6 @@ private:
                 const QVector<Group> groups = voice(m, staff, v);
                 if (groups.isEmpty()) continue;
                 const Frac end = groups.last().offset + groups.last().duration;
-                // Only a voice that itself runs past the bar line (or stops as short of it as the measure does).
                 if (end != meas.length) continue;
                 bool editable = true;
                 QVector<Frac> now;
@@ -564,7 +544,6 @@ private:
                         offer(g, 1, {d * Frac(2, 3)}, QStringLiteral("%1 in %2 probably has no dot").arg(who, where(m)), QStringLiteral("Take its dot away"));
                     if (!tooLong && plain && dots == 0)
                         offer(g, 1, {d * Frac(3, 2)}, QStringLiteral("%1 in %2 probably has a dot").arg(who, where(m)), QStringLiteral("Make it dotted"));
-                    // Three alike, read as three full notes where a triplet's 3 is printed: two of them too many.
                     if (tooLong && plain && dots == 0)
                         for (int n : {3, 6}) {
                             bool alike = g + n <= groups.size();
@@ -575,7 +554,6 @@ private:
             }
         }
         if (fixes.isEmpty()) return;
-        // The one that lines up best with what's printed above and below; alone in that, it's likely.
         std::stable_sort(fixes.begin(), fixes.end(), [](const Fix& a, const Fix& b) { return a.better != b.better ? a.better > b.better : a.grade < b.grade; });
         const Fix& x = fixes.first();
         if (x.better < 0 || (!tooLong && x.better < 1)) return;
@@ -596,7 +574,6 @@ private:
                 f.changes << c;
             }
         }
-        // The measure itself, when nothing else in it runs as long.
         bool others = false;
         for (int i : m_byMeasure[m]) {
             const Note& n = s.notes[i];
@@ -616,7 +593,6 @@ private:
         m_out << f;
     }
 
-    // ---- ♯ and ♭ against the key signature, the measure's signs, and the rest of the chord.
     void signs(int m) {
         Score probe;
         probe.measures = s.measures;
@@ -640,7 +616,6 @@ private:
             settle(f);
             m_out << f;
         }
-        // The same letter twice in a chord, altered differently: one of the signs was missed.
         const QVector<int>& ids = m_byMeasure[m];
         for (int a = 0; a < ids.size(); ++a)
             for (int b = 0; b < ids.size(); ++b) {
@@ -664,7 +639,6 @@ private:
             }
     }
 
-    // ---- The same passage elsewhere: what it says about notes that were hard to read.
     void passages() {
         struct Line { int measure, staff; QVector<int> notes; QString rhythm; };
         QVector<Line> lines;
@@ -689,7 +663,6 @@ private:
             for (int k = 0; k < l.notes.size(); ++k) {
                 const Note& n = s.notes[l.notes[k]];
                 if (!free(l.notes[k]) || n.engineScore < 0) continue;
-                // What the measures that are otherwise the same have here.
                 int same = 0, sureSame = 0;
                 QHash<int, int> votes;
                 double clearest = 0;
@@ -704,7 +677,7 @@ private:
                     else { ++votes[t.midi]; clearest = std::max(clearest, t.engineScore); }
                 }
                 if (same && sureSame && n.confidence != Confidence::High && n.readDoubts.isEmpty()) {
-                    bool onlyHead = true;   // doubted for its head alone, not for how its measure adds up
+                    bool onlyHead = true;
                     for (const QString& d : n.doubts) onlyHead &= d.contains(QLatin1String("note head"));
                     if (onlyHead) right.insert(n.id, change(n, Finding::Change::Do::Checked));
                     continue;
@@ -712,7 +685,6 @@ private:
                 if (same || votes.isEmpty()) continue;
                 const auto best = std::max_element(votes.cbegin(), votes.cend());
                 const double gap = clearest - n.engineScore;
-                // Music varies its repeats on purpose: only where this head was plainly the harder one to read.
                 if (best.value() < int(votes.size()) || gap < 0.06 || (n.confidence == Confidence::High && best.value() < 2)) continue;
                 Finding f = at(Finding::Kind::Pitch, l.measure, n);
                 const QString name = nameOf(best.key(), s.measures[l.measure].fifths);
@@ -750,12 +722,12 @@ private:
 
     const Score& s;
     const Score* m_read;
-    QVector<QVector<int>> m_byMeasure;   // indexes of the notes (no grace notes)
+    QVector<QVector<int>> m_byMeasure;
     QVector<Finding> m_out;
-    QSet<int> m_settled;                 // notes a finding already concerns
-    QSet<int> m_fixed;                   // measures whose rhythm one does
+    QSet<int> m_settled;
+    QSet<int> m_fixed;
 };
-} // namespace
+}
 
 QVector<int> Finding::notes() const {
     QVector<int> ids;
@@ -768,7 +740,7 @@ QVector<Finding> checkScore(const Score& score, const Score* read) { return Chec
 bool stillApplies(const Score& s, const Finding& f) {
     using Do = Finding::Change::Do;
     bool unchecked = false;
-    QSet<int> leaving;   // what it moves or removes itself isn't in the way of what it adds
+    QSet<int> leaving;
     for (const Finding::Change& c : f.changes) if (c.what == Do::Remove || (c.what == Do::Move && c.offset != c.wasOffset)) leaving.insert(c.id);
     for (const Finding::Change& c : f.changes) {
         if (c.what == Do::Length) {
@@ -783,13 +755,11 @@ bool stillApplies(const Score& s, const Finding& f) {
         const Note* n = s.find(c.id);
         if (!n || n->measure != c.measure) return false;
         const bool samePitch = n->midi == c.wasMidi, samePlace = n->offset == c.wasOffset && n->duration == c.wasDuration;
-        // A pitch, and where a whole measure's notes are, are suggestions of their own: with one
-        // applied, the other still stands.
         if (c.what == Do::Pitch && samePitch && !samePlace) continue;
         if (c.what == Do::Move && f.wholeMeasure && samePlace && !samePitch) continue;
         if (!samePitch || !samePlace) return false;
         if (c.what == Do::Checked) unchecked |= !n->edited;
-        else if (n->edited) return false;   // you've been there since
+        else if (n->edited) return false;
     }
     return !f.changes.isEmpty() && (f.kind != Finding::Kind::Right || unchecked);
 }
@@ -817,4 +787,4 @@ bool applyFinding(Score* s, const Finding& f) {
     return true;
 }
 
-} // namespace Transcribe
+}

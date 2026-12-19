@@ -18,7 +18,6 @@ QString applyOps(QString text, QVector<Op> ops) {
     return text;
 }
 
-// Where an old text position ends up, or -1 if it was removed.
 int mapPos(const QVector<Op>& ops, int pos) {
     int delta = 0;
     for (const Op& o : ops) {
@@ -28,7 +27,6 @@ int mapPos(const QVector<Op>& ops, int pos) {
     return pos + delta;
 }
 
-// Old event index → new event index, by where each event's text went.
 QVector<int> mapEvents(const Notation::Sheet& before, const Notation::Sheet& after, const QVector<Op>& ops) {
     QHash<int, int> byStart;
     for (int j = 0; j < after.events.size(); ++j) byStart.insert(after.events[j].start, j);
@@ -40,15 +38,13 @@ QVector<int> mapEvents(const Notation::Sheet& before, const Notation::Sheet& aft
     return map;
 }
 
-// The events as played, the way every player builds them (notes out of range kept or not).
 Notation::Sheet transposed(const Notation::Sheet& parsed, int shift) {
-    return Notation::transpose(parsed, shift, nullptr, Preferences::instance().keepInRange());
+    return Notation::transpose(parsed, shift, nullptr, Preferences::instance().foldsInRange());
 }
 Notation::Sheet played(const QString& text, int shift) { return transposed(Notation::parse(text), shift); }
 
 bool isBlank(QChar c) { return c == u' ' || c == u'\t'; }
 
-// Fills in the maps and checks that only the intended notes changed.
 void finish(Result& r, const QVector<Op>& ops, int expectRemoved, int expectAdded) {
     const Notation::Sheet oldParsed = Notation::parse(r.oldText), newParsed = Notation::parse(r.text);
     const Notation::Sheet oldPlayed = transposed(oldParsed, r.shift), newPlayed = transposed(newParsed, r.shift);
@@ -64,7 +60,6 @@ void finish(Result& r, const QVector<Op>& ops, int expectRemoved, int expectAdde
         r.error = QStringLiteral("That edit would change other notes too, so it wasn't made");
         return;
     }
-    // Every note that stays must read exactly as before.
     for (int i = 0; i < oldParsed.events.size(); ++i) {
         const int j = r.parsedMap[i];
         if (j < 0) continue;
@@ -81,7 +76,7 @@ void finish(Result& r, const QVector<Op>& ops, int expectRemoved, int expectAdde
         if (!keptPlayed.contains(j)) { if (r.firstNew < 0) r.firstNew = j; ++r.added; }
     r.ok = true;
 }
-} // namespace
+}
 
 Result remove(const QString& text, int shift, const QVector<int>& indices) {
     Result r;
@@ -97,7 +92,6 @@ Result remove(const QString& text, int shift, const QVector<int>& indices) {
         if (i < 0 || i >= sheet.events.size()) { r.error = QStringLiteral("That note no longer exists"); return r; }
         const auto& e = sheet.events[i];
         int a = e.start, b = e.start + e.length;
-        // Take the spaces after the note with it (or, at the end of a line, the ones before).
         int t = b;
         while (t < text.size() && isBlank(text[t])) ++t;
         if (t > b) b = t;
@@ -110,8 +104,6 @@ Result remove(const QString& text, int shift, const QVector<int>& indices) {
         if (!merged.isEmpty() && rg.first <= merged.last().second) merged.last().second = std::max(merged.last().second, rg.second);
         else merged.push_back(rg);
     }
-    // A removal that ends a line (or the sheet) takes the spaces before it too, so no
-    // trailing spaces are left behind.
     for (auto& rg : merged) {
         if (rg.second < text.size() && text[rg.second] != u'\n') continue;
         while (rg.first > 0 && isBlank(text[rg.first - 1])) --rg.first;
@@ -119,7 +111,6 @@ Result remove(const QString& text, int shift, const QVector<int>& indices) {
     QVector<Op> ops;
     for (const auto& rg : merged) ops.push_back({rg.first, rg.second - rg.first, {}});
     r.text = applyOps(text, ops);
-    // Count the notation's own notes being removed (a note dropped by transposition can't be selected).
     const Notation::Sheet parsed = Notation::parse(text);
     int parsedRemoved = 0;
     for (const auto& e : parsed.events) if (mapPos(ops, e.start) < 0) ++parsedRemoved;
@@ -165,7 +156,6 @@ QString keysOf(const Notation::Event& e) {
     return keys;
 }
 
-// How long each key of a note lasts (µs), in the order they're written: its own, or the note's.
 QVector<double> lengthsOf(const QJsonObject& ev, int keys) {
     const QJsonArray own = ev.value("l").toArray();
     QVector<double> out;
@@ -174,9 +164,6 @@ QVector<double> lengthsOf(const QJsonObject& ev, int keys) {
     return out;
 }
 
-// A note that got other keys keeps its place and length; what its file says of single keys (when
-// each starts, how long it lasts) goes with the keys that are still there. `from`: the notes it
-// was made of, each with its keys and timing.
 QJsonObject rekeyed(const QVector<QPair<QString, QJsonObject>>& from, const Notation::Event& now) {
     QJsonObject ev = from.first().second;
     const QString keys = keysOf(now);
@@ -194,19 +181,17 @@ QJsonObject rekeyed(const QVector<QPair<QString, QJsonObject>>& from, const Nota
             if (one && o.size() == was.size() && !offset.contains(was[k])) offset.insert(was[k], o[k].toDouble());
         }
     }
-    // Nothing known of single keys; or other keys altogether, as many as before: each in its place.
     if (!known) return ev;
     if (one && wasRun == now.run && from.first().first.size() == keys.size()
         && std::none_of(keys.cbegin(), keys.cend(), [&](QChar c) { return length.contains(c); })) return ev;
     ev.remove("l");
     ev.remove("o");
     ev.remove("h");
-    // A chord made a group, or the other way around: its keys don't start when they did.
     bool spread = !offset.isEmpty() && now.run == wasRun;
     QJsonArray offsets, lengths;
     double longest = 0;
     for (const QChar c : keys) {
-        spread &= !now.run || offset.contains(c);   // a key the group didn't have: it has no time in it
+        spread &= !now.run || offset.contains(c);
         offsets.append(offset.value(c, 0.0));
         const double l = length.value(c, usual);
         longest = std::max(longest, l);
@@ -219,14 +204,13 @@ QJsonObject rekeyed(const QVector<QPair<QString, QJsonObject>>& from, const Nota
     ev["l"] = lengths;
     return ev;
 }
-} // namespace
+}
 
 QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
     if (timing.isEmpty()) return timing;
     const Notation::Sheet oldParsed = Notation::parse(r.oldText);
-    if (!Timing::sourceFor(timing, r.oldText, int(oldParsed.events.size())).valid) return timing;   // already out of date
+    if (!Timing::sourceFor(timing, r.oldText, int(oldParsed.events.size())).valid) return timing;
     if (r.reorder) {
-        // Notes moved: the file's timing stays with the places in the music, not the notes that moved.
         QJsonObject t = timing;
         t["textHash"] = Timing::textHash(r.text);
         return t;
@@ -243,24 +227,22 @@ QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
             if (i >= oldParsed.events.size() || j >= newParsed.events.size()) continue;
             const Notation::Event& was = oldParsed.events[i];
             const Notation::Event& now = newParsed.events[j];
-            if (r.shifted) {   // the same keys, higher or lower (two that became one key: it sounds once)
+            if (r.shifted) {
                 if (keysOf(was).size() != keysOf(now).size()) { out[j].remove("l"); out[j].remove("o"); }
                 continue;
             }
             QVector<QPair<QString, QJsonObject>> from{{keysOf(was), out[j]}};
             if (i == r.joinedFrom)
                 for (int k = i + 1; k <= r.joinedTo && k < oldParsed.events.size(); ++k) from << qMakePair(keysOf(oldParsed.events[k]), old[k].toObject());
-            if (from.size() == 1 && was.run == now.run && keysOf(was) == keysOf(now)) continue;   // the same note
+            if (from.size() == 1 && was.run == now.run && keysOf(was) == keysOf(now)) continue;
             out[j] = rekeyed(from, now);
         }
-    // New notes share the time between their neighbors (after the last note: 300 ms apart;
-    // before the first: everything else moves later to make room).
     constexpr double kGapUs = 300000.0;
     int j = 0;
     while (j < newCount) {
         if (filled[j]) { ++j; continue; }
         int k = j;
-        while (k < newCount && !filled[k]) ++k;   // [j, k) are new
+        while (k < newCount && !filled[k]) ++k;
         const int n = k - j;
         if (j == 0 && k < newCount) {
             for (int m = k; m < newCount; ++m) out[m]["t"] = out[m].value("t").toDouble() + kGapUs * n;
@@ -291,7 +273,7 @@ DelayProfile remapProfile(const DelayProfile& p, const QStringList& oldIds, cons
     out.notes.clear();
     const QSet<QString> mine(oldIds.begin(), oldIds.end());
     for (auto it = p.notes.begin(); it != p.notes.end(); ++it)
-        if (!mine.contains(it.key())) out.notes.insert(it.key(), it.value());   // settings for notes of other sheets stay
+        if (!mine.contains(it.key())) out.notes.insert(it.key(), it.value());
     for (int i = 0; i < oldIds.size() && i < map.size(); ++i) {
         const auto it = p.notes.constFind(oldIds[i]);
         if (it == p.notes.constEnd() || map[i] < 0 || map[i] >= newIds.size()) continue;
@@ -312,14 +294,14 @@ int mapBackward(const QVector<int>& map, int index) {
         if (map[i] >= 0) return map[i];
     return -1;
 }
-} // namespace
+}
 
 SheetState remapState(const SheetState& s, const QStringList& newIds, const QVector<int>& map) {
     SheetState out = s;
     const int total = int(newIds.size());
     out.bookmarks.clear();
     for (Bookmark b : s.bookmarks) {
-        if (b.index < 0 || b.index >= map.size() || map[b.index] < 0) continue;   // its note was deleted
+        if (b.index < 0 || b.index >= map.size() || map[b.index] < 0) continue;
         b.index = map[b.index];
         b.noteId = newIds.value(b.index);
         out.bookmarks << b;
@@ -353,7 +335,6 @@ SheetState remapState(const SheetState& s, const QStringList& newIds, const QVec
     return out;
 }
 
-// ----------------------------------------------------------------- pitch, replace
 QStringList idsFor(const QString& text, int shift) {
     const Notation::Sheet s = played(text, shift);
     return Timing::noteIds(text, s);
@@ -424,9 +405,7 @@ Result shiftSheet(const QString& text, int shift, int semitones, bool keepInRang
 }
 
 namespace {
-// One note's keys as written in the sheet (untransposed), per step.
 QVector<QString> stepsOf(const QString& text, const Notation::Event& played, const Notation::Sheet& parsed) {
-    // The played event keeps the span of the written one: read the keys from the notation.
     for (const auto& e : parsed.events)
         if (e.start == played.start) {
             QVector<QString> out;
@@ -439,7 +418,6 @@ QVector<QString> stepsOf(const QString& text, const Notation::Event& played, con
 
 QString stepText(const QString& keys) { return keys.size() > 1 ? QStringLiteral("[") + keys + QStringLiteral("]") : keys; }
 
-// Sorted, unique, and next to each other.
 bool consecutive(QVector<int>& idx, int total, QString* error) {
     std::sort(idx.begin(), idx.end());
     idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
@@ -449,7 +427,6 @@ bool consecutive(QVector<int>& idx, int total, QString* error) {
     return true;
 }
 
-// Replaces notes first..last (one span of text) with one note: it takes the first one's place.
 Result replaceSpan(const QString& text, int shift, int first, int last, const QString& notation, const Notation::Sheet& sheet) {
     Result r;
     r.oldText = text;
@@ -462,7 +439,6 @@ Result replaceSpan(const QString& text, int shift, int first, int last, const QS
     const int addedParsed = int(Notation::parse(notation).events.size());
     finish(r, {op}, parsedIn, addedParsed);
     if (!r.ok) return r;
-    // The new note(s) take the place of the first one replaced: its settings and timing stay with it.
     const int firstOld = r.parsedMap.indexOf(-1);
     r.joinedFrom = firstOld;
     r.joinedTo = firstOld + parsedIn - 1;
@@ -471,10 +447,10 @@ Result replaceSpan(const QString& text, int shift, int first, int last, const QS
     if (!r.parsedNew.isEmpty()) r.parsedNew.removeFirst();
     r.added = std::max(0, r.added - 1);
     if (r.added == 0) r.firstNew = -1;
-    else ++r.firstNew;   // the others are new notes, after it
+    else ++r.firstNew;
     return r;
 }
-} // namespace
+}
 
 QString combined(const QString& text, int shift, const QVector<int>& indices, Group kind) {
     const Notation::Sheet sheet = played(text, shift);
@@ -541,7 +517,6 @@ Result convert(const QString& text, int shift, int index, Group kind) {
     }
     QString notation;
     if (kind == Group::Run) {
-        // Every key of the chord, one after another: lowest first, as a rolled chord sounds.
         QString sorted = keys;
         std::sort(sorted.begin(), sorted.end(), [](QChar a, QChar b) { return Notation::pitchOf(a) < Notation::pitchOf(b); });
         notation = QStringLiteral("{") + sorted + QStringLiteral("}");
@@ -562,13 +537,10 @@ Result move(const QString& text, int shift, int first, int last, int before) {
     if (before >= first && before <= last + 1) { r.error = QStringLiteral("Those notes are there already"); return r; }
     const int a = sheet.events[first].start, b = sheet.events[last].start + sheet.events[last].length;
     const QString block = text.mid(a, b - a);
-    // Out of its place, with the spaces after it (or, at the end of a line, the ones before).
     int from = a, to = b;
     while (to < text.size() && isBlank(text[to])) ++to;
     if (to == b) while (from > 0 && isBlank(text[from - 1])) --from;
-    // A block that was a whole line takes its line break along: no empty line is left behind.
     if (to < text.size() && text[to] == u'\n' && (from == 0 || text[from - 1] == u'\n')) ++to;
-    // Into its new place: before a note, or after the last one.
     Op put;
     if (before < total) {
         put = {sheet.events[before].start, 0, block + QStringLiteral(" ")};
@@ -578,7 +550,6 @@ Result move(const QString& text, int shift, int first, int last, int before) {
     }
     const QVector<Op> ops{{from, to - from, {}}, put};
     r.text = applyOps(text, ops);
-    // Where each note went: the others keep their order, the block lands where it was put.
     auto order = [&](const Notation::Sheet& s) {
         QVector<int> rest, moved;
         int insertAt = -1;
@@ -598,7 +569,6 @@ Result move(const QString& text, int shift, int first, int last, int before) {
     const Notation::Sheet newPlayed = played(r.text, shift);
     r.map = order(sheet);
     r.parsedMap = order(oldParsed);
-    // Check: the same notes, each reading exactly as before, in their new order.
     if (newParsed.events.size() != oldParsed.events.size() || newPlayed.events.size() != sheet.events.size()
         || newParsed.errorCount() > oldParsed.errorCount()) {
         r.error = QStringLiteral("That move would change the notes, so it wasn't made");
@@ -636,7 +606,6 @@ Result replace(const QString& text, int shift, int index, const QString& notatio
     r.text = applyOps(text, {op});
     finish(r, {op}, 1, 1);
     if (!r.ok) return r;
-    // The new notation takes the note's place: its settings and timing stay with it.
     const int oldParsed = int(r.parsedMap.indexOf(-1));
     if (r.firstNew >= 0) r.map[index] = r.firstNew;
     if (oldParsed >= 0 && !r.parsedNew.isEmpty()) r.parsedMap[oldParsed] = r.parsedNew.first();
@@ -645,4 +614,4 @@ Result replace(const QString& text, int shift, int index, const QString& notatio
     return r;
 }
 
-} // namespace NoteEdit
+}

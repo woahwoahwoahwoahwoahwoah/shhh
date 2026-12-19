@@ -27,7 +27,7 @@ void resolveAccidentals(Score* score, int measure, int staff, bool lastMeasure) 
     for (int i = 0; i < score->notes.size(); ++i)
         if (score->notes[i].measure == measure && score->notes[i].staff == staff) idx << i;
     std::stable_sort(idx.begin(), idx.end(), [score](int a, int b) { return score->notes[a].offset < score->notes[b].offset; });
-    QHash<QString, int> active;   // "C4" → alteration set by an accidental earlier in the measure
+    QHash<QString, int> active;
     for (int i : idx) {
         Note& n = score->notes[i];
         const QString key = QString(n.step) + QString::number(n.octave);
@@ -44,8 +44,6 @@ void resolveAccidentals(Score* score, int measure, int staff, bool lastMeasure) 
 }
 
 double tempoFromWords(const QString& words) {
-    // Common Italian tempo terms, at the middle of their usual range.
-    // Longer terms first: "allegro moderato" before "moderato" and "allegro".
     static const QList<QPair<const char*, double>> terms = {
         {"andante moderato", 92}, {"allegro moderato", 116}, {"vivacissimo", 172}, {"larghissimo", 24}, {"prestissimo", 200},
         {"allegretto", 112}, {"adagietto", 75}, {"larghetto", 63}, {"andantino", 90}, {"moderato", 108}, {"andante", 84},
@@ -99,7 +97,7 @@ struct Parser {
     QVector<RawNote> raw;
     QVector<Tempo> tempos;
     QVector<Marking> markings;
-    QHash<int, QChar> clefOf;       // global staff → 'G', 'F', 'C'
+    QHash<int, QChar> clefOf;
     int partCount = 0, totalStaves = 0;
     int page = 0, system = 0;
     QList<int> openEnding;
@@ -157,7 +155,7 @@ struct Parser {
         qint64 divisions = 1;
         int fifths = 0, beats = 4, beatType = 4;
         int index = 0;
-        QHash<int, int> velocity;   // local staff → velocity now
+        QHash<int, int> velocity;
         while (x.readNextStartElement()) {
             if (x.name() != QLatin1String("measure")) { x.skipCurrentElement(); continue; }
             MeasureInfo& mi = measureAt(index, fifths, beats, beatType);
@@ -193,7 +191,6 @@ struct Parser {
                             int b = 0, t = 0;
                             while (x.readNextStartElement()) {
                                 if (x.name() == QLatin1String("beats")) {
-                                    // "3+2" composite meters add up.
                                     for (const QString& part2 : text().split(QLatin1Char('+'))) b += part2.trimmed().toInt();
                                 } else if (x.name() == QLatin1String("beat-type")) t = text().toInt();
                                 else x.skipCurrentElement();
@@ -292,7 +289,7 @@ struct Parser {
         pendingArticulations.clear();
         if (n.cue || n.unpitched) return;
         if (n.grace && !opt.keepGrace) return;
-        if (n.rest && n.invisible) return;   // a placeholder that only keeps voices in step
+        if (n.rest && n.invisible) return;
         raw << n;
     }
 
@@ -362,14 +359,12 @@ struct Parser {
         const Frac at(std::max<qint64>(0, pos + offset), divisions);
         const int staff = localStaff > 0 ? staffBase + localStaff : staffBase + 1;
         words = words.simplified();
-        // Tempo: a number on the page (sound, metronome, "= 96"), else a tempo word.
         double bpm = 0;
         QString source = QStringLiteral("score");
         if (soundTempo > 0) bpm = soundTempo;
         else if (perMinute > 0) bpm = perMinute * (beatUnit.isEmpty() ? 1.0 : durationOf(beatUnit, beatDots).value());
         else if (!words.isEmpty()) {
             const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("=\\s*(\\d{2,3})")).match(words);
-            // A number read as words: the note it counts wasn't read (taken as a quarter).
             if (m.hasMatch()) { bpm = m.captured(1).toDouble(); source = QStringLiteral("text"); }
             else if ((bpm = tempoFromWords(words)) > 0) source = QStringLiteral("words");
         }
@@ -386,7 +381,6 @@ struct Parser {
         if (!wedge.isEmpty()) markings << Marking{measure, at, staff, QStringLiteral("wedge"), wedge};
         if (!words.isEmpty()) {
             markings << Marking{measure, at, staff, QStringLiteral("words"), words};
-            // Big words over the first measure: the title, when nothing else names it.
             if (measure == 0 && part == 0 && wordsSize >= 16 && wordsSize > wordsTitleSize && bpm <= 0) {
                 wordsTitle = words;
                 wordsTitleSize = wordsSize;
@@ -428,18 +422,71 @@ Hand handOf(int staff, int midi, const ReadOptions& o, int totalStaves, const QH
     return midi >= o.splitMidi ? Hand::Right : Hand::Left;
 }
 
+void shapeDynamics(Score* s, const QVector<Frac>& starts) {
+    auto at = [&](int measure, const Frac& offset) { return (starts.value(measure) + offset).value(); };
+    QHash<QString, int> boost;
+    struct Mark { double t; int staff; bool wedge; QString text; };
+    QVector<Mark> marks;
+    for (const Marking& m : s->markings) {
+        if (m.kind == QLatin1String("articulation")) {
+            const int extra = m.text == QLatin1String("strong-accent") ? 20 : m.text == QLatin1String("accent") ? 12 : 0;
+            if (extra) {
+                const QString key = QStringLiteral("%1|%2|%3").arg(m.measure).arg(m.offset.toString()).arg(m.staff);
+                boost[key] = std::max(boost.value(key), extra);
+            }
+        } else if (m.kind == QLatin1String("wedge") || m.kind == QLatin1String("dynamics")) {
+            marks.push_back({at(m.measure, m.offset), m.staff, m.kind == QLatin1String("wedge"), m.text});
+        }
+    }
+    std::stable_sort(marks.begin(), marks.end(), [](const Mark& a, const Mark& b) { return a.t < b.t; });
+    QVector<double> onset(s->notes.size());
+    for (int i = 0; i < s->notes.size(); ++i) onset[i] = at(s->notes[i].measure, s->notes[i].offset);
+    for (int w = 0; w < marks.size(); ++w) {
+        const Mark& start = marks[w];
+        const bool up = start.text == QLatin1String("crescendo");
+        if (!start.wedge || (!up && start.text != QLatin1String("diminuendo"))) continue;
+        double t1 = start.t + 4.0;
+        for (int j = w + 1; j < marks.size(); ++j)
+            if (marks[j].wedge && marks[j].staff == start.staff && marks[j].text == QLatin1String("stop")) { t1 = marks[j].t; break; }
+        if (t1 <= start.t) continue;
+        int target = -1;
+        double nextDynamic = 1e18;
+        for (int j = w + 1; j < marks.size(); ++j) {
+            if (marks[j].wedge || marks[j].staff != start.staff) continue;
+            if (marks[j].t >= t1 - 1e-6 && marks[j].t <= t1 + 4.0 && target < 0) target = velocityOf(marks[j].text);
+            if (marks[j].t >= t1 - 1e-6) { nextDynamic = marks[j].t; break; }
+        }
+        int base = -1;
+        for (int i = 0; i < s->notes.size(); ++i)
+            if (s->notes[i].staff == start.staff && onset[i] >= start.t - 1e-6 && (base < 0 || onset[i] < onset[base])) base = i;
+        if (base < 0) continue;
+        const int from = s->notes[base].velocity;
+        const int delta = target > 0 ? target - from : (up ? 22 : -22);
+        if ((up && delta <= 0) || (!up && delta >= 0)) continue;
+        for (int i = 0; i < s->notes.size(); ++i) {
+            Note& n = s->notes[i];
+            if (n.staff != start.staff || onset[i] < start.t - 1e-6) continue;
+            if (onset[i] < t1) n.velocity = std::clamp(int(std::lround(n.velocity + delta * (onset[i] - start.t) / (t1 - start.t))), 1, 127);
+            else if (target < 0 && onset[i] < nextDynamic) n.velocity = std::clamp(n.velocity + delta, 1, 127);
+        }
+    }
+    for (Note& n : s->notes) {
+        const int extra = boost.value(QStringLiteral("%1|%2|%3").arg(n.measure).arg(n.offset.toString()).arg(n.staff));
+        if (extra) n.velocity = std::clamp(n.velocity + extra, 1, 127);
+    }
+}
+
 bool finish(Parser& p, Score* out) {
     Score s;
     const ReadOptions& o = p.opt;
     for (MeasureInfo& mi : p.measures) {
         Measure m = mi.m;
         m.expected = o.useTimeSignatures ? Frac(qint64(m.beats) * 4, std::max(1, m.beatType)) : Frac(4);
-        if (m.length.num <= 0) m.length = m.expected;   // an empty measure still takes its time
+        if (m.length.num <= 0) m.length = m.expected;
         s.measures << m;
     }
     QVector<Frac> starts(s.measures.size() + 1);
     for (int i = 0; i < s.measures.size(); ++i) starts[i + 1] = starts[i] + s.measures[i].length;
-    // Rests are kept for review; notes are joined across ties into one sounding note.
     QVector<RawNote> notes;
     for (const RawNote& r : p.raw) {
         if (r.rest) {
@@ -468,7 +515,6 @@ bool finish(Parser& p, Score* out) {
         const Frac st = absStart(n);
         int into = -1;
         if (stop) {
-            // The open tie it ends: same pitch, same staff first; it should end where this starts.
             for (int pass = 0; pass < 2 && into < 0; ++pass)
                 for (int i = int(built.size()) - 1; i >= 0; --i) {
                     const Built& b = built[i];
@@ -516,9 +562,8 @@ bool finish(Parser& p, Score* out) {
         if (b.open) n.readDoubts << QStringLiteral("A tie starts on this note, but no note after it continues it");
         s.notes << n;
     }
-    // Melody only: the top note of every chord, per staff.
     if (o.topNoteOnly) {
-        QHash<QString, int> top;   // "measure|offset|staff" → index of the highest
+        QHash<QString, int> top;
         for (int i = 0; i < s.notes.size(); ++i) {
             const Note& n = s.notes[i];
             const QString key = QStringLiteral("%1|%2|%3|%4").arg(n.measure).arg(n.offset.toString()).arg(n.staff).arg(n.grace);
@@ -535,14 +580,12 @@ bool finish(Parser& p, Score* out) {
         for (int m = 0; m < s.measures.size(); ++m)
             for (int st = 1; st <= std::max(1, p.totalStaves); ++st) resolveAccidentals(&s, m, st, false);
     s.sort();
-    // Tempo: the marks on the page (when used), and the setting until the first of them.
     QVector<Tempo> tempos = o.useScoreTempo ? p.tempos : QVector<Tempo>();
     std::stable_sort(tempos.begin(), tempos.end(), [&](const Tempo& a, const Tempo& b) {
         return starts.value(a.measure) + a.offset < starts.value(b.measure) + b.offset;
     });
     if (tempos.isEmpty() || tempos.first().measure != 0 || tempos.first().offset.num != 0)
         tempos.prepend(Tempo{0, Frac(), std::clamp(o.defaultBpm, 10.0, 400.0), QStringLiteral("setting")});
-    // Two marks at one moment: the later in the file wins.
     QVector<Tempo> clean;
     for (const Tempo& t : tempos) {
         if (!clean.isEmpty() && clean.last().measure == t.measure && clean.last().offset == t.offset) clean.last() = t;
@@ -550,6 +593,7 @@ bool finish(Parser& p, Score* out) {
     }
     s.tempos = clean;
     s.markings = p.markings;
+    shapeDynamics(&s, starts);
     s.title = !p.workTitle.isEmpty() ? p.workTitle : !p.movementTitle.isEmpty() ? p.movementTitle
             : !p.creditTitle.isEmpty() ? p.creditTitle : p.wordsTitle;
     s.pages = p.page + 1;
@@ -583,7 +627,7 @@ QByteArray mxlRoot(const QString& path, QString* error) {
     if (data.isEmpty() && error) *error = QStringLiteral("The .mxl file has no MusicXML inside");
     return data;
 }
-} // namespace
+}
 
 bool readMusicXml(const QByteArray& xml, const ReadOptions& options, Score* out, QString* error) {
     Parser p;
@@ -613,7 +657,6 @@ bool readMusicXmlFiles(const QStringList& paths, const ReadOptions& options, Sco
         Score part;
         if (!readMusicXmlFile(paths[k], options, &part, error)) return false;
         if (k == 0) { total = part; continue; }
-        // The next movement follows on: its measures, notes, rests, tempo and markings after these.
         const int base = int(total.measures.size());
         const int pageBase = total.measures.isEmpty() ? 0 : total.measures.last().page + 1;
         const int systemBase = total.measures.isEmpty() ? 0 : total.measures.last().system + 1;
@@ -621,7 +664,7 @@ bool readMusicXmlFiles(const QStringList& paths, const ReadOptions& options, Sco
         for (Note n : part.notes) { n.id = total.nextId++; n.measure += base; total.notes << n; }
         for (Rest r : part.rests) { r.measure += base; total.rests << r; }
         for (Tempo t : part.tempos) {
-            if (t.source == QLatin1String("setting") && t.measure == 0 && t.offset.num == 0) continue;   // carries on from before
+            if (t.source == QLatin1String("setting") && t.measure == 0 && t.offset.num == 0) continue;
             t.measure += base;
             total.tempos << t;
         }
@@ -632,4 +675,4 @@ bool readMusicXmlFiles(const QStringList& paths, const ReadOptions& options, Sco
     return true;
 }
 
-} // namespace Transcribe
+}

@@ -14,7 +14,7 @@ QColor colorFrom(const QVariant& v) {
     const QColor c(v.toString());
     return c.isValid() ? c : QColor();
 }
-} // namespace
+}
 
 ViewerStyle ViewerStyle::load() {
     QSettings& s = Paths::settings();

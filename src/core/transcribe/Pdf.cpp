@@ -21,10 +21,6 @@
 namespace Transcribe {
 
 #ifdef Q_OS_WIN
-// Windows.Data.Pdf, declared by hand from its documented binary interface (MinGW has no header
-// for it). Only what shhh calls is declared; the methods before them keep the vtable in order.
-// Not in an anonymous namespace: there the compiler would take these abstract interfaces for the
-// whole class tree and turn every call into a pure virtual call.
 namespace PdfAbi {
 using ABI::Windows::Foundation::IAsyncAction;
 using ABI::Windows::Storage::Streams::IRandomAccessStream;
@@ -48,7 +44,6 @@ IPdfDocument : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_PageCount(UINT32* v) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_IsPasswordProtected(boolean* v) = 0;
 };
-// IAsyncOperation<PdfDocument>: only its own methods after IInspectable's.
 struct IAsyncOpDocument : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE put_Completed(void* handler) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Completed(void** handler) = 0;
@@ -71,7 +66,7 @@ IPdfPageRenderOptions : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE put_DestinationHeight(UINT32 v) = 0;
 };
 
-} // namespace PdfAbi
+}
 
 namespace {
 using namespace PdfAbi;
@@ -82,10 +77,10 @@ const IID kIPdfDocumentStatics = {0x433A0B5F, 0xC007, 0x4788, {0x90, 0xF2, 0x08,
 const IID kIPdfPageRenderOptions = {0x3C98056F, 0xB7CF, 0x4C29, {0x9A, 0x04, 0x52, 0xD9, 0x02, 0x67, 0xF4, 0x25}};
 
 using namespace WinRt;
-} // namespace
+}
 
 struct PdfFile::Impl {
-    CO_MTA_USAGE_COOKIE mta = nullptr;   // keeps the apartment, and so the objects, alive between calls
+    CO_MTA_USAGE_COOKIE mta = nullptr;
     std::mutex busy;
     IPdfDocument* doc = nullptr;
     QVector<IPdfPage*> pages;
@@ -98,12 +93,10 @@ struct PdfFile::Impl {
             for (IPdfPage*& p : pages) release(p);
             release(doc);
         });
-        // The last one: Windows' PDF renderer goes now, not at exit (where its graphics clean-up
-        // can crash in the driver, whose threads are gone by then).
         if (--alive == 0) PdfFile::unloadWindowsRenderer();
         if (mta) CoDecrementMTAUsage(mta);
     }
-    IPdfPage* page(int i) {   // in the apartment
+    IPdfPage* page(int i) {
         if (i < 0 || i >= pages.size() || !doc) return nullptr;
         if (!pages[i]) doc->GetPage(UINT32(i), &pages[i]);
         return pages[i];
@@ -116,7 +109,7 @@ PdfFile::~PdfFile() = default;
 bool PdfFile::open(const QString& path, QString* error) {
     if (!looksLikePdf(path, error)) return false;
     std::lock_guard<std::mutex> lock(d->busy);
-    if (d->doc) {   // a second file in the same object: let the first go
+    if (d->doc) {
         inMta([&] {
             for (IPdfPage*& p : d->pages) release(p);
             release(d->doc);
@@ -133,8 +126,6 @@ bool PdfFile::open(const QString& path, QString* error) {
     return ok;
 }
 
-// In the apartment, maybe on the helper thread: Windows calls and plain strings only (Qt objects
-// made on a thread that's about to end would outlive it).
 bool PdfFile::openHere(const QString& path, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     IStream* file = nullptr;
@@ -158,7 +149,6 @@ bool PdfFile::openHere(const QString& path, QString* error) {
     release(op);
     stream->Release();
     if (FAILED(hr) || !d->doc) {
-        // 0x8007052B: a wrong (or missing) password.
         if (hr == HRESULT(0x8007052B)) return fail(QStringLiteral("This PDF is protected by a password. Open it in a PDF viewer, save a copy without the password, then import that"));
         return fail(QStringLiteral("This PDF couldn't be opened — it may be damaged (error %1)").arg(quint32(hr), 8, 16, QLatin1Char('0')));
     }
@@ -171,7 +161,6 @@ bool PdfFile::openHere(const QString& path, QString* error) {
         WinSize size{0, 0};
         INT32 rot = 0;
         if (p) { p->get_Size(&size); p->get_Rotation(&rot); }
-        // Size is in device-independent pixels (1/96 inch): points are 72 a inch.
         d->sizes << QSizeF(size.Width * 72.0 / 96.0, size.Height * 72.0 / 96.0);
         d->rotations << (rot & 3) * 90;
     }
@@ -179,8 +168,6 @@ bool PdfFile::openHere(const QString& path, QString* error) {
 }
 
 bool PdfFile::unloadWindowsRenderer() {
-    // Once no PDF is open, Windows may let its PDF library go now rather than at exit: its own
-    // clean-up then runs while the graphics driver's threads are still there.
     freeUnusedLibraries();
     return GetModuleHandleW(L"Windows.Data.Pdf.dll") == nullptr;
 }
@@ -196,7 +183,6 @@ QImage PdfFile::render(int page, double dpi, QString* error) const {
     QString message;
     if (page < 0 || page >= int(d->sizes.size())) message = QStringLiteral("Page %1 isn't in this PDF").arg(page + 1);
     else inMta([&] { png = renderHere(page, dpi, &message); });
-    // Decoded here, on the caller's thread.
     QImage image;
     if (!png.isEmpty()) {
         image = QImage::fromData(png, "PNG");
@@ -206,7 +192,6 @@ QImage PdfFile::render(int page, double dpi, QString* error) const {
     return image;
 }
 
-// The page as PNG bytes, drawn by Windows (in the apartment: Windows calls and plain data only).
 QByteArray PdfFile::renderHere(int page, double dpi, QString* error) const {
     auto fail = [&](const QString& m) { if (error) *error = m; return QByteArray(); };
     IPdfPage* p = d->page(page);
@@ -275,7 +260,6 @@ bool PdfFile::looksLikePdf(const QString& path, QString* error) {
         if (error) *error = QStringLiteral("%1 couldn't be opened").arg(QFileInfo(path).fileName());
         return false;
     }
-    // The header may follow a little junk, as PDF readers allow (within the first kilobyte).
     const QByteArray head = f.read(1024);
     if (!head.contains("%PDF-")) {
         if (error) *error = QStringLiteral("%1 isn't a PDF file").arg(QFileInfo(path).fileName());
@@ -288,4 +272,4 @@ bool PdfFile::looksLikePdf(const QString& path, QString* error) {
     return true;
 }
 
-} // namespace Transcribe
+}

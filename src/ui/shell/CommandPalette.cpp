@@ -16,7 +16,6 @@
 namespace {
 constexpr int kPanelW = 640, kInputH = 62, kHeaderH = 30, kRowH = 44, kFooterH = 38, kMaxListH = 440;
 
-// A small key, as drawn in the search row and the footer.
 double drawKey(QPainter& p, const Palette& t, double x, double cy, const QString& key) {
     p.setFont(uiFont(11, QFont::Medium));
     const double w = std::max(22.0, QFontMetricsF(p.font()).horizontalAdvance(key) + 12);
@@ -46,7 +45,7 @@ CommandPalette::CommandPalette(QWidget* parent) : QWidget(parent) {
     m_tween = new Tween(this, [this](double v) {
         m_shown = v;
         m_fx->setOpacity(v);
-        placeEdit();   // the panel slides in: the field moves with it
+        placeEdit();
         update();
     }, 140);
     connect(m_tween, &Tween::finished, this, [this] { if (m_shown <= 0.01) hide(); });
@@ -91,14 +90,12 @@ QString CommandPalette::query() const { return m_edit->text().trimmed(); }
 int CommandPalette::score(const QString& text, const QString& query, QVector<int>* hits) {
     if (hits) hits->clear();
     if (query.isEmpty()) return 1;
-    // A whole-word substring beats a scattered match.
     const int at = int(text.indexOf(query, 0, Qt::CaseInsensitive));
     if (at >= 0) {
         if (hits) for (int i = 0; i < query.size(); ++i) hits->push_back(at + i);
         if (at == 0) return 1000 - int(text.size());
         return (!text[at - 1].isLetterOrNumber() ? 800 : 600) - at;
     }
-    // Every letter of the query, in order (e.g. "nwsh" → New sheet).
     int ti = 0, gaps = 0, last = -1, starts = 0;
     QVector<int> found;
     for (const QChar q : query) {
@@ -118,7 +115,6 @@ void CommandPalette::refilter() {
     const QString q = query();
     m_items.clear();
     if (q.isEmpty()) {
-        // Recently used first, then everything except the long lists.
         const QStringList recent = recentIds();
         QHash<QString, int> byId;
         for (int i = 0; i < m_all.size(); ++i) byId.insert(m_all[i].id, i);
@@ -139,20 +135,18 @@ void CommandPalette::refilter() {
             int s = score(c.title, q, &hits);
             if (!s) {
                 const int k = score(c.keywords + ' ' + c.subtitle + ' ' + c.category, q);
-                if (k >= 600) s = 60;   // found by a keyword: listed, but below title matches
+                if (k >= 600) s = 60;
                 hits.clear();
             }
             if (s) m_items << Item{c, hits, s};
         }
         std::stable_sort(m_items.begin(), m_items.end(), [](const Item& a, const Item& b) {
             const int ca = int(kOrder.indexOf(a.cmd.category)), cb = int(kOrder.indexOf(b.cmd.category));
-            // Strong matches float to the top regardless of category; the rest keep category order.
             const bool sa = a.score >= 600, sb = b.score >= 600;
             if (sa != sb) return sa;
             if (ca != cb) return ca < cb;
             return a.score > b.score;
         });
-        // Group by category in the order the best match of each appears.
         QStringList cats;
         for (const Item& it : m_items) if (!cats.contains(it.cmd.category)) cats << it.cmd.category;
         std::stable_sort(m_items.begin(), m_items.end(), [&](const Item& a, const Item& b) {
@@ -167,7 +161,6 @@ void CommandPalette::refilter() {
 QRectF CommandPalette::panelRect() const {
     const double w = std::min<double>(kPanelW, width() - 48);
     const double top = std::max(40.0, height() * 0.14) - 8 * (1 - m_shown);
-    // The list never runs off a short window.
     const double room = std::max(120.0, height() - top - kInputH - kFooterH - 32);
     const double listH = m_items.isEmpty() ? 92 : std::min({double(kMaxListH), m_contentH, room});
     const double h = kInputH + listH + kFooterH;
@@ -213,7 +206,6 @@ void CommandPalette::ensureVisible() {
     for (const Row& r : m_rows) {
         if (r.item != m_selected) continue;
         double top = r.rect.top();
-        // Keep the category heading of the first item in a group in view too.
         if (top - m_scroll < 0) m_scroll = std::max(0.0, top - kHeaderH);
         if (r.rect.bottom() - m_scroll > viewH) m_scroll = r.rect.bottom() - viewH + 4;
     }
@@ -272,7 +264,6 @@ bool CommandPalette::eventFilter(QObject* o, QEvent* e) {
         }
     }
     if (o == m_edit && e->type() == QEvent::FocusOut && isVisible()) {
-        // Clicking outside the panel closes it; clicks inside are handled before focus moves.
         QTimer::singleShot(0, this, [this] {
             if (isVisible() && !m_closing && !m_edit->hasFocus() && !hasFocus()) m_edit->setFocus();
         });
@@ -310,7 +301,7 @@ void CommandPalette::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
-    p.fillRect(rect(), withAlpha(Qt::black, t.dark ? 0.45 : 0.18));   // dims the window behind
+    p.fillRect(rect(), withAlpha(Qt::black, t.dark ? 0.45 : 0.18));
     const QRectF box = panelRect().adjusted(0.5, 0.5, -0.5, -0.5);
     for (int i = 12; i > 0; i -= 3) {
         p.setPen(Qt::NoPen);
@@ -318,7 +309,6 @@ void CommandPalette::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(box.adjusted(-i, -i + 6, i, i + 6), 14 + i, 14 + i);
     }
     Glass::instance().paint(p, this, box, 14, t.menu, t.borderStrong, Glass::Layer::Floating);
-    // The search row: a search icon, the field, and the key that closes it.
     Icons::draw(p, "search", m_edit->text().isEmpty() ? t.text3 : t.accent, box.left() + 20, box.top() + (kInputH - 18) / 2.0, 18);
     drawKey(p, t, box.right() - 16 - 34, box.top() + kInputH / 2.0, QStringLiteral("Esc"));
     p.fillRect(QRectF(box.left() + 1, box.top() + kInputH - 1, box.width() - 2, 1), t.border);
@@ -351,12 +341,11 @@ void CommandPalette::paintEvent(QPaintEvent*) {
             roundRect(p, r.adjusted(0, 1, 0, -1), 8, t.hover, withAlpha(t.text, 0.06));
             p.setPen(Qt::NoPen);
             p.setBrush(t.accent);
-            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5);   // which row Enter runs
+            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5);
         }
         const QRectF tile(r.left() + 8, r.center().y() - 14, 28, 28);
         roundRect(p, tile.adjusted(0.5, 0.5, -0.5, -0.5), 7, t.raised, t.borderStrong);
         Icons::draw(p, it.cmd.icon, sel ? t.accent : t.text2, tile.left() + 6, tile.top() + 6, 16);
-        // Title, with matched letters emphasised.
         const double right = r.right() - 12 - (it.cmd.shortcut.isEmpty() ? 0 : 84) - (it.cmd.subtitle.isEmpty() ? 0 : 170);
         double x = tile.right() + 12;
         const QFont regular = uiFont(13), strong = uiFont(13, QFont::DemiBold);
@@ -395,7 +384,6 @@ void CommandPalette::paintEvent(QPaintEvent*) {
     p.restore();
     const QRectF foot(box.left(), box.bottom() - kFooterH, box.width(), kFooterH);
     p.fillRect(QRectF(foot.left() + 1, foot.top(), foot.width() - 2, 1), t.border);
-    // Keys, drawn as keys.
     double fx = foot.left() + 16;
     const double fy = foot.center().y();
     auto hint = [&](const QStringList& keys, const QString& what) {

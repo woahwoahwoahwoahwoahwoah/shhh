@@ -1,4 +1,3 @@
-// The network's layers: everything here comes down to multiplying matrices in small packed panels.
 #include "Internal.h"
 
 #include <cmath>
@@ -10,11 +9,10 @@ using kernels::kDepth;
 using kernels::kRows;
 
 namespace {
-constexpr int64_t kBlock = 96;      // rows of A multiplied together
+constexpr int64_t kBlock = 96;
 
-// Panels of B as the kernels read them: `columns` wide, kDepth of the shared dimension at a time.
 struct Packed {
-    int64_t depth = 0, n = 0, wide = 0;      // `wide`: n rounded up to whole panels
+    int64_t depth = 0, n = 0, wide = 0;
     const float* data = nullptr;
     const float* block(int64_t from) const { return data + from * wide; }
 };
@@ -43,7 +41,7 @@ Packed pack(float* to, int64_t depth, int64_t n, const float* b, int64_t rs, int
     packPanels(to, depth, n, b, rs, cs, 0, wideOf(n) / kernels::current().columns);
     return {depth, n, wideOf(n), to};
 }
-void packRows(float* to, int64_t m, int64_t k, const float* a, int64_t rs, int64_t cs) {      // panels of kRows rows
+void packRows(float* to, int64_t m, int64_t k, const float* a, int64_t rs, int64_t cs) {
     for (int64_t i = 0; i < m; i += kRows) {
         const int64_t have = std::min<int64_t>(kRows, m - i);
         const float* src = a + i * rs;
@@ -54,7 +52,6 @@ void packRows(float* to, int64_t m, int64_t k, const float* a, int64_t rs, int64
     }
 }
 
-// C (m × B's columns, rows `ldc` apart) = A × B, for up to kBlock rows.
 void multiplyRows(const Packed& b, int64_t m, const float* a, int64_t rs, int64_t cs, float* c, int64_t ldc) {
     const auto& k = kernels::current();
     float* room = scratch(0, size_t(kBlock * kDepth));
@@ -71,14 +68,12 @@ void multiplyRows(const Packed& b, int64_t m, const float* a, int64_t rs, int64_
 
 Shape withoutLast(const Shape& s, int64_t count) { return std::vector<int64_t>(s.begin(), s.end() - std::min<int64_t>(count, int64_t(s.size()))); }
 
-// x (…, rows, in) × B (in × out, packed), `bias` added: over the cores, without copying x first.
 Tensor rowsTimes(const Tensor& x, const Packed& b, const float* bias) {
     Shape sizes = x.sizes();
     sizes.vec().back() = b.n;
     const Tensor out = empty(sizes);
     float* o = out.data_ptr<float>();
     const float* a = x.data_ptr<float>();
-    // The leading dimensions as a list of places, the last two as rows; all of it as rows where it lies so.
     const int64_t d = x.dim();
     int64_t rows = d >= 2 ? x.size(-2) : 1;
     const int64_t rs = d >= 2 ? x.strides()[size_t(d - 2)] : 0, cs = x.strides()[size_t(d - 1)];
@@ -100,7 +95,7 @@ Tensor rowsTimes(const Tensor& x, const Packed& b, const float* bias) {
     });
     return out;
 }
-} // namespace
+}
 
 Tensor linear(const Tensor& x, const Tensor& weight, const Tensor& bias) {
     needFloat(x);
@@ -122,7 +117,6 @@ Tensor matmul(const Tensor& a, const Tensor& b) {
     const Storage room(packedSize(depth, n) * sizeof(float));
     float* packed = static_cast<float*>(room.data);
     if (b.dim() == 2) return rowsTimes(a, pack(packed, depth, n, b.data_ptr<float>(), brs, bcs), nullptr);
-    // One matrix at a time.
     const Shape lead = broadcastShape(withoutLast(a.sizes(), 2), withoutLast(b.sizes(), 2));
     const auto shaped = [&](int64_t rows, int64_t columns) {
         std::vector<int64_t> s = lead.vec();
@@ -180,15 +174,12 @@ Tensor conv2d(const Tensor& input, const Tensor& weight, const Tensor& bias, con
     const auto& k = kernels::current();
     const int nr = k.columns;
     const int64_t depth = in * kh * kw, rowsUp = (out + kRows - 1) / kRows * kRows;
-    // The weights as rows of A, once for the whole picture.
     const Storage room(size_t(rowsUp * depth) * sizeof(float));
     float* weights = static_cast<float*>(room.data);
     for (int64_t from = 0; from < depth; from += kDepth)
         packRows(weights + from * rowsUp, out, std::min(kDepth, depth - from), w.data_ptr<float>() + from, depth, 1);
     const float *src = x.data_ptr<float>(), *bi = add.data_ptr<float>();
     float* o = result.data_ptr<float>();
-    // A stretch of output pixels at a time (one row or several short ones), so the weights are read from
-    // far memory once for all of them.
     constexpr int64_t kPanels = 8;
     const int64_t panelsRow = (ow + nr - 1) / nr, rowsTask = std::max<int64_t>(1, kPanels / panelsRow), tasksPicture = (oh + rowsTask - 1) / rowsTask;
     parallel(count * tasksPicture, [&](int64_t task) {
@@ -202,7 +193,6 @@ Tensor conv2d(const Tensor& input, const Tensor& weight, const Tensor& bias, con
         const auto work = [&] {
             for (int64_t from = 0; from < depth; from += kDepth) {
                 const int64_t rows = std::min(kDepth, depth - from);
-                // What each output pixel sees, one weight a row.
                 for (int p = 0; p < count_; ++p) {
                     const auto [oy, ox, have] = places[p];
                     float* q = panels + p * rows * nr;
@@ -279,7 +269,6 @@ Tensor group_norm(const Tensor& input, int64_t groups, const Tensor& weight, con
     parallel(count * groups, [&](int64_t t) {
         const float* p = src + t * group * each;
         const int64_t n = group * each;
-        // Summed in single for a stretch, the stretches in double: quick, and nothing is lost.
         const auto total = [&](const auto& f) {
             double sum = 0;
             for (int64_t i = 0; i < n; i += 4096) {
@@ -314,7 +303,7 @@ void throughGelu(const Tensor& x, const Tensor& out) {
     const int64_t n = x.numel(), part = 16384;
     parallel((n + part - 1) / part, [&](int64_t i) { k.gelu(a + i * part, o + i * part, std::min(part, n - i * part)); });
 }
-} // namespace
+}
 Tensor gelu(const Tensor& input) {
     needFloat(input);
     const Tensor x = input.contiguous(), out = empty(x.sizes());
@@ -335,7 +324,6 @@ Tensor rsqrt(const Tensor& input) {
 }
 
 Tensor scaled_dot_product_attention(const Tensor& q, const Tensor& k, const Tensor& v) {
-    // [batch, heads, places, size] each, however their numbers lie.
     if (q.dim() != 4 || k.dim() != 4 || v.dim() != 4 || q.size(3) != k.size(3) || k.size(2) != v.size(2)) failed("These shapes don't go together");
     const int64_t batch = q.size(0), heads = q.size(1), to = q.size(2), from = k.size(2), size = q.size(3), values = v.size(3);
     const Tensor out = empty({batch, heads, to, values});
@@ -360,7 +348,6 @@ Tensor scaled_dot_product_attention(const Tensor& q, const Tensor& k, const Tens
     return out;
 }
 
-// ------------------------------------------------------------------ the spectrum
 namespace {
 struct Turned {
     std::vector<float> cosines, sines, backCosines, backSines;
@@ -370,7 +357,7 @@ struct Turned {
         for (int64_t i = 0; i <= n / 2; ++i) { backCosines.push_back(float(std::cos(turn * double(i) / double(n)))); backSines.push_back(float(-std::sin(turn * double(i) / double(n)))); }
     }
 };
-} // namespace
+}
 
 Tensor fft_rfft(const Tensor& input, std::optional<int64_t> length, int64_t d, const char* norm) {
     needFloat(input);
@@ -391,7 +378,6 @@ Tensor fft_rfft(const Tensor& input, std::optional<int64_t> length, int64_t d, c
         float* room = scratch(0, size_t(2 * n * k.lanes));
         for (int64_t r = t * part; r < std::min(rows, (t + 1) * part); r += k.lanes) {
             if (r + k.lanes <= rows) { k.spectrum(src + r * n, n, o + 2 * r * bins, scale, turns, room); continue; }
-            // The last few, among empty rows.
             float* few = scratch(1, size_t(k.lanes * (2 * n + 2)));
             std::memset(few, 0, size_t(k.lanes * n) * sizeof(float));
             std::memcpy(few, src + r * n, size_t((rows - r) * n) * sizeof(float));
@@ -402,4 +388,4 @@ Tensor fft_rfft(const Tensor& input, std::optional<int64_t> length, int64_t d, c
     return out;
 }
 
-} // namespace at
+}

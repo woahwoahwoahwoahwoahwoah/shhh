@@ -30,8 +30,6 @@ Engine::~Engine() {
     endJob(false);
 }
 
-// Ends every process in the job (when `wait`, until they're gone: their files are free then),
-// and lets the job go.
 void Engine::endJob(bool wait) {
 #ifdef Q_OS_WIN
     if (!m_job) return;
@@ -44,7 +42,7 @@ void Engine::endJob(bool wait) {
                && info.ActiveProcesses > 0)
             QThread::msleep(20);
     }
-    CloseHandle(m_job);   // kill-on-close: anything still in it ends now
+    CloseHandle(m_job);
     m_job = nullptr;
 #else
     Q_UNUSED(wait);
@@ -58,13 +56,10 @@ QStringList Engine::steps() {
 
 QString Engine::locate(QString* why) {
     auto exists = [](const QString& p) { return !p.isEmpty() && QFileInfo(p).isFile() ? QFileInfo(p).absoluteFilePath() : QString(); };
-    // 1. Chosen in Settings.
     const QString chosen = exists(Paths::settings().value("transcribe/enginePath").toString());
     if (!chosen.isEmpty()) return chosen;
-    // 2. Shipped beside shhh.exe.
     const QString app = QCoreApplication::applicationDirPath();
     if (const QString p = exists(app + QStringLiteral("/audiveris/Audiveris.exe")); !p.isEmpty()) return p;
-    // 3. A development checkout: third_party/audiveris-<version>/Audiveris (the newest).
     QDir dir(app);
     for (int up = 0; up < 5; ++up) {
         QDir third(dir.filePath(QStringLiteral("third_party")));
@@ -78,7 +73,6 @@ QString Engine::locate(QString* why) {
         }
         if (!dir.cdUp()) break;
     }
-    // 4. Installed on its own.
     for (const QString& base : {qEnvironmentVariable("ProgramFiles"), qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/Programs")})
         if (const QString p = exists(base + QStringLiteral("/Audiveris/Audiveris.exe")); !p.isEmpty()) return p;
     if (why) *why = QStringLiteral("The music recognizer (Audiveris) wasn't found. It ships in the \"audiveris\" folder beside shhh.exe — "
@@ -109,9 +103,7 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     m_sheets = o.sheets;
     m_page = 1;
     QStringList args{QStringLiteral("-batch"), QStringLiteral("-export"), QStringLiteral("-output"), QDir::toNativeSeparators(outputFolder),
-                     // Never online: no check for new versions.
                      QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.Versions.releaseCheckFrequency=Never"),
-                     // Plain MusicXML (.xml), the resolution PDF pages are read at.
                      QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.BookManager.useCompression=false"),
                      QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.image.ImageLoading.pdfResolution=%1").arg(std::clamp(o.pdfDpi, 150, 600))};
     const QString tessdata = tessdataFor(exe);
@@ -121,7 +113,6 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
         for (int s : o.sheets) args << QString::number(s);
     }
     args << QStringLiteral("--") << QDir::toNativeSeparators(input);
-    // Its settings, logs and caches stay in shhh's data folder; its OCR data is the one shipped with it.
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const QString home = QDir(Paths::dataDir()).filePath(QStringLiteral("transcribe/engine"));
     QDir().mkpath(home);
@@ -131,8 +122,6 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     endJob(false);
     m_process = new QProcess(this);
 #ifdef Q_OS_WIN
-    // Started suspended, put in a job that ends with its last handle, then let go: whatever it
-    // starts belongs to the job too.
     m_job = CreateJobObjectW(nullptr, nullptr);
     if (m_job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -159,10 +148,9 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     if (m_job && m_process->processId() > 0) {
         const DWORD pid = DWORD(m_process->processId());
         if (HANDLE h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid)) {
-            if (!AssignProcessToJobObject(m_job, h)) endJob(false);   // runs on, as a plain process
+            if (!AssignProcessToJobObject(m_job, h)) endJob(false);
             CloseHandle(h);
         }
-        // Its one thread, suspended at the start.
         const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if (snap != INVALID_HANDLE_VALUE) {
             THREADENTRY32 te{};
@@ -181,8 +169,8 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
 void Engine::cancel() {
     if (!running()) return;
     m_cancelled = true;
-    endJob(true);         // both processes, and their files let go, before it reports back
-    m_process->kill();    // (already ended with the job; without one, the launcher at least)
+    endJob(true);
+    m_process->kill();
 }
 
 bool Engine::running() const { return m_process && m_process->state() != QProcess::NotRunning; }
@@ -200,7 +188,6 @@ void Engine::onOutput() {
         if (!m.hasMatch()) continue;
         const QString level = m.captured(1), context = m.captured(2), message = m.captured(3).trimmed();
         if (level == QLatin1String("ERROR")) m_lastError = message;
-        // A page it leaves out, said in plain words.
         if (level == QLatin1String("WARN") && m_pageProblem.isEmpty()) {
             if (message.startsWith(QLatin1String("Too large image")))
                 m_pageProblem = QStringLiteral("a page is too large to read at this detail — choose Standard detail");
@@ -211,7 +198,6 @@ void Engine::onOutput() {
         if (step < 0) continue;
         const QRegularExpressionMatch sm = sheetNo.match(context);
         const int sheet = sm.hasMatch() ? sm.captured(1).toInt() : (m_sheets.isEmpty() ? 1 : m_sheets.first());
-        // Its place among the pages read.
         const int at = m_sheets.isEmpty() ? sheet : int(m_sheets.indexOf(sheet)) + 1;
         m_page = std::clamp(at, 1, m_pages);
         emit progress(m_page, m_pages, step, message);
@@ -228,7 +214,6 @@ void Engine::onFinished(int exitCode, QProcess::ExitStatus status) {
     QCollator collator;
     collator.setNumericMode(true);
     std::sort(xml.begin(), xml.end(), [&](const QString& a, const QString& b) {
-        // "piece.xml" before "piece.mvt2.xml" before "piece.mvt10.xml".
         const bool ma = a.contains(QLatin1String(".mvt")), mb = b.contains(QLatin1String(".mvt"));
         if (ma != mb) return !ma;
         return collator.compare(a, b) < 0;
@@ -250,4 +235,4 @@ void Engine::onFinished(int exitCode, QProcess::ExitStatus status) {
     emit finished(r);
 }
 
-} // namespace Transcribe
+}

@@ -17,7 +17,6 @@
 
 namespace Transcribe {
 
-// ---------------------------------------------------------------- Settings
 Settings Settings::load() {
     QSettings& s = Paths::settings();
     Settings o;
@@ -42,6 +41,8 @@ Settings Settings::load() {
     o.trackPerHand = s.value("transcribe/trackPerHand", true).toBool();
     o.pedal = s.value("transcribe/pedal", true).toBool();
     o.foldOutOfRange = s.value("transcribe/foldOutOfRange", true).toBool();
+    o.keys = s.value("transcribe/keys", 61).toInt();
+    if (!Midi::Options::keyChoices().contains(o.keys)) o.keys = 61;
     o.transpose = std::clamp(s.value("transcribe/transpose", 0).toInt(), -24, 24);
     o.nameFromTitle = s.value("transcribe/nameFromTitle", true).toBool();
     o.brackets = Midi::Brackets::load(QStringLiteral("transcribe"));
@@ -69,6 +70,7 @@ void Settings::save() const {
     s.setValue("transcribe/trackPerHand", trackPerHand);
     s.setValue("transcribe/pedal", pedal);
     s.setValue("transcribe/foldOutOfRange", foldOutOfRange);
+    s.setValue("transcribe/keys", keys);
     s.setValue("transcribe/transpose", transpose);
     s.setValue("transcribe/nameFromTitle", nameFromTitle);
     brackets.save(QStringLiteral("transcribe"));
@@ -132,7 +134,6 @@ QList<int> Settings::parsePages(const QString& text, int pageCount, QString* err
     return out;
 }
 
-// ------------------------------------------------------------------ Record
 QJsonObject Record::toJson() const {
     QJsonArray pg, notesArr, sheetsArr;
     for (int p : pages) pg.append(p);
@@ -192,7 +193,6 @@ Record Record::fromJson(const QJsonObject& o) {
     return r;
 }
 
-// ------------------------------------------------------------------- store
 TranscriptionStore& TranscriptionStore::instance() {
     static TranscriptionStore s;
     return s;
@@ -213,8 +213,6 @@ void removeFolder(const QString& path) {
 }
 
 void TranscriptionStore::removeLeftovers() {
-    // A transcription's folder with no record: one stopped by a crash, or whose files were still
-    // in use when it was cancelled. Left a while first (another copy of shhh may be using it).
     static const QRegularExpression idLike(QStringLiteral("^t-[0-9a-f]{12}$"));
     const QDir dir(folder());
     const QDateTime old = QDateTime::currentDateTime().addSecs(-12 * 3600);
@@ -330,7 +328,7 @@ QString TranscriptionStore::importData(const QByteArray& data, QString* error) {
     Record r = Record::fromJson(o.value("record").toObject());
     const Score s = Score::fromJson(o.value("score").toObject());
     r.id = newId();
-    r.sheetId.clear();   // the sheet it became belongs to the library it came from
+    r.sheetId.clear();
     r.modified = QDateTime::currentDateTime();
     if (!r.created.isValid()) r.created = r.modified;
     if (r.status == QLatin1String("converted")) r.status = QStringLiteral("reviewed");
@@ -347,4 +345,4 @@ QString sha256Of(const QString& path) {
     return QString::fromLatin1(h.result().toHex());
 }
 
-} // namespace Transcribe
+}

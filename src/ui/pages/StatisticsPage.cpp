@@ -19,22 +19,19 @@
 #include <QPainterPath>
 #include <QToolTip>
 
-// Everything here is calculated from Playback History and the library as they are now;
-// nothing is estimated. With no sessions yet the playback figures say so instead.
 namespace {
 
-// A bar whose data end is rounded (4px) and whose baseline end is square.
 QPainterPath dataBar(const QRectF& r, bool vertical) {
     const double rad = std::min({4.0, r.width() / 2, r.height() / 2});
     QPainterPath path;
-    if (vertical) {   // grows upward from the bottom
+    if (vertical) {
         path.moveTo(r.bottomLeft());
         path.lineTo(r.left(), r.top() + rad);
         path.quadTo(r.topLeft(), QPointF(r.left() + rad, r.top()));
         path.lineTo(r.right() - rad, r.top());
         path.quadTo(r.topRight(), QPointF(r.right(), r.top() + rad));
         path.lineTo(r.bottomRight());
-    } else {          // grows rightward from the left
+    } else {
         path.moveTo(r.topLeft());
         path.lineTo(r.right() - rad, r.top());
         path.quadTo(r.topRight(), QPointF(r.right(), r.top() + rad));
@@ -51,7 +48,6 @@ QColor barColor(bool hovered) {
     return hovered ? t.accent : mix(t.panel, t.accent, 0.72);
 }
 
-// Listening time per day for the last 14 days: one series, so no legend; the title names it.
 class DailyBars : public QWidget {
 public:
     explicit DailyBars(const QVector<QPair<QDate, qint64>>& days) : m_days(days) {
@@ -59,7 +55,6 @@ public:
         setMouseTracking(true);
         qint64 maxMs = 0;
         for (const auto& d : days) maxMs = std::max(maxMs, d.second);
-        // Axis top: a round number of minutes just above the busiest day.
         const double maxMin = maxMs / 60000.0;
         const QList<double> steps = {1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1440};
         m_top = steps.last();
@@ -82,7 +77,6 @@ protected:
         const Palette& t = Theme::p();
         const QRectF pl = plot();
         p.setFont(uiFont(11));
-        // Recessive grid: three hairlines with minute labels.
         for (int i = 0; i <= 2; ++i) {
             const double v = m_top * i / 2.0;
             const double y = pl.bottom() - pl.height() * i / 2.0;
@@ -102,7 +96,6 @@ protected:
                 p.setBrush(barColor(i == m_hover));
                 p.drawPath(dataBar(QRectF(cx - barW / 2, pl.bottom() - std::max(2.0, h), barW, std::max(2.0, h)), true));
             }
-            // Day labels: every other day plus today, so they never collide.
             if (i % 2 == (m_days.size() - 1) % 2 || slot > 44) {
                 p.setPen(i == m_days.size() - 1 ? t.text2 : t.text3);
                 p.drawText(QRectF(cx - 30, pl.bottom() + 6, 60, 16), Qt::AlignHCenter | Qt::AlignTop,
@@ -137,7 +130,6 @@ private:
     int m_hover = -1;
 };
 
-// Ranked horizontal bars with the name and value as text beside each bar.
 class RankBars : public QWidget {
 public:
     RankBars(const QVector<QPair<QString, double>>& rows, std::function<QString(double)> format)
@@ -186,7 +178,6 @@ private:
     int m_hover = -1;
 };
 
-// Vertical bars with a label under each (note names, octaves, delay buckets).
 class ColumnChart : public QWidget {
 public:
     struct Column { QString label; double value = 0; QString tip; };
@@ -253,8 +244,6 @@ QWidget* histogramChart(const Analysis::Histogram& h, const QString& what, const
     return chart;
 }
 
-// Each note's delay through the sheet, with the usual delay (the median) as a dashed line
-// and unusual stretches tinted; clicking a stretch shows its notes in the Visual Viewer.
 class TimingLine : public QWidget {
 public:
     TimingLine(const QVector<int>& series, double median, const QVector<Analysis::UnusualSection>& unusual, int firstIndex)
@@ -291,17 +280,14 @@ protected:
             p.setPen(t.text3);
             p.drawText(QRectF(0, y - 8, pl.left() - 8, 16), Qt::AlignRight | Qt::AlignVCenter, i == 0 ? QStringLiteral("0") : Analysis::formatMs(v));
         }
-        // Unusual stretches: tinted bands.
         for (const auto& u : m_unusual) {
             const double x0 = xFor(std::max(0, u.first - m_first)) - 3, x1 = xFor(std::min(int(m_series.size()) - 1, u.last - m_first)) + 3;
             p.setPen(Qt::NoPen);
             p.setBrush(withAlpha(t.warning, u.first == m_hoverBand ? 0.26 : 0.14));
             p.drawRoundedRect(QRectF(x0, pl.top(), std::max(6.0, x1 - x0), pl.height()), 3, 3);
         }
-        // The usual delay.
         p.setPen(QPen(t.text3, 1, Qt::DashLine));
         p.drawLine(QPointF(pl.left(), yFor(m_median)), QPointF(pl.right(), yFor(m_median)));
-        // The delays.
         QPainterPath path;
         for (int i = 0; i < m_series.size(); ++i) {
             const QPointF pt(xFor(i), yFor(m_series[i]));
@@ -392,7 +378,7 @@ QWidget* section(const QString& title, QWidget* content, const QString& note = {
     v->addWidget(card);
     return w;
 }
-} // namespace
+}
 
 StatisticsPage::StatisticsPage() : Page("statistics", "Statistics", "How the loaded sheet is played, and how you've used shhh — from the timing plan and your own history.") {
     auto* host = new QWidget;
@@ -412,7 +398,6 @@ StatisticsPage::StatisticsPage() : Page("statistics", "Statistics", "How the loa
     rebuild();
 }
 
-// The loaded sheet as Automatic playback would play it, and how it has actually been played.
 void StatisticsPage::buildAnalysis() {
     const auto& ap = Autoplayer::instance();
     const Analysis::SheetReport r = Analysis::analyzeSheet(ap.sheet(), ap.plan());
@@ -499,7 +484,6 @@ void StatisticsPage::buildAnalysis() {
     row2->box()->addWidget(section("Busy and quiet passages", dens, "Notes a second, through the sheet."), 1, Qt::AlignTop);
     m_content->addWidget(row2);
 
-    // Lists: unusual stretches and repeated phrases.
     auto* row3 = new ResponsiveRow(860, 16);
     auto* unusual = new QWidget;
     unusual->setObjectName("unusualList");
@@ -554,7 +538,6 @@ void StatisticsPage::buildAnalysis() {
                                                                 "Same timing for repeated phrases on."), 1, Qt::AlignTop);
     m_content->addWidget(row3);
 
-    // How it was actually played.
     const Analysis::PlayingReport mine = Analysis::analyzePlaying(PlaybackHistory::instance().all(), ap.sheetId(), QStringLiteral("Manual"));
     if (mine.sessions > 0 && mine.intervals.count >= 4) {
         auto* played = new QWidget;
@@ -594,7 +577,6 @@ void StatisticsPage::rebuild() {
     int completed = 0;
     for (const auto& s : sessions) { notes += s.notesPlayed; completed += s.completed; }
 
-    // Headline figures.
     auto* tiles = new ResponsiveGrid(140, 5, 12);
     tiles->setObjectName("usageTiles");
     tiles->add(new StatTile("history", QString::number(sessions.size()), "Sessions",
@@ -617,7 +599,6 @@ void StatisticsPage::rebuild() {
         return;
     }
 
-    // Listening time per day, last 14 days.
     QVector<QPair<QDate, qint64>> days;
     const QDate today = QDate::currentDate();
     for (int i = 13; i >= 0; --i) days.push_back({today.addDays(-i), 0});
@@ -633,13 +614,11 @@ void StatisticsPage::rebuild() {
             .arg(PlaybackHistory::formatDuration(fortnight)).arg(activeDays).arg(activeDays == 1 ? "" : "s")));
 
     auto* row = new ResponsiveRow(860, 16);
-    // Most played sheets.
     QVector<QPair<QString, double>> most;
     for (const auto& [name, n] : history.mostPlayed(6)) most.push_back({name, double(n)});
     row->box()->addWidget(section("Most played", new RankBars(most, [](double v) {
         return QStringLiteral("%1 session%2").arg(int(v)).arg(int(v) == 1 ? "" : "s");
     })), 1, Qt::AlignTop);
-    // Playback profiles by listening time.
     QHash<QString, qint64> byProfile;
     for (const auto& s : sessions) byProfile[s.profileName.isEmpty() ? QStringLiteral("Normal") : s.profileName] += s.activeMs;
     QVector<QPair<QString, double>> profiles;
@@ -651,7 +630,6 @@ void StatisticsPage::rebuild() {
     }), "By listening time."), 1, Qt::AlignTop);
     m_content->addWidget(row);
 
-    // Recently active.
     auto* recent = new QWidget;
     auto* rv = new QVBoxLayout(recent);
     rv->setContentsMargins(0, 0, 0, 0);

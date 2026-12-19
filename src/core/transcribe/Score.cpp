@@ -7,7 +7,6 @@
 
 namespace Transcribe {
 
-// ------------------------------------------------------------------ Frac
 Frac::Frac(qint64 n, qint64 d) {
     if (d == 0) { num = 0; den = 1; return; }
     if (d < 0) { n = -n; d = -d; }
@@ -27,7 +26,6 @@ Frac Frac::operator*(const Frac& o) const {
 }
 Frac Frac::operator/(const Frac& o) const { return o.num == 0 ? Frac() : *this * Frac(o.den, o.num); }
 bool Frac::operator<(const Frac& o) const {
-    // Cross-multiplied in 128 bits: no overflow for any reduced pair of 64-bit values.
     return static_cast<__int128>(num) * o.den < static_cast<__int128>(o.num) * den;
 }
 QString Frac::toString() const { return den == 1 ? QString::number(num) : QStringLiteral("%1/%2").arg(num).arg(den); }
@@ -56,7 +54,6 @@ QString confidenceName(Confidence c) {
     return {};
 }
 
-// ---------------------------------------------------------------- pitch
 namespace {
 int stepSemitone(QChar step) {
     switch (step.toUpper().unicode()) {
@@ -70,7 +67,7 @@ int stepSemitone(QChar step) {
     default: return 0;
     }
 }
-} // namespace
+}
 
 int midiOf(QChar step, int alter, int octave) { return (octave + 1) * 12 + stepSemitone(step) + alter; }
 
@@ -106,12 +103,11 @@ QString Note::name() const {
     return n + QString::number(octave);
 }
 
-// -------------------------------------------------------------- durations
 namespace {
 struct Value { const char* type; Frac quarters; };
 const Value kValues[] = {{"breve", Frac(8)}, {"whole", Frac(4)}, {"half", Frac(2)}, {"quarter", Frac(1)}, {"eighth", Frac(1, 2)},
                          {"16th", Frac(1, 4)}, {"32nd", Frac(1, 8)}, {"64th", Frac(1, 16)}};
-} // namespace
+}
 
 Frac durationOf(const QString& type, int dots) {
     for (const Value& v : kValues) {
@@ -134,7 +130,6 @@ bool noteValue(const Frac& quarters, QString* type, int* dots) {
     return false;
 }
 
-// ------------------------------------------------------------------ Score
 int Score::indexOf(int noteId) const {
     for (int i = 0; i < notes.size(); ++i) if (notes[i].id == noteId) return i;
     return -1;
@@ -168,7 +163,7 @@ Confidence confidenceFrom(const QString& s) {
 }
 Hand handFrom(const QString& s) { return s == QLatin1String("right") ? Hand::Right : s == QLatin1String("left") ? Hand::Left : Hand::Unknown; }
 QString handKey(Hand h) { return h == Hand::Right ? QStringLiteral("right") : h == Hand::Left ? QStringLiteral("left") : QString(); }
-} // namespace
+}
 
 QJsonObject Score::toJson() const {
     QJsonArray ms, ns, rs, ts, ks, is;
@@ -328,4 +323,4 @@ Score Score::fromJson(const QJsonObject& o) {
     return s;
 }
 
-} // namespace Transcribe
+}

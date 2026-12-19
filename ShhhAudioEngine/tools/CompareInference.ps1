@@ -1,4 +1,3 @@
-# Compare the two paths in the same build. Only generated MIDI goes to the new test directory.
 param(
     [Parameter(Mandatory=$true)][string]$Audio,
     [string]$Engine = (Join-Path $PSScriptRoot '..\ShhhAudioEngine.exe'),

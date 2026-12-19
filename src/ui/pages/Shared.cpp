@@ -14,7 +14,7 @@ SettingRow::SettingRow(const QString& title, const QString& description, QWidget
     m_row = h;
     h->setContentsMargins(20, 16, 20, 16);
     h->setSpacing(24);
-    h->setSizeConstraint(QLayout::SetNoConstraint);   // minimumSizeHint says how narrow it gets
+    h->setSizeConstraint(QLayout::SetNoConstraint);
     auto* text = new QVBoxLayout;
     text->setSpacing(3);
     m_title = makeLabel(title, 13, QFont::Medium);
@@ -36,7 +36,6 @@ void SettingRow::resizeEvent(QResizeEvent* e) {
 }
 
 void SettingRow::flash() {
-    // Visible at once (a busy first paint can hold the animation back), then brightening.
     if (m_glow < 0.25) {
         m_glow = 0.25;
         update();
@@ -85,7 +84,6 @@ QString sheetSummary(const QString& text, bool* hasErrors) {
     return s;
 }
 
-// ------------------------------------------------------------ SaveIndicator
 SaveIndicator::SaveIndicator(QWidget* parent) : QWidget(parent) {
     m_tween = new Tween(this, [this](double v) { m_opacity = v; update(); }, 180);
     m_fade.setSingleShot(true);
@@ -102,7 +100,7 @@ void SaveIndicator::setState(State s) {
     m_fade.stop();
     if (s == Hidden) { m_tween->to(m_opacity, 0.0); return; }
     if (changed || m_opacity < 1.0) m_tween->to(m_opacity, 1.0);
-    if (s == Saved) m_fade.start(2200);   // "Saved" settles back quietly
+    if (s == Saved) m_fade.start(2200);
     update();
 }
 

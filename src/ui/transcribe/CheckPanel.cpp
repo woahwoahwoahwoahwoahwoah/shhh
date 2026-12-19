@@ -15,10 +15,9 @@
 namespace TranscribeUi {
 
 namespace {
-constexpr int kPage = 40;            // suggestions made into rows at a time
-constexpr int kListHeight = 360;     // then the list scrolls
+constexpr int kPage = 40;
+constexpr int kListHeight = 360;
 
-// As tall as what it holds, up to kListHeight.
 class ListScroll : public SteadyScroll {
 public:
     ListScroll() {
@@ -47,7 +46,7 @@ protected:
         return SteadyScroll::eventFilter(o, e);
     }
 };
-} // namespace
+}
 
 CheckPanel::CheckPanel(const QString& name, const QString& about, QWidget* parent) : QWidget(parent), m_name(name) {
     setObjectName(name + QStringLiteral("Check"));
@@ -194,7 +193,6 @@ QWidget* CheckPanel::row(const Suggestion& s) {
     top->setSpacing(8);
     auto* tag = new Tag(s.likely ? QStringLiteral("Likely") : QStringLiteral("Possible"), s.likely ? Tag::Success : Tag::Warning, true);
     top->addWidget(tag, 0, Qt::AlignTop);
-    // (Level with the tag, whatever room there is: height to spare goes below the row, not into its lines.)
     auto* title = label(s.title, 13, QFont::DemiBold, nullptr, true);
     auto* where = label(s.where, 12, QFont::Medium, "3");
     for (QLabel* l : {title, where}) { l->setAlignment(Qt::AlignLeft | Qt::AlignTop); l->setContentsMargins(0, 2, 0, 0); }
@@ -214,7 +212,6 @@ QWidget* CheckPanel::row(const Suggestion& s) {
     for (Button* b : {apply, show, skip}) buttons->add(b);
     v->addWidget(buttons);
     v->addStretch(1);
-    // (Later: what they do takes this very row away.)
     const int id = s.id;
     connect(apply, &QAbstractButton::clicked, this, [this, id] { emit this->apply(id); }, Qt::QueuedConnection);
     connect(show, &QAbstractButton::clicked, this, [this, id] { emit lookAt(id); }, Qt::QueuedConnection);
@@ -255,4 +252,4 @@ void CheckPanel::rebuildList() {
     bar->setValue(std::min(at, bar->maximum()));
 }
 
-} // namespace TranscribeUi
+}

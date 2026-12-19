@@ -4,18 +4,24 @@
 #include <QWidget>
 
 class ControlRow;
+class Dropdown;
 class NumberField;
 class Toggle;
 
-// What an import puts in [ ] and { }: the same rows, with the same words, for a MIDI file, a PDF
-// and a recording. Each importer keeps its own choice. `compact`: names only (beside a preview);
-// what each does is under its ⓘ.
+namespace KeyRange {
+Dropdown* make(int keys);
+int chosen(const Dropdown* d);
+void show(Dropdown* d, int keys);
+QString summary();
+QString help();
+}
+
 class BracketOptions : public QWidget {
     Q_OBJECT
 public:
     explicit BracketOptions(const Midi::Brackets& start, bool compact = false, QWidget* parent = nullptr);
     Midi::Brackets value() const { return m_value; }
-    void setValue(const Midi::Brackets& value);  // shown without `changed`
+    void setValue(const Midi::Brackets& value);
 signals:
     void changed(const Midi::Brackets& value);
 private:

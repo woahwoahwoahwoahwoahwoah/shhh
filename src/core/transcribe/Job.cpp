@@ -50,7 +50,6 @@ Job::~Job() {
 qint64 Job::elapsedMs() const { return m_running ? m_elapsed + m_clock.elapsed() : m_elapsed; }
 
 double Job::progress() const {
-    // Rough weights: the recognizer takes most of the time.
     static const double weight[8] = {0.02, 0.10, 0.02, 0.76, 0.03, 0.03, 0.02, 0.02};
     double done = 0;
     for (int i = 0; i < 8; ++i) {
@@ -78,7 +77,6 @@ void Job::fail(Stage s, const QString& why) {
     m_elapsed += m_clock.elapsed();
     m_record.modified = QDateTime::currentDateTime();
     if (m_cancel) {
-        // Cancelled before anything worth keeping: no record, no files.
         cleanUp(false);
         removeFolder(m_work);
     } else {
@@ -137,7 +135,6 @@ bool Job::retry(QString* error) {
     m_cancel = false;
     m_running = true;
     m_clock.start();
-    // From the first stage not done: what was finished stays.
     if (m_engine.ok) { interpret(); return true; }
     if (m_states[int(Stage::Staves)] == StageState::Done) { recognize(); return true; }
     for (int i = 0; i < kStages; ++i) if (m_states[i] != StageState::Done) m_states[i] = StageState::Pending;
@@ -152,16 +149,13 @@ void Job::cancel() {
 }
 
 void Job::cleanUp(bool keepEngineOutput) {
-    // The page images and the cleaned-up PDF were only for reading; the book only for the boxes.
     QDir(QDir(m_work).filePath(QStringLiteral("pages"))).removeRecursively();
     QDir(QDir(m_work).filePath(QStringLiteral("pages-retry"))).removeRecursively();
     QFile::remove(QDir(m_work).filePath(QStringLiteral("retry.pdf")));
     if (!m_preparedPdf.isEmpty()) QFile::remove(m_preparedPdf);
-    // What the engine read stays (a few dozen KB a page): to read it again with other settings.
     if (!keepEngineOutput) QDir(QDir(m_work).filePath(QStringLiteral("engine"))).removeRecursively();
 }
 
-// ------------------------------------------------------------- stages 1–3
 void Job::runPages() {
     set(Stage::Import, StageState::Running, QStringLiteral("Opening %1").arg(m_record.pdfName));
     const QString pdfPath = m_record.pdfPath;
@@ -189,13 +183,12 @@ void Job::runPages() {
                     .arg(pages.size() < count ? QStringLiteral(", reading %1").arg(pages.size()) : QString()));
             set(Stage::Prepare, StageState::Running, QStringLiteral("Page 1 of %1").arg(pages.size()));
         });
-        // Each page drawn at the reading resolution, analyzed, and cleaned up if it needs it.
         QDir().mkpath(work + QStringLiteral("/pages"));
         QVector<PageAnalysis> analyses;
         QVector<PageNote> notes;
         QStringList images;
         bool anyPrepared = false;
-        QString textProblem;   // why printed text (tempo marks) couldn't be read, if it couldn't
+        QString textProblem;
         auto processPages = [&](int dpi, bool second) {
             analyses.clear();
             notes.clear();
@@ -221,11 +214,7 @@ void Job::runPages() {
                     if (a.skewed()) note.skew = a.skew;
                     anyPrepared = true;
                 }
-                // Printed tempo marks, which the music recognizer often misses: read here, as the
-                // recognizer will see the page.
                 if (!a.unreadable() && textProblem.isEmpty()) {
-                    // Read again on the page drawn afresh at 200 dpi (a cleaned-up scan can't be: a
-                    // smaller copy of it instead).
                     const QImage other = prepare ? out.scaled(int(out.width() * 0.6), int(out.height() * 0.6), Qt::KeepAspectRatio, Qt::SmoothTransformation)
                                                  : dpi > 230 ? pdf.render(p, 200) : QImage();
                     note.tempoMarks = readTempoMarks(out, other, &textProblem);
@@ -236,7 +225,6 @@ void Job::runPages() {
                 analyses << a;
                 notes << note;
                 post([this, k, second, total = int(pages.size())] {
-                    // A second pass (a finer resolution) fills the second half of the bar.
                     m_pageFraction = second ? 0.5 + 0.5 * (k + 1) / total : double(k + 1) / total;
                     set(Stage::Prepare, StageState::Running, QStringLiteral("%1Page %2 of %3").arg(second ? QStringLiteral("Finer detail · ") : QString())
                                                                  .arg(std::min(k + 2, total)).arg(total));
@@ -244,14 +232,12 @@ void Job::runPages() {
             }
             return true;
         };
-        // Large pages are read at what the recognizer takes (it leaves out pages over 20 million pixels).
         QVector<QSizeF> readSizes;
         for (int p : pages) readSizes << sizes.value(p);
         const int cap = largestReadingDpi(readSizes);
         const int firstDpi = std::min(settings.detail > 0 ? settings.detail : 300, cap);
         bool ok = processPages(firstDpi, false);
         int dpi = firstDpi;
-        // Auto: small (or very large) print is read again at the resolution that suits it.
         if (ok && settings.detail == 0) {
             const int better = std::min(readingDpi(analyses), cap);
             if (better != firstDpi) {
@@ -265,7 +251,6 @@ void Job::runPages() {
             post([this, why] { fail(Stage::Prepare, why); });
             return;
         }
-        // The cleaned-up pages as a PDF of their own, page sizes as in the original.
         QString prepared;
         if (anyPrepared) {
             prepared = work + QStringLiteral("/prepared.pdf");
@@ -294,7 +279,6 @@ void Job::runPages() {
             set(Stage::Prepare, StageState::Done, QStringLiteral("%1 · %2 dpi")
                     .arg(done ? QStringLiteral("%1 page%2 cleaned up").arg(done).arg(done == 1 ? "" : "s") : QStringLiteral("Pages are clean"))
                     .arg(dpi));
-            // Stage 3: what the staves say; pages without music are left out.
             set(Stage::Staves, StageState::Running, {});
             m_read.clear();
             int staves = 0, systems = 0;
@@ -321,14 +305,12 @@ void Job::runPages() {
     m_thread->start();
 }
 
-// --------------------------------------------------------------- stage 4
 void Job::recognize() {
     set(Stage::Recognize, StageState::Running, QStringLiteral("Starting the recognizer"));
     EngineOptions o;
     o.pdfDpi = m_dpi;
     QString input = m_record.pdfPath;
     if (!m_preparedPdf.isEmpty()) {
-        // The cleaned-up PDF holds the pages read, in order — but only the readable ones are read.
         input = m_preparedPdf;
         for (int k = 0; k < m_record.pageNotes.size(); ++k) if (!m_record.pageNotes[k].unreadable) o.sheets << k + 1;
         if (o.sheets.size() == m_record.pageNotes.size()) o.sheets.clear();
@@ -372,8 +354,6 @@ void Job::runEngine(const QString& input, const QString& output, const EngineOpt
 }
 
 bool Job::startMeterRetry(const OmrBook& book) {
-    // The pages as the recognizer read them, with every time signature it read whited out — and
-    // its metronome marks, which it trips over once the meter is gone — staff lines kept.
     QDir().mkpath(m_work + QStringLiteral("/pages-retry"));
     QStringList images;
     for (int p : m_read) {
@@ -387,7 +367,7 @@ bool Job::startMeterRetry(const OmrBook& book) {
             QVector<QRect> boxes;
             for (const OmrTimeSymbol& t : pg.times) {
                 const QRectF b = t.box;
-                const double grow = std::max(6.0, 0.5 * b.width());   // the engine's box can miss part of a wide number ("12")
+                const double grow = std::max(6.0, 0.5 * b.width());
                 boxes << QRectF(b.x() - grow, b.y() - 4, b.width() + 2 * grow, b.height() + 8)
                              .toAlignedRect();
             }
@@ -396,7 +376,6 @@ bool Job::startMeterRetry(const OmrBook& book) {
                 const QRect r = QRect(int(raw.x() * sx), int(raw.y() * sy), int(raw.width() * sx), int(raw.height() * sy)).intersected(img.rect().adjusted(2, 0, -2, 0));
                 for (int y = r.top(); y <= r.bottom(); ++y) {
                     uchar* row = img.scanLine(y);
-                    // A staff line runs on through the box: kept.
                     if (row[std::max(0, r.left() - 2)] < 140 && row[std::min(img.width() - 1, r.right() + 2)] < 140) continue;
                     for (int x = r.left(); x <= r.right(); ++x) row[x] = 255;
                 }
@@ -432,7 +411,6 @@ bool Job::startMeterRetry(const OmrBook& book) {
     runEngine(pdf, m_work + QStringLiteral("/engine-retry"), o, what, [this](const EngineResult& r) {
         if (m_cancel) { fail(Stage::Recognize, QStringLiteral("Cancelled")); return; }
         if (!r.ok) {
-            // The first reading stands.
             m_engine = m_firstEngine;
             m_meterOutcome = QStringLiteral("time signature read as %1 doesn't fit most measures (reading again without it didn't work)").arg(m_record.meterRead);
             m_record.meterRead.clear();
@@ -449,15 +427,13 @@ bool Job::startMeterRetry(const OmrBook& book) {
     return true;
 }
 
-// ------------------------------------------------------------- stages 5–8
 void Job::interpret() {
     if (m_cancel) { fail(Stage::Timing, QStringLiteral("Cancelled")); return; }
     set(Stage::Timing, StageState::Running, {});
     QString err;
-    // The engine's pages (sheets) → the PDF's pages.
     m_record.sheetPages.clear();
     if (m_retryPdf) {
-        for (int p : m_read) m_record.sheetPages << p;          // the second reading: the pages read, in order
+        for (int p : m_read) m_record.sheetPages << p;
     } else if (!m_preparedPdf.isEmpty()) {
         for (const PageNote& n : m_record.pageNotes) m_record.sheetPages << n.page;
     } else {
@@ -468,11 +444,9 @@ void Job::interpret() {
     if (m_onRetry) m_record.meter.clear();
     if (!buildScore(m_engine.musicXml, m_engine.book, m_record, m_settings, &s, &placed, &err)) {
         if (!m_onRetry) { fail(Stage::Timing, err); return; }
-        s = Score{};   // the second reading gave nothing usable: the first stands (below)
+        s = Score{};
     }
     if (!m_meterRetried) {
-        // A misread time signature makes the recognizer fit every measure to it and leave out what
-        // doesn't fit. Then the pages are read again without it, and the better reading is kept.
         OmrBook book;
         QString read;
         if (readOmrBook(m_engine.book, &book, nullptr) && meterMisread(s, book, &read)) {
@@ -491,7 +465,6 @@ void Job::interpret() {
         }
     } else if (m_onRetry) {
         m_onRetry = false;
-        // What the measures hold now nothing cuts them to a meter: the meter, if one is common enough.
         int beats = 0, beatType = 0;
         bool better = false;
         Score again;
@@ -508,7 +481,6 @@ void Job::interpret() {
                                  .arg(m_record.meterRead, m_record.meter).arg(again.notes.size() - m_firstScore.notes.size());
             s = again;
             placed = placedAgain;
-            // What the second reading read is what's kept (to read it again later).
             const QString engine = m_work + QStringLiteral("/engine"), retry = m_work + QStringLiteral("/engine-retry");
             QDir(engine).removeRecursively();
             if (QDir().rename(retry, engine)) {
@@ -553,7 +525,6 @@ void Job::interpret() {
             .arg(perf.notes.size()).arg(QStringLiteral("%1:%2").arg(int(perf.totalSeconds()) / 60).arg(int(perf.totalSeconds()) % 60, 2, 10, QLatin1Char('0'))).arg(ppq));
 
     set(Stage::Validate, StageState::Running, {});
-    // The MIDI must read back as written: the same notes, the same length.
     Midi::File back;
     if (!Midi::parse(m_midi, &back, &err)) { fail(Stage::Validate, QStringLiteral("The MIDI written couldn't be read back: %1").arg(err)); return; }
     if (back.notes.isEmpty()) { fail(Stage::Validate, QStringLiteral("The MIDI has no notes")); return; }
@@ -569,7 +540,6 @@ void Job::interpret() {
     m_record.status = QStringLiteral("recognized");
     m_record.error.clear();
     m_record.modified = QDateTime::currentDateTime();
-    // Also a .mid named after the piece, where Settings › Output says.
     if (m_settings.saveMidi) {
         const QString folder = m_settings.midiFolderOrDefault();
         QDir().mkpath(folder);
@@ -601,27 +571,22 @@ bool buildScore(const QStringList& musicXml, const QString& bookPath, const Reco
                                            "try Fine detail.");
         return false;
     }
-    // Read again without a time signature the recognizer misread: the meter its measures hold.
     if (!record.meter.isEmpty()) {
         const QStringList bt = record.meter.split(QLatin1Char('/'));
         if (bt.size() == 2 && bt[0].toInt() > 0 && bt[1].toInt() > 0) applyMeter(&s, bt[0].toInt(), bt[1].toInt());
     }
-    // Where each note is printed and how sure the engine was: from its book, when it can be read.
     OmrBook book;
     int onPage = 0;
     if (!bookPath.isEmpty() && readOmrBook(bookPath, &book, &err)) {
         onPage = applyGeometry(&s, book, QVector<int>(record.sheetPages.begin(), record.sheetPages.end()));
         if (!book.version.isEmpty()) s.engine = QStringLiteral("Audiveris %1").arg(book.version);
-        // Printed tempo marks, onto the measures below them (both as the recognizer saw the page).
         if (settings.useScoreTempo) {
             QHash<int, QVector<TempoMark>> marks;
             for (const PageNote& n : record.pageNotes) if (!n.tempoMarks.isEmpty()) marks.insert(n.page, n.tempoMarks);
             applyTempoMarks(&s, marks);
         }
-        // Straightened pages: boxes back onto the page as it is in the PDF.
         for (const PageNote& n : record.pageNotes) {
             if (std::abs(n.skew) < 1e-6) continue;
-            // The cleaned-up page was turned by -skew around its center: turn the boxes back by +skew.
             const double aspect = n.aspect > 0 ? n.aspect : 1.414;
             QTransform t;
             t.translate(0.5, 0.5 * aspect).rotate(n.skew).translate(-0.5, -0.5 * aspect);
@@ -645,7 +610,6 @@ bool buildScore(const QStringList& musicXml, const QString& bookPath, const Reco
 }
 
 bool meterMisread(const Score& s, const OmrBook& book, QString* read) {
-    // Only when the recognizer read a time signature at all (it's what's whited out to read again).
     bool anyTime = false;
     for (const OmrPage& p : book.pages) anyTime |= !p.times.isEmpty();
     if (!anyTime) return false;
@@ -706,8 +670,6 @@ void applyMeter(Score* s, int beats, int beatType) {
         meas.beats = beats;
         meas.beatType = beatType;
         meas.expected = expected;
-        // A measure of rests only is a bar's rest on each staff: as long as the meter says, whatever
-        // length the recognizer gave it without one.
         if (!notes) {
             meas.length = expected;
             QSet<int> staves;
@@ -727,7 +689,6 @@ void applyMeter(Score* s, int beats, int beatType) {
 }
 
 int dropPhantomMeasures(Score* s) {
-    // How wide the page's measures are, to tell a sliver from a measure nothing was read in.
     QHash<int, QVector<double>> widths;
     for (const Measure& m : s->measures) if (!m.box.isNull() && m.box.width() > 0) widths[m.page] << m.box.width();
     QHash<int, double> typical;
@@ -809,7 +770,6 @@ bool readAgain(const Record& record, const QString& folder, const Settings& sett
     return buildScore(paths, books.isEmpty() ? QString() : engine.filePath(books.first()), record, settings, out, nullptr, error);
 }
 
-// ---------------------------------------------------------------- stage 9
 QByteArray midiFor(const Score& score, const Settings& settings) {
     return toMidi(score, perform(score, settings.repeats), settings.midiOptions(score.title));
 }
@@ -826,10 +786,9 @@ SheetConversion convertToSheet(const Score& score, const QString& recordId, cons
     const Record* rec = store.find(recordId);
     Record r = rec ? *rec : Record{};
     if (score.notes.isEmpty()) { SheetConversion out; out.error = QStringLiteral("There are no notes to convert"); return out; }
-    // Through shhh's own MIDI import: the same conversion as opening a .mid file.
     const SheetConversion out = sheetFromMidi(midiFor(score, settings), r.pdfName.isEmpty() ? QStringLiteral("transcription.mid") : r.pdfName,
                                               nameFor(score, r, settings), settings.foldOutOfRange, settings.transpose,
-                                              replaceExisting ? r.sheetId : QString(), settings.brackets);
+                                              replaceExisting ? r.sheetId : QString(), settings.brackets, settings.keys);
     if (out.ok && rec) {
         r.sheetId = out.sheetId;
         r.status = QStringLiteral("converted");
@@ -840,7 +799,7 @@ SheetConversion convertToSheet(const Score& score, const QString& recordId, cons
 }
 
 SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName, const QString& name, bool foldOutOfRange,
-                              int transpose, const QString& replaceSheetId, const Midi::Brackets& brackets) {
+                              int transpose, const QString& replaceSheetId, const Midi::Brackets& brackets, int keys) {
     SheetConversion out;
     Midi::File file;
     QString err;
@@ -849,13 +808,16 @@ SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName,
     o.foldOutOfRange = foldOutOfRange;
     o.transpose = transpose;
     o.brackets = brackets;
+    o.keys = Midi::Options::keyChoices().contains(keys) ? keys : 61;
     const Midi::Conversion c = Midi::convert(file, o, sourceName);
-    if (c.text.trimmed().isEmpty()) { out.error = QStringLiteral("None of the notes fit the 61-key range"); return out; }
+    if (c.text.trimmed().isEmpty()) {
+        out.error = QStringLiteral("None of the notes fit the range kept (%1)").arg(Midi::Options::keyRangeText(o.keys));
+        return out;
+    }
     auto& sheets = SheetStore::instance();
     QString id;
     const SheetEntry* existing = !replaceSheetId.isEmpty() ? sheets.find(replaceSheetId) : nullptr;
     if (existing) {
-        // The sheet made from it before: its notes replaced (its name, settings and versions kept).
         if (sheets.editor(existing->id)) {
             out.error = QStringLiteral("“%1” is open for editing. Close it there first, or make a new sheet").arg(existing->name);
             return out;
@@ -880,4 +842,4 @@ SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName,
     return out;
 }
 
-} // namespace Transcribe
+}

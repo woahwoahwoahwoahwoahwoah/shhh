@@ -31,7 +31,6 @@ int percentile(const std::array<qint64, 256>& h, double p) {
     return 255;
 }
 
-// Otsu's threshold: the gray level that best separates ink from paper.
 int otsu(const std::array<qint64, 256>& h) {
     double total = 0, sum = 0;
     for (int i = 0; i < 256; ++i) { total += double(h[i]); sum += double(i) * double(h[i]); }
@@ -49,7 +48,7 @@ int otsu(const std::array<qint64, 256>& h) {
     }
     return threshold;
 }
-} // namespace
+}
 
 PageAnalysis analyzePage(const QImage& image, double dpi) {
     PageAnalysis a;
@@ -58,13 +57,10 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
     a.height = gray.height();
     a.dpi = dpi;
     if (gray.isNull()) return a;
-    // Measured on a smaller copy (staff lines still a pixel or more), specks on the full page.
     const double scale = std::min(1.0, 1400.0 / std::max(1, gray.width()));
     const QImage small = scale < 1.0 ? gray.scaled(int(gray.width() * scale), int(gray.height() * scale), Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : gray;
     const auto hist = histogram(small);
     const int threshold = std::clamp(otsu(hist), 40, 220);
-    // Paper and ink on the full page (thin lines blur to gray on the smaller copy): the ink's
-    // darkest quarter is the core of its strokes.
     {
         const auto fullHist = histogram(gray);
         a.paper = percentile(fullHist, 0.5);
@@ -80,7 +76,6 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
         a.contrast = std::max(0, a.paper - dark);
     }
     const int W = small.width(), H = small.height();
-    // Dark scanner edges: columns or rows at the border that are mostly dark.
     auto colDark = [&](int x) { int n = 0; for (int y = 0; y < H; ++y) n += small.constScanLine(y)[x] < threshold; return double(n) / H; };
     auto rowDark = [&](int y) { int n = 0; const uchar* r = small.constScanLine(y); for (int x = 0; x < W; ++x) n += r[x] < threshold; return double(n) / W; };
     int bl = 0, br = 0, bt = 0, bb = 0;
@@ -88,9 +83,8 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
     while (br < W / 8 && colDark(W - 1 - br) > 0.5) ++br;
     while (bt < H / 8 && rowDark(bt) > 0.5) ++bt;
     while (bb < H / 8 && rowDark(H - 1 - bb) > 0.5) ++bb;
-    auto full = [&](int v) { return v ? int(std::ceil((v + 2) / scale)) : 0; };   // a little past the edge
+    auto full = [&](int v) { return v ? int(std::ceil((v + 2) / scale)) : 0; };
     a.borderLeft = full(bl); a.borderRight = full(br); a.borderTop = full(bt); a.borderBottom = full(bb);
-    // Ink, inside the borders.
     std::vector<QPoint> points;
     qint64 inkCount = 0, area = 0;
     const int x0 = bl + (bl ? 2 : 0), x1 = W - br - (br ? 2 : 0), y0 = bt + (bt ? 2 : 0), y1 = H - bb - (bb ? 2 : 0);
@@ -102,7 +96,6 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
         }
     }
     a.ink = area ? double(inkCount) / double(area) : 0;
-    // Specks: dark pixels on the full page with no dark neighbor.
     {
         qint64 darkPx = 0, alone = 0;
         for (int y = 1; y + 1 < gray.height(); ++y) {
@@ -120,7 +113,6 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
         a.speckles = darkPx ? double(alone) / double(darkPx) : 0;
     }
     if (a.blank() || points.empty()) return a;
-    // Skew: the angle at which ink piles up most sharply into rows (staff lines line up).
     if (points.size() > 200000) {
         std::vector<QPoint> sample;
         const size_t step = points.size() / 200000 + 1;
@@ -145,13 +137,12 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
     const double center = bestAngle;
     for (double d = center - 0.2; d <= center + 0.2001; d += 0.02) { const double s = projection(d, &rows); if (s > best) { best = s; bestAngle = d; } }
     a.skew = std::abs(bestAngle) < 0.01 ? 0.0 : bestAngle;
-    // Staves: rows dark across most of the music's width, five at even spacing.
     projection(a.skew, &rows);
     const int margin = int(rows.size() - size_t(H)) / 2;
     int left = W, right = 0;
     for (const QPoint& p : points) { left = std::min(left, p.x()); right = std::max(right, p.x()); }
     const double width = std::max(1, right - left);
-    QVector<double> lines;   // center rows, in small-image pixels
+    QVector<double> lines;
     for (int y = 0; y < int(rows.size());) {
         if (rows[size_t(y)] < 0.45 * width) { ++y; continue; }
         int y2 = y;
@@ -179,7 +170,6 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
         std::sort(spacings.begin(), spacings.end());
         a.interline = spacings[spacings.size() / 2];
     }
-    // Systems: staves closer together than the gaps between systems.
     if (a.staves.size() <= 1) a.systems = int(a.staves.size());
     else if (a.staves.size() == 2) a.systems = 1;
     else {
@@ -270,7 +260,6 @@ QImage preparePage(const QImage& image, const PageAnalysis& a, QStringList* done
         if (done) *done << QStringLiteral("straightened by %1°").arg(std::abs(a.skew), 0, 'f', 1);
     }
     if (a.lowContrast() || a.grayPaper()) {
-        // Ink to black, paper to white; the grays between kept in proportion (anti-aliasing stays).
         const auto h = histogram(g);
         const int lo = percentile(h, 0.01), hi = std::max(lo + 30, a.paper - 4);
         uchar lut[256];
@@ -279,7 +268,6 @@ QImage preparePage(const QImage& image, const PageAnalysis& a, QStringList* done
         if (done) *done << QStringLiteral("contrast evened out");
     }
     if (a.noisy()) {
-        // Specks: dark blobs smaller than a staccato dot, far from anything else.
         const int maxArea = std::max(2, int(std::lround(6.0 * (a.dpi / 300.0) * (a.dpi / 300.0))));
         const auto h = histogram(g);
         const int threshold = std::clamp(otsu(h), 40, 220);
@@ -319,4 +307,4 @@ QImage preparePage(const QImage& image, const PageAnalysis& a, QStringList* done
     return g;
 }
 
-} // namespace Transcribe
+}

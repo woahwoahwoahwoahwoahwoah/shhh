@@ -36,4 +36,4 @@ Update selectUpdate() {
 #endif
     return updateScalar;
 }
-} // namespace ShhhAudioEngine
+}

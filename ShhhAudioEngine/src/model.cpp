@@ -35,8 +35,6 @@ Attributes Model::attributes(const Tensor& ctx, const Paths& paths) const {
             mlp("refinedOFPredictor", x, c.timeDrop, c.ablation), tracks};
 }
 
-// Log density of a continuous Bernoulli parameterized by its logit.
-// Near zero use the series of log(expm1(x)/x) to avoid cancellation.
 static Tensor timeLogProb(Tensor logits, Tensor target) {
     Tensor magnitude = logits.abs().clamp_min(1e-3);
     auto normalizer = logits.clamp_min(0) + (-(-magnitude).expm1()).log() - magnitude.log();
@@ -186,7 +184,6 @@ Notes transcribe(const Path& path, const TranscriptionOptions& options) {
         x = at::constant_pad_nd(model.input(audio), {pad, pad});
     std::vector<int64_t> starts(symbols, int64_t(std::floor(lead * c.fs / c.hop)));
     Stitcher stitcher(c.ablation);
-    // A window that starts beyond the recording only contains artificial padding.
     const auto stop = fast ? length + pad : x.size(1);
     for (int64_t i = 0; i < stop; i += stride) {
         auto part = fast ? input->get(i - pad) : x.slice(1, i, i + width);
@@ -242,10 +239,10 @@ struct Transcriber::State {
     Stitcher stitcher;
     std::string velocity;
     int channels = 0;
-    int64_t width, stride, pad;       // samples
-    double lead;                      // seconds
-    int64_t segment = 0, total = 0;   // where the next segment starts (padded), frames so far
-    std::vector<float> pending;       // interleaved frames from `base` on
+    int64_t width, stride, pad;
+    double lead;
+    int64_t segment = 0, total = 0;
+    std::vector<float> pending;
     int64_t base = 0;
     std::vector<int64_t> starts;
 
@@ -311,4 +308,4 @@ Notes Transcriber::finish() {
         s.hear();
     return s.stitcher.finish();
 }
-} // namespace ShhhAudioEngine
+}

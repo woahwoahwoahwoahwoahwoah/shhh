@@ -22,7 +22,6 @@ CollectionStore& CollectionStore::instance() {
 
 CollectionStore::CollectionStore() {
     reload();
-    // Deleted sheets leave their collections; favourites and imports change the smart ones.
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] {
         const int before = int(std::accumulate(m_items.begin(), m_items.end(), qsizetype(0),
                                                [](qsizetype n, const Collection& c) { return n + c.sheetIds.size(); }));

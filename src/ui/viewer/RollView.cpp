@@ -1,6 +1,9 @@
 #include "RollView.h"
 #include "PianoKeyboard.h"
 #include "ViewerStyle.h"
+#include "OctaveMarkPaint.h"
+#include "core/MidiDevices.h"
+#include "core/Preferences.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/DelayProfiles.h"
@@ -27,12 +30,12 @@
 #include <cmath>
 
 namespace {
-constexpr double kGutter = 38;      // note-name labels
-constexpr double kRuler = 22;       // time ruler (and bookmarks, loop, the playhead's handle)
-constexpr double kHeat = 8;         // delay strip at the bottom
-constexpr double kLabels = 18;      // label lane, when the sheet has labels
-constexpr double kEdge = 6;         // a note's right edge: drag to change its length
-constexpr int kTrail = 6;           // notes in the trail behind the playhead
+constexpr double kGutter = 38;
+constexpr double kRuler = 22;
+constexpr double kHeat = 8;
+constexpr double kLabels = 18;
+constexpr double kEdge = 6;
+constexpr int kTrail = 6;
 }
 
 QColor sectionColor(const QString& kind) {
@@ -51,6 +54,8 @@ RollView::RollView(bool compact, QWidget* parent) : QWidget(parent), m_compact(c
     setMinimumHeight(compact ? 80 : 220);
     setAccessibleName("Sheet notes");
     m_pulse = new Tween(this, [this](double v) { m_pulseT = v; update(); }, 420);
+    connect(&MidiDevices::instance(), &MidiDevices::changed, this, qOverload<>(&QWidget::update));
+    connect(&Preferences::instance(), &Preferences::changed, this, qOverload<>(&QWidget::update));
     m_scroll = new QScrollBar(Qt::Horizontal, this);
     m_scroll->setVisible(!compact);
     connect(m_scroll, &QScrollBar::valueChanged, this, [this](int v) {
@@ -61,14 +66,13 @@ RollView::RollView(bool compact, QWidget* parent) : QWidget(parent), m_compact(c
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::progressChanged, this, &RollView::onPosition);
     connect(&ap, &Autoplayer::stateChanged, this, [this] { syncGlide(); update(); });
-    connect(&ap, &Autoplayer::statusChanged, this, [this] { if (playbackShown()) update(); });   // Natural: right, wrong, skipped
-    // Frames while notes travel into the keys: the moment playing stays at the keys' edge.
+    connect(&ap, &Autoplayer::statusChanged, this, [this] { if (playbackShown()) update(); });
     m_glide.setInterval(16);
     m_glide.setTimerType(Qt::PreciseTimer);
     connect(&m_glide, &QTimer::timeout, this, [this] {
         const auto& plan = m_doc->plan();
         const double now = PianoKeys::playbackNowMs(plan, playbackShown(), plan.totalMs);
-        const double target = now - 10.0 * 1000.0 / m_pxPerSec;   // a few pixels in from the keys
+        const double target = now - 10.0 * 1000.0 / m_pxPerSec;
         if (std::abs(target - m_scrollMs) * m_pxPerSec / 1000.0 >= 0.25) {
             m_scrollMs = target;
             updateScrollBar();
@@ -80,7 +84,7 @@ RollView::RollView(bool compact, QWidget* parent) : QWidget(parent), m_compact(c
     connect(&Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
     connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, qOverload<>(&QWidget::update));
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this] {
-        if (m_keyboard) { resizeEvent(nullptr); syncGlide(); }   // its side and width
+        if (m_keyboard) { resizeEvent(nullptr); syncGlide(); }
         update();
     });
     setDocument(&SheetDocument::live());
@@ -105,7 +109,7 @@ bool RollView::playbackShown() const {
 void RollView::setTimelineEditing(bool on) {
     m_editing = on;
     m_drag = Drag::None;
-    if (!on && m_tool != Tool::Select) { m_tool = Tool::Select; emit toolChanged(); }   // the tools edit: viewing has none
+    if (!on && m_tool != Tool::Select) { m_tool = Tool::Select; emit toolChanged(); }
     updateCursor(mapFromGlobal(QCursor::pos()));
     update();
 }
@@ -120,7 +124,6 @@ void RollView::setTool(Tool tool) {
     emit toolChanged();
 }
 
-// The tools' pointers: the tool's own sign, outlined so it shows on light and dark alike.
 QCursor RollView::toolCursor(Tool tool) {
     if (tool == Tool::Select) return QCursor(Qt::ArrowCursor);
     static QHash<int, QCursor> made;
@@ -133,7 +136,6 @@ QCursor RollView::toolCursor(Tool tool) {
     {
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
-        // A dark halo, then the sign in white over it.
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy)
                 if (dx || dy) Icons::draw(p, icon, QColor(0, 0, 0, 200), 2 + dx * 0.9, 2 + dy * 0.9, size - 4, 2.6);
@@ -144,7 +146,6 @@ QCursor RollView::toolCursor(Tool tool) {
     return c;
 }
 
-// The pointer for where it is: a tool's over the notes while a tool is on, else the usual.
 void RollView::updateCursor(const QPointF& at) {
     if (toolActive() && plotRect().contains(at)) { setCursor(toolCursor(m_tool)); return; }
     if (cursor().shape() == Qt::BitmapCursor) setCursor(Qt::ArrowCursor);
@@ -172,8 +173,6 @@ QRectF RollView::keyboardRect() const {
                       : QRectF(plot.right() + 2, plot.top(), keyboardWidth(), plot.height());
 }
 
-// Notes travelling into the keys: only with the piano on the left (time runs toward it), Follow
-// on, and the sheet shown being the one that plays.
 void RollView::syncGlide() {
     const auto& ap = Autoplayer::instance();
     const bool on = m_keyboard && keysLeft() && m_follow && isVisible() && playbackShown() && ap.active() && !m_scrubbing
@@ -185,7 +184,6 @@ void RollView::syncGlide() {
 void RollView::setKeyboard(bool on) {
     if (on == m_keyboard) return;
     m_keyboard = on;
-    // Lit keys repaint the view only while it shows a keyboard.
     if (on) connect(&SoundingKeys::instance(), &SoundingKeys::changed, this, qOverload<>(&QWidget::update), Qt::UniqueConnection);
     else disconnect(&SoundingKeys::instance(), &SoundingKeys::changed, this, nullptr);
     resizeEvent(nullptr);
@@ -196,7 +194,6 @@ void RollView::setKeyboard(bool on) {
 
 double RollView::xForMs(double ms) const { return plotRect().left() + (ms - m_scrollMs) * m_pxPerSec / 1000.0; }
 double RollView::msForX(double x) const { return m_scrollMs + (x - plotRect().left()) * 1000.0 / m_pxPerSec; }
-// Where a block dropped at x lands: before the first note that starts after x.
 int RollView::reorderTarget(double x) const {
     const auto& notes = m_doc->plan().notes;
     const double ms = msForX(x);
@@ -217,16 +214,14 @@ double RollView::yForPitch(int pitch) const {
 int RollView::noteDurationMs(int i) const {
     const auto& plan = m_doc->plan();
     const auto& n = plan.notes[i];
-    // A note given its own length is drawn at it; MIDI notes have their file's length.
     if (n.customHold || plan.sourceTiming) return n.durationMs;
-    // Text sheets have no lengths: draw a note up to (most of) the gap to the next one.
     const int next = i + 1 < plan.notes.size() ? int(plan.notes[i + 1].startMs - n.startMs) : 400;
     return std::clamp(int(next * 0.85), std::max(60, n.automatic.lengthMs() + 60), 1200);
 }
 
 int RollView::keyDurationMs(int i, int step, int key, int whole) const {
     const auto& n = m_doc->plan().notes[i];
-    if (const int own = n.keyDurationMs.value(step).value(key, -1); own >= 0) return own;   // its own, from the MIDI file
+    if (const int own = n.keyDurationMs.value(step).value(key, -1); own >= 0) return own;
     const auto& steps = m_doc->sheet().events[i].steps;
     return steps.size() > 1 ? std::max(40, n.automatic.stepOffsetMs.value(step + 1, whole) - n.automatic.stepOffsetMs.value(step)) : whole;
 }
@@ -299,7 +294,6 @@ bool RollView::nearPlayhead(const QPointF& p) const {
     return hx >= 0 && std::abs(p.x() - hx) <= 6 && p.y() <= plotRect().bottom();
 }
 
-// The playhead goes to the note nearest the pointer; playback follows at once.
 void RollView::scrubTo(double x) {
     const auto& plan = m_doc->plan();
     if (plan.notes.isEmpty()) return;
@@ -314,7 +308,6 @@ void RollView::scrubTo(double x) {
 
 void RollView::updateScrollBar() {
     const double visibleMs = plotRect().width() * 1000.0 / m_pxPerSec;
-    // With the piano on the left, the end of the sheet can travel into the keys too.
     const double room = m_keyboard && keysLeft() ? visibleMs * 0.9 : 0;
     const int max = int(std::max(0.0, m_totalMs - visibleMs + room));
     m_scroll->blockSignals(true);
@@ -384,13 +377,11 @@ void RollView::onPosition() {
 }
 
 void RollView::setSelection(const QSet<int>& s, int primary, bool scroll) {
-    // The same selection again (a click on the selected note): nothing to rebuild.
     const int newPrimary = primary >= 0 ? primary : (s.isEmpty() ? -1 : *std::min_element(s.begin(), s.end()));
     if (s == m_selection && newPrimary == m_primary) {
         if (scroll && m_primary >= 0) ensureVisible(m_primary);
         return;
     }
-    // Notes that just became selected glow for a moment, so the change is easy to see.
     m_pulsed = s - m_selection;
     if (!m_pulsed.isEmpty() && m_pulsed.size() <= 400 && Theme::motion()) m_pulse->to(1.0, 0.0);
     else m_pulseT = 0;
@@ -427,7 +418,7 @@ QSet<int> RollView::overlapping() const {
     QSet<int> out;
     const auto& plan = m_doc->plan();
     const auto& events = m_doc->sheet().events;
-    QHash<int, double> endAt;   // pitch → when its keys come up
+    QHash<int, double> endAt;
     for (int i = 0; i < plan.notes.size() && i < events.size(); ++i) {
         const auto& n = plan.notes[i];
         const int dur = noteDurationMs(i);
@@ -449,7 +440,6 @@ int RollView::noteAt(const QPointF& p) const {
     const auto& plan = m_doc->plan();
     if (plan.notes.isEmpty() || !plotRect().contains(p)) return -1;
     const double ms = msForX(p.x());
-    // Notes are in time order: look at the ones starting near the point.
     auto it = std::upper_bound(plan.notes.begin(), plan.notes.end(), ms, [](double t, const Timing::NotePlan& n) { return t < n.startMs; });
     int best = -1;
     for (int k = 0, i = int(it - plan.notes.begin()) - 1; k < 64 && i >= 0; ++k, --i) {
@@ -467,7 +457,6 @@ bool RollView::spotAt(const QPointF& p, int* after, int* pitch) const {
     const double rowH = plot.height() / std::max(1, rows);
     const int row = std::clamp(int((plot.bottom() - p.y()) / rowH), 0, rows - 1);
     const double ms = msForX(p.x());
-    // The note that starts last at or before this moment comes before the new one.
     const auto& notes = m_doc->plan().notes;
     auto it = std::upper_bound(notes.begin(), notes.end(), ms, [](double t, const Timing::NotePlan& n) { return t < n.startMs; });
     if (after) *after = int(it - notes.begin()) - 1;
@@ -494,7 +483,6 @@ void RollView::paintEvent(QPaintEvent*) {
     const bool showPlayback = playbackShown();
 
     if (style.background.isValid()) p.fillRect(plot.adjusted(-2, -2, 2, 2), style.background);
-    // Rows: a faint band for every C, and its name in the gutter.
     p.setFont(uiFont(m_compact ? 9 : 10, QFont::Medium));
     for (int pitch = m_minPitch; pitch <= m_maxPitch; ++pitch) {
         const double y = yForPitch(pitch);
@@ -507,10 +495,7 @@ void RollView::paintEvent(QPaintEvent*) {
             }
         }
     }
-    // The keyboard beside the rows: each key on its own row, lit while it sounds (only for the
-    // sheet that's playing).
     if (m_keyboard) {
-        // The same row mapping the notes use: every key on its notes' row, facing them.
         PianoKeys::paintVertical(p, keyboardRect(), m_minPitch, m_maxPitch, [this, rowH](int pitch) { return QRectF(0, yForPitch(pitch), 0, rowH); },
                                  showPlayback, keysLeft());
     }
@@ -524,20 +509,17 @@ void RollView::paintEvent(QPaintEvent*) {
     p.save();
     p.setClipRect(plot.adjusted(-2, -2, 2, 2));
     const double visibleMs = plot.width() * 1000.0 / m_pxPerSec;
-    // Sections: a faint band behind their notes, in the section's color.
     for (const Label& l : m_labels) {
         if (l.kind.isEmpty() || l.last <= l.first || l.last >= plan.notes.size()) continue;
         const double x0 = xForMs(plan.notes[l.first].startMs), x1 = xForMs(plan.notes[l.last].startMs + noteDurationMs(l.last));
         p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(sectionColor(l.kind), 0.05));
     }
-    // Section loop: a band behind the notes.
     if (showPlayback && ap.hasLoop() && ap.loopLast() < plan.notes.size()) {
         const double x0 = xForMs(plan.notes[ap.loopFirst()].startMs);
         const double x1 = xForMs(plan.notes[ap.loopLast()].startMs + noteDurationMs(ap.loopLast()));
         p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(ap.loopEnabled() ? t.info : t.text3, 0.07));
     }
     const int pos = !showPlayback ? -1 : ap.state() == Autoplayer::State::Finished ? ap.total() : ap.position();
-    // The trail: a soft band from the last few notes played up to the playhead.
     if (showPlayback && style.trail && pos > 0 && pos <= plan.notes.size()) {
         const int from = std::max(0, pos - kTrail);
         const double x0 = xForMs(plan.notes[from].startMs);
@@ -551,7 +533,6 @@ void RollView::paintEvent(QPaintEvent*) {
     }
     const SheetState& st = m_doc->state().state;
     const DelayProfile& overrides = ap.automatic() ? m_doc->state().automatic : m_doc->state().manual;
-    // Natural: each note as it went — right (green), wrong (red), assisted, skipped — as Visual Feedback says.
     const bool natural = showPlayback && ap.natural();
     const NaturalMode& nm = Preferences::instance().naturalMode();
     auto statusMark = [&](int i) -> QColor {
@@ -566,19 +547,20 @@ void RollView::paintEvent(QPaintEvent*) {
         return {};
     };
     const double heightFactor = style.density == ViewerStyle::Roomy ? 0.62 : style.density == ViewerStyle::Compact ? 1.0 : 0.9;
-    // From the first note that can still reach into view: the longest one decides how far back.
     qint64 longest = 2500;
     for (const Timing::NotePlan& n : plan.notes) longest = std::max<qint64>(longest, n.durationMs + 100);
     auto first = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - longest,
                                   [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
     const double dragDx = m_drag == Drag::Move ? m_dragMs * m_pxPerSec / 1000.0 : 0;
-    QHash<int, double> keyUp;   // pitch → when the block drawn last on that row ends (ms)
+    QHash<int, double> keyUp;
     QBrush hatch(withAlpha(t.text, t.dark ? 0.45 : 0.35), Qt::BDiagPattern);
+    const OctaveMarks::Context octave = OctaveMarks::Context::current();
+    QVector<std::tuple<QRectF, int, QColor>> octaveMarks;
     for (auto it = first; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
         const int i = it->index;
         if (i >= m_doc->sheet().events.size()) break;
         const bool played = pos >= 0 && i < pos, current = i == pos, upcoming = pos >= 0 && i > pos && i <= pos + 3;
-        const int trailStep = played && style.trail ? pos - i : 0;   // 1 = just played
+        const int trailStep = played && style.trail ? pos - i : 0;
         const bool selected = m_selection.contains(i), hover = i == m_hover;
         const QColor mark = statusMark(i);
         const Notation::Event& ev = m_doc->sheet().events[i];
@@ -608,19 +590,17 @@ void RollView::paintEvent(QPaintEvent*) {
                 if (mark.isValid()) fill = current ? mark : withAlpha(mark, 0.8);
                 QColor edge = selected ? t.info : current ? (mark.isValid() ? mark : highlight) : upcoming ? withAlpha(highlight, 0.7) : QColor();
                 if (hover && !selected) edge = withAlpha(t.text, 0.6);
-                if (current) {   // the next note glows (red after a wrong attempt, in Natural)
+                if (current) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(withAlpha(mark.isValid() ? mark : highlight, 0.22));
                     p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 4, 4);
                 }
-                // Selected a moment ago: a soft ring that fades.
                 if (selected && m_pulseT > 0.01 && m_pulsed.contains(i)) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(withAlpha(t.info, 0.35 * m_pulseT));
                     const double grow = 2 + 4 * m_pulseT;
                     p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 4 + grow, 4 + grow);
                 }
-                // The same key still down from an earlier note: this block overlaps it.
                 const double keyAt = stepMs + it->automatic.keyOffsetMs.value(s).value(k);
                 const double prevUp = keyUp.value(pitch, -1);
                 const bool overlaps = prevUp > keyAt + 0.5;
@@ -630,13 +610,14 @@ void RollView::paintEvent(QPaintEvent*) {
                 p.setBrush(selected && !current ? mix(fill, t.info, 0.25) : fill);
                 const double radius = std::min(3.0, r.height() / 2);
                 p.drawRoundedRect(r, radius, radius);
-                if (overlaps) {   // hatch the stretch where both are down
+                if (overlaps) {
                     const double overlapW = std::min(r.width(), (prevUp - keyAt) * m_pxPerSec / 1000.0);
                     p.setPen(Qt::NoPen);
                     p.setBrush(hatch);
                     p.drawRoundedRect(QRectF(r.left(), r.top(), std::max(3.0, overlapW), r.height()), radius, radius);
                 }
-                // Edit mode: a grip on the right end of selected notes.
+                if (!m_compact)
+                    if (const int o = OctaveMarks::offset(ev.steps[s], k, octave)) octaveMarks.push_back({r, o, played ? withAlpha(fill, 0.7) : fill});
                 if (m_editing && selected && w > 12) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(withAlpha(t.info, 0.9));
@@ -644,7 +625,6 @@ void RollView::paintEvent(QPaintEvent*) {
                 }
             }
         }
-        // Notes with their own timing get a small mark above them.
         if (overrides.notes.contains(it->id) && !m_compact) {
             const QRectF b = noteRect(i);
             p.setPen(Qt::NoPen);
@@ -652,7 +632,10 @@ void RollView::paintEvent(QPaintEvent*) {
             p.drawEllipse(QPointF(b.left() + 4, b.top() - 3), 2.2, 2.2);
         }
     }
-    // While dragging: where the notes would go, or how long the note would be.
+    for (const auto& [r, o, ink] : octaveMarks) {
+        const double px = std::clamp(rowH * 1.1, 12.0, 18.0);
+        OctaveMarks::superscript(p, r.right() + 1, r.center().y() + px * 0.42, o, px, ink);
+    }
     if (m_drag == Drag::Move || m_drag == Drag::Resize) {
         p.setPen(QPen(t.info, 1.4, Qt::DashLine));
         p.setBrush(withAlpha(t.info, 0.12));
@@ -667,14 +650,12 @@ void RollView::paintEvent(QPaintEvent*) {
             const double w = std::max(6.0, r.width() + m_dragMs * m_pxPerSec / 1000.0);
             p.drawRoundedRect(QRectF(r.left(), r.top(), w, r.height()), 3, 3);
         }
-        // A guide from the time line down to where the move lands.
         if (m_drag == Drag::Move && m_dragNote >= 0) {
             const double gx = xForMs(plan.notes[m_dragNote].startMs) + dragDx;
             p.setPen(QPen(withAlpha(t.info, 0.6), 1, Qt::DotLine));
             p.drawLine(QPointF(gx, plot.top()), QPointF(gx, plot.bottom()));
         }
     }
-    // Reordering: a bar where the notes would land.
     if (m_drag == Drag::Reorder && m_reorderBefore >= 0) {
         const auto& notes = plan.notes;
         const double ms = m_reorderBefore < notes.size() ? notes[m_reorderBefore].startMs - 1
@@ -689,7 +670,6 @@ void RollView::paintEvent(QPaintEvent*) {
             if (!r.isEmpty()) p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 3, 3);
         }
     }
-    // Playhead: where the next note starts. It can be dragged.
     const double hx = playheadX();
     if (hx >= 0) {
         p.setPen(QPen(withAlpha(highlight, ap.inSession() || m_scrubbing ? 0.95 : 0.6), m_scrubbing ? 2.0 : 1.5));
@@ -705,11 +685,9 @@ void RollView::paintEvent(QPaintEvent*) {
     }
     if (m_compact) return;
 
-    // Ruler: seconds, bookmarks and the playhead's handle.
     const QRectF ruler(plot.left(), 0, plot.width(), kRuler - 4);
     p.setFont(uiFont(10));
     const double stepSec = m_pxPerSec >= 200 ? 1 : m_pxPerSec >= 60 ? 5 : m_pxPerSec >= 20 ? 15 : 60;
-    // Minor ticks between the labelled ones: tenths of a second when zoomed in, else fifths.
     const double minorSec = stepSec == 1 ? (m_pxPerSec >= 600 ? 0.1 : 0.25) : stepSec / 5.0;
     if (minorSec * m_pxPerSec >= 6)
         for (double s = std::floor(m_scrollMs / 1000 / minorSec) * minorSec; s * 1000 <= m_scrollMs + visibleMs; s += minorSec) {
@@ -742,7 +720,6 @@ void RollView::paintEvent(QPaintEvent*) {
         handle << QPointF(hx - 6, ruler.bottom() - 8) << QPointF(hx + 6, ruler.bottom() - 8) << QPointF(hx, ruler.bottom() + 1);
         p.drawPolygon(handle);
     }
-    // Labels and sections: a chip at the note (a bracket across a section), never over the notes.
     m_labelHits.clear();
     if (!m_labels.isEmpty()) {
         const double laneTop = kRuler - 1, laneH = kLabels - 3;
@@ -773,7 +750,6 @@ void RollView::paintEvent(QPaintEvent*) {
             m_labelHits.push_back({chip, k});
         }
     }
-    // Delay strip: how long each note waits before it, against the sheet's typical gap.
     if (m_showDelays) {
         const QRectF strip(plot.left(), plot.bottom() + 3, plot.width(), kHeat);
         for (auto it = first; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
@@ -795,7 +771,6 @@ void RollView::mousePressEvent(QMouseEvent* e) {
         if (!hit.first.contains(e->position())) continue;
         const Label& l = m_labels.value(hit.second);
         emit labelClicked(l.first, l.last);
-        // Editing: the label can be dragged, taking its notes (the section) along.
         if (m_editing && !m_compact) {
             m_drag = Drag::Pending;
             m_reorderPending = true;
@@ -808,7 +783,6 @@ void RollView::mousePressEvent(QMouseEvent* e) {
     }
     m_drag = Drag::None;
     m_selectOnRelease = false;
-    // The playhead (or anywhere on the time ruler) drags playback.
     if (playbackShown() && !m_compact && (nearPlayhead(e->position()) || e->position().y() < kRuler - 1)) {
         m_scrubbing = true;
         scrubTo(e->position().x());
@@ -817,9 +791,6 @@ void RollView::mousePressEvent(QMouseEvent* e) {
     }
     const int i = noteAt(e->position());
     m_pressedOnNote = i >= 0;
-    // A tool among the notes: Add puts a note where it's clicked; Cut and Delete take the note
-    // clicked (with the rest of the selection when it's in one). Elsewhere — empty space — a
-    // drag still selects, so a group can be cut or deleted with one click on any of its notes.
     if (toolActive() && plotRect().contains(e->position())) {
         if (m_tool == Tool::Add) {
             emit toolUsed(Tool::Add, -1, e->position());
@@ -841,7 +812,6 @@ void RollView::mousePressEvent(QMouseEvent* e) {
     }
     if (m_clickJumps) { Autoplayer::instance().seek(i); return; }
     if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
-        // A press on a note may become a drag: of the whole selection, or of the note's end.
         m_drag = Drag::Pending;
         m_dragNote = i;
         m_dragFrom = e->position();
@@ -849,11 +819,11 @@ void RollView::mousePressEvent(QMouseEvent* e) {
         m_dragPitch = 0;
         m_resizeGrip = nearRightEdge(i, e->position());
         if (m_editing && m_selection.contains(i) && (e->modifiers() & Qt::AltModifier)) {
-            m_reorderPending = true;   // Alt: the selection changes places instead of times
+            m_reorderPending = true;
             m_resizeGrip = false;
         }
         if (m_editing && m_selection.contains(i)) {
-            m_selectOnRelease = m_selection.size() > 1;   // a plain click still selects just this note
+            m_selectOnRelease = m_selection.size() > 1;
             m_anchor = i;
             if (m_primary != i) setSelection(m_selection, i, false);
             return;
@@ -1000,7 +970,6 @@ void RollView::mouseReleaseEvent(QMouseEvent*) {
 }
 
 void RollView::mouseDoubleClickEvent(QMouseEvent* e) {
-    // With a tool, every click is a click: a quick second one acts again (never jumps playback).
     if (toolActive()) { mousePressEvent(e); return; }
     const int i = noteAt(e->position());
     if (i >= 0) emit jumpRequested(i);
@@ -1037,7 +1006,7 @@ void RollView::keyPressEvent(QKeyEvent* e) {
         selectAll();
         break;
     case Qt::Key_Escape:
-        if (m_tool != Tool::Select) { setTool(Tool::Select); break; }   // Esc puts a tool down first
+        if (m_tool != Tool::Select) { setTool(Tool::Select); break; }
         if (m_drag == Drag::Move || m_drag == Drag::Resize || m_drag == Drag::Reorder) {
             m_drag = Drag::None; m_dragMs = 0; m_dragPitch = 0; m_reorderPending = false; m_reorderBefore = -1; update(); break;
         }
@@ -1062,7 +1031,7 @@ void RollView::keyPressEvent(QKeyEvent* e) {
 
 void RollView::leaveEvent(QEvent*) {
     m_hover = -1;
-    setCursor(Qt::ArrowCursor);   // a tool's pointer stays over the notes only
+    setCursor(Qt::ArrowCursor);
     update();
 }
 

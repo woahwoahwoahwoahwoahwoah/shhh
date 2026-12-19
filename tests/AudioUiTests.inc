@@ -1,5 +1,4 @@
-﻿// Audio Reader: the page. Included by tests.cpp (after AudioTests.inc and TranscribeTests.inc).
-#include "ui/audio/AudioReaderPage.h"
+﻿#include "ui/audio/AudioReaderPage.h"
 #include "ui/audio/AudioRoll.h"
 
 namespace {
@@ -21,13 +20,12 @@ void doubleClickAt(QWidget* w, const QPointF& at) {
     QMouseEvent release(QEvent::MouseButtonRelease, at, w->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(w, &release);
 }
-} // namespace
+}
 
 static void testAudioUi(const QString& tmp) {
     using namespace Audio;
     section("Audio Reader: the page â€” start, reading, the workspace, corrections, listening, the sheet");
     if (!NoteModel::available()) { CHECK(false); return; }
-    // SHHH_AUDIO_SHOTS=<folder>: pictures of the page (for checking it by eye).
     const QString shots = qEnvironmentVariable("SHHH_AUDIO_SHOTS");
     auto shoot = [&shots](QWidget* w, const QString& name) {
         if (shots.isEmpty() || !w) return;
@@ -40,12 +38,10 @@ static void testAudioUi(const QString& tmp) {
     window.resize(1560, 1040);
     window.show();
     wait(150);
-    // In the sidebar under Transcribe, after the PDF Transcriber; in the palette; no shortcut moved.
     CHECK(window.sidebar()->item("audio") && window.sidebar()->item("audio")->text() == "Audio Reader");
     const QStringList order = MainWindow::pageOrder();
     CHECK(order.indexOf("audio") == order.indexOf("transcribe") + 1 && order.indexOf("video") == order.indexOf("audio") + 1
           && order.indexOf("history") == order.indexOf("video") + 1);
-    // The groups in order: Play, Library, Transcribe, Insights.
     CHECK(order.indexOf("humanizer") < order.indexOf("library") && order.indexOf("collections") < order.indexOf("midi")
           && order.indexOf("audio") < order.indexOf("history"));
     CHECK(MainWindow::digitForPage("audio") == -1 && MainWindow::digitForPage("settings") == 9 && MainWindow::pageForDigit(4) == "library");
@@ -53,11 +49,10 @@ static void testAudioUi(const QString& tmp) {
     auto* page = window.findChild<AudioReaderPage*>();
     CHECK(page && page->view() == AudioReaderPage::View::Start && page->title() == "Audio Reader");
     if (!page) return;
-    page->setEngine(Engine::Legacy);   // (the Shhh Audio Engine: ReaderTests.inc)
+    page->setEngine(Engine::Legacy);
     CHECK(page->findChild<Button*>("audioChoose") && page->findChild<Button*>("audioChoose")->isEnabled());
     CHECK(page->findChild<::Panel*>("audioFinding") && page->findChild<::Panel*>("audioBeat") && page->findChild<::Panel*>("audioOutput"));
     CHECK(page->findChildren<ControlRow*>().size() >= 12);
-    // A setting changed is kept.
     if (auto* detection = page->findChild<Slider*>("audioDetection")) {
         detection->setValue(70);
         emit detection->committed(70);
@@ -68,7 +63,6 @@ static void testAudioUi(const QString& tmp) {
     }
     page->settings().saveMidi = false;
 
-    // ---- A recording: a melody, a chord, a low note, at 120 BPM with the bass on each bar.
     const int rate = 44100;
     std::vector<float> song(size_t(rate * 12.5), 0.f);
     const int melody[] = {60, 62, 64, 65, 67, 65, 64, 62, 60, 64, 67, 72};
@@ -101,16 +95,12 @@ static void testAudioUi(const QString& tmp) {
     CHECK(roll && roll->isVisible() && roll->width() > 600 && roll->height() >= 470);
     auto* title = page->findChild<QLabel*>("audioTitle");
     CHECK(title && title->text() == "piece");
-    // The beat: 120 BPM.
     CHECK(std::abs(page->transcription().beats.bpm - 120) < 3);
-    // The sheet it makes, shown as Transcribe will make it.
     wait(450);
     auto* sheetText = page->findChild<SheetEditor*>("audioSheetText");
     CHECK(sheetText && !sheetText->toPlainText().isEmpty() && sheetText->toPlainText() == page->sheetText());
-    // The settings are here too (the same ones), with what applies when.
     CHECK(page->findChild<QWidget*>("audioSettings")->isVisible() && page->findChild<QLabel*>("audioSettingsHint")->isVisible());
 
-    // ---- Selecting and correcting.
     const Transcription& t = page->transcription();
     const int before = int(t.notes.size());
     Note first = t.notes.first();
@@ -120,7 +110,6 @@ static void testAudioUi(const QString& tmp) {
     CHECK(roll->selection() == QList<int>{first.id});
     auto* noteTitle = page->findChild<QLabel*>("audioNoteTitle");
     CHECK(noteTitle && noteTitle->isVisible() && noteTitle->text() == first.name());
-    // â†‘: a semitone up (checked by you); Undo brings it back.
     pressKey(roll, Qt::Key_Up);
     CHECK(t.find(first.id) && t.find(first.id)->midi == first.midi + 1 && t.find(first.id)->edited);
     CHECK(page->canUndo());
@@ -129,7 +118,6 @@ static void testAudioUi(const QString& tmp) {
     page->redo();
     CHECK(t.find(first.id)->midi == first.midi + 1);
     page->undo();
-    // Dragged a key higher and later.
     {
         const QRectF r = roll->noteRect(first.id);
         const QPointF to = r.center() + QPointF(roll->pixelsPerSecond() * 0.25, -roll->pointFor(0, 60).y() + roll->pointFor(0, 62).y());
@@ -139,7 +127,6 @@ static void testAudioUi(const QString& tmp) {
         page->undo();
         CHECK(t.find(first.id)->midi == first.midi && std::abs(t.find(first.id)->start - first.start) < 1e-9);
     }
-    // Its end dragged later.
     {
         const QRectF r = roll->noteRect(first.id);
         if (r.width() >= 16) {
@@ -149,13 +136,11 @@ static void testAudioUi(const QString& tmp) {
             page->undo();
         }
     }
-    // Delete, then undo.
     clickAt(roll, roll->noteRect(first.id).center());
     pressKey(roll, Qt::Key_Delete);
     CHECK(!t.find(first.id) && t.notes.size() == before - 1);
     page->undo();
     CHECK(t.find(first.id) && t.notes.size() == before);
-    // Added with a double-click on an empty spot (on the grid).
     {
         const double at = 3.1;
         roll->reveal(at);
@@ -170,7 +155,6 @@ static void testAudioUi(const QString& tmp) {
         page->undo();
         CHECK(!t.find(added));
     }
-    // The chord: three notes at 6.5 s, made to start together after one was moved.
     {
         QList<int> chord;
         for (const Note& n : t.notes) if (std::abs(n.start - 6.5) < 0.06 && (n.midi == 60 || n.midi == 64 || n.midi == 67)) chord << n.id;
@@ -188,7 +172,6 @@ static void testAudioUi(const QString& tmp) {
             page->undo();
         }
     }
-    // Merge: two notes of one pitch become one; split: one becomes two at the playhead.
     {
         int a = 0, b = 0;
         for (const Note& n : t.notes) {
@@ -215,7 +198,6 @@ static void testAudioUi(const QString& tmp) {
             CHECK(t.notes.size() == before);
         }
     }
-    // Snap to grid.
     {
         page->edit("Move note", [&](Transcription* tt) { tt->find(first.id)->start += 0.033; tt->find(first.id)->end += 0.033; return true; });
         page->select({first.id});
@@ -227,7 +209,6 @@ static void testAudioUi(const QString& tmp) {
         page->undo();
         page->undo();
     }
-    // A box around notes selects them.
     {
         roll->fit();
         wait(20);
@@ -239,7 +220,6 @@ static void testAudioUi(const QString& tmp) {
         pressKey(roll, Qt::Key_Escape);
         CHECK(roll->selection().isEmpty());
     }
-    // Next to check, Looks right.
     {
         int unsureBefore = 0;
         for (const Note& n : t.notes) unsureBefore += !n.edited && !n.added && n.confidence != Confidence::High;
@@ -254,7 +234,6 @@ static void testAudioUi(const QString& tmp) {
             page->undo();
         }
     }
-    // ---- Analyze again with other settings: undoable.
     {
         const int was = int(t.notes.size());
         page->settings().detection = 0;
@@ -266,7 +245,6 @@ static void testAudioUi(const QString& tmp) {
         page->settings().detection = 50;
     }
 
-    // ---- Listening: a section, the notes, the recording.
     {
         const QRect wave = roll->waveformRect();
         roll->fit();
@@ -275,7 +253,6 @@ static void testAudioUi(const QString& tmp) {
         dragFromTo(roll, a, b);
         CHECK(roll->hasSection() && roll->sectionStart() > 1.8 && roll->sectionEnd() < 4.2);
         CHECK(page->findChild<Button*>("audioPlaySection")->isEnabled());
-        // The notes alone.
         page->setHear(AudioReaderPage::Hear::Notes);
         page->play();
         CHECK(page->playing());
@@ -283,7 +260,6 @@ static void testAudioUi(const QString& tmp) {
         CHECK(roll->playhead() > roll->sectionStart());
         page->pause();
         CHECK(!page->playing());
-        // The recording (once it has loaded).
         page->setHear(AudioReaderPage::Hear::Recording);
         QElapsedTimer w8;
         w8.start();
@@ -306,7 +282,6 @@ static void testAudioUi(const QString& tmp) {
         CHECK(!roll->hasSection());
     }
 
-    // ---- Export, the sheet.
     {
         const QString mid = tmp + "/audio/piece.mid";
         CHECK(page->exportMidiTo(mid, &err));
@@ -317,11 +292,9 @@ static void testAudioUi(const QString& tmp) {
         CHECK(page->record().sheetId == c.sheetId && Store::instance().find(recordId)->status == "converted");
         wait(50);
         CHECK(page->findChild<Card*>("audioConverted")->isVisible());
-        // Again: the same sheet updated.
         const Transcribe::SheetConversion again = page->makeSheet(true, false);
         CHECK(again.ok && again.replaced && again.sheetId == c.sheetId);
     }
-    // ---- Delete doubtful: asked first; only notes still marked doubtful go; Undo brings them back.
     {
         auto doubtfulIds = [&] {
             QSet<int> ids;
@@ -353,7 +326,6 @@ static void testAudioUi(const QString& tmp) {
         CHECK(onlyDoubtful && del && !del->isVisible());
         page->undo();
         CHECK(int(page->transcription().notes.size()) == total && doubtfulIds() == doubtful);
-        // Converting with doubtful notes asks, in shhh's own dialog: every word of it shows.
         bool asked = false;
         answerModal([&asked](QWidget* m) {
             if (m->objectName() != "choiceDialog") return false;
@@ -363,13 +335,13 @@ static void testAudioUi(const QString& tmp) {
                     && text->height() >= text->heightForWidth(text->width()) && detail->height() >= detail->heightForWidth(detail->width());
             for (QAbstractButton* b : m->findChildren<QAbstractButton*>())
                 asked &= b->width() >= b->sizeHint().width();
-            m->findChild<QAbstractButton*>("choice2")->click();   // Check them first
+            m->findChild<QAbstractButton*>("choice2")->click();
             return true;
         });
         page->select({});
         page->findChild<QAbstractButton*>("audioConvert")->click();
-        CHECK(asked && roll->current());                            // ...and the first one to check is chosen
-        page->undo();   // (the faint notes too)
+        CHECK(asked && roll->current());
+        page->undo();
     }
     if (!shots.isEmpty()) {
         roll->fit();
@@ -387,7 +359,6 @@ static void testAudioUi(const QString& tmp) {
         wait(150);
     }
 
-    // ---- Kept: closed and opened again, the corrections are there.
     page->edit("Delete note", [&](Transcription* tt) { tt->notes.removeIf([&](const Note& n) { return n.id == first.id; }); return true; });
     const int kept = int(t.notes.size());
     page->closeReview();
@@ -401,9 +372,8 @@ static void testAudioUi(const QString& tmp) {
         for (::Panel* p : page->findChildren<::Panel*>()) if (p->objectName().startsWith("audio")) p->setExpanded(false, false);
     }
     CHECK(page->openRecord(recordId, &err) && int(page->transcription().notes.size()) == kept && !page->transcription().find(first.id));
-    // The recording moved: it can't be played until it's found again.
     page->closeReview();
-    wait(300);   // the player lets go of the file
+    wait(300);
     const QString moved = tmp + "/audio/piece-moved.wav";
     CHECK(QFile::rename(wav, moved));
     CHECK(page->openRecord(recordId, &err));
@@ -417,10 +387,8 @@ static void testAudioUi(const QString& tmp) {
     while (!page->playback()->isReady() && w8.elapsed() < 10000) wait(30);
     CHECK(page->playback()->isReady() && !note->isVisible());
     page->closeReview();
-    // Deleted from the history: its folder goes, the recording and the sheet stay.
     Store::instance().remove(recordId);
     CHECK(!Store::instance().find(recordId) && QFileInfo::exists(moved));
-    // A dropped file that isn't sound is refused before anything starts.
     {
         QFile txt(tmp + "/audio/notes.txt");
         CHECK(txt.open(QIODevice::WriteOnly));

@@ -1,4 +1,6 @@
 #include "Input.h"
+#include "MidiDevices.h"
+#include "Notation.h"
 #include "PlaybackThread.h"
 
 #include <QCoreApplication>
@@ -10,12 +12,11 @@
 #include <windows.h>
 #endif
 
-// ================================================================= Windows
 namespace Windows {
 
 QString processName(quint32 pid) {
 #ifdef Q_OS_WIN
-    static QMutex mutex;   // asked from the main and the playback thread
+    static QMutex mutex;
     QMutexLocker lock(&mutex);
     static QHash<quint32, QString> cache;
     if (auto it = cache.constFind(pid); it != cache.constEnd()) return *it;
@@ -52,7 +53,6 @@ static WindowInfo describe(HWND hwnd) {
 
 static BOOL CALLBACK collect(HWND hwnd, LPARAM lp) {
     auto* out = reinterpret_cast<QVector<WindowInfo>*>(lp);
-    // shhh's own windows first: asking one of them for its title would wait for the main thread.
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
     if (pid == GetCurrentProcessId()) return TRUE;
@@ -106,7 +106,6 @@ quintptr findTarget(const QString& exe, const QString& title, quintptr prefer) {
 #ifdef Q_OS_WIN
     if (exe.isEmpty()) return 0;
     if (prefer && IsWindow(reinterpret_cast<HWND>(prefer))) {
-        // Still the same app's window (a handle can be reused by another window once closed).
         DWORD pid = 0;
         GetWindowThreadProcessId(reinterpret_cast<HWND>(prefer), &pid);
         if (pid && processName(pid).compare(exe, Qt::CaseInsensitive) == 0) return prefer;
@@ -136,12 +135,10 @@ bool foregroundIsSelf() {
 #endif
 }
 
-} // namespace Windows
+}
 
-// ============================================================ KeyListener
 namespace {
-// Marks the keys shhh sends itself: the hook never hears them, so a note can't trigger anything.
-constexpr ULONG_PTR kOwnInput = 0x53484848;   // "SHHH"
+constexpr ULONG_PTR kOwnInput = 0x53484848;
 }
 
 qint64 KeyListener::nowMs() { return PlaybackThread::nowUs() / 1000; }
@@ -149,9 +146,8 @@ qint64 KeyListener::nowMs() { return PlaybackThread::nowUs() / 1000; }
 #ifdef Q_OS_WIN
 namespace {
 HHOOK g_hook = nullptr;
-QHash<quint32, bool> g_held; // keys currently down, for auto-repeat detection
+QHash<quint32, bool> g_held;
 
-// The modifiers held, from the keys the hook has seen go down (shhh's own Shift never counts).
 quint32 heldModifiers() {
     auto down = [](std::initializer_list<quint32> vks) {
         for (quint32 vk : vks) if (g_held.value(vk, false)) return true;
@@ -180,7 +176,6 @@ struct HookAccess {
                 const bool repeat = down && g_held.value(vk, false);
                 if (down || up) {
                     g_held[vk] = down;
-                    // When the key really went down or up, if this was held up for a moment.
                     const DWORD ago = GetTickCount() - k->time;
                     const qint64 at = KeyListener::nowMs() - (ago < 2000 ? qint64(ago) : 0);
                     const bool consumed = l.consume && l.consume(vk, mods, down, repeat);
@@ -211,13 +206,12 @@ void KeyListener::report(const Event& e) {
 }
 
 void KeyListener::deliver() {
-    for (;;) {   // one at a time: what a key does may run an event loop of its own
+    for (;;) {
         Event e;
         {
             QMutexLocker lock(&m_mutex);
             if (m_events.isEmpty()) return;
             e = m_events.takeFirst();
-            // (more to come while this one is dealt with: they mustn't wait for it)
             if (!m_events.isEmpty()) QMetaObject::invokeMethod(this, &KeyListener::deliver, Qt::QueuedConnection);
         }
         if (e.down) emit pressed(e.vk, e.repeat, e.mods, e.at);
@@ -229,9 +223,7 @@ void KeyListener::deliver() {
 bool KeyListener::install() {
 #ifdef Q_OS_WIN
     if (m_installed) return true;
-    PlaybackThread::instance().run([this] {   // the hook is called on the thread that installs it
-    // Key-ups that happened while unhooked were never seen; start from a clean slate — but
-    // modifiers already held (Shift for a black key) are known from the keyboard itself.
+    PlaybackThread::instance().run([this] {
     if (!g_hook) {
         g_held.clear();
         for (const int vk : {VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN})
@@ -269,7 +261,6 @@ void KeyListener::uninstall() {
 
 bool KeyListener::installed() const { return m_installed; }
 
-// ============================================================== KeySender
 KeySender& KeySender::instance() {
     static KeySender s;
     return s;
@@ -282,10 +273,10 @@ INPUT scanInput(WORD scan, bool up) {
     in.type = INPUT_KEYBOARD;
     in.ki.wScan = scan;
     in.ki.dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0);
-    in.ki.dwExtraInfo = kOwnInput;   // never heard by shhh's own listener
+    in.ki.dwExtraInfo = kOwnInput;
     return in;
 }
-} // namespace
+}
 #endif
 
 KeySender::~KeySender() {
@@ -320,12 +311,13 @@ void KeySender::deliver() {
     }
 }
 
-int KeySender::press(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each) {
+int KeySender::press(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
+                     const QVector<int>& notes, const QVector<int>& velocities, bool realKeys) {
     auto& thread = PlaybackThread::instance();
-    if (thread.onThread()) return pressNow(keys, holdMs, generation, each);
+    if (thread.onThread()) return pressNow(keys, holdMs, generation, each, notes, velocities, realKeys);
     int n = 0;
-    thread.run([&] { n = pressNow(keys, holdMs, generation, each); });
-    if (QThread::currentThread() == this->thread()) deliver();   // told before this returns
+    thread.run([&] { n = pressNow(keys, holdMs, generation, each, notes, velocities, realKeys); });
+    if (QThread::currentThread() == this->thread()) deliver();
     return n;
 }
 
@@ -335,24 +327,62 @@ QString KeySender::lastError() const {
     return e;
 }
 
-// How long a key of a press stays down (ms).
 int KeySender::waitFor(int key, int holdMs, const QVector<int>& each) {
     return holdMs < 0 ? kHeldLimitMs : std::max(1, each.value(key, holdMs));
 }
 
-int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each) {
+void KeySender::sound(const QString& keys, int holdMs, quint64 generation, const QVector<int>& each, const QVector<int>& notes,
+                      const QVector<int>& velocities, qint64 now) {
+    MidiDevices* const made = MidiDevices::made();
+    if (!made || !made->outputConnected()) return;
+    MidiDevices& midi = *made;
+    const int live = midi.strike(now);
+    QHash<QChar, int> held;
+    for (int i = 0; i < keys.size(); ++i) {
+        const int pitch = Notation::pitchOf(keys[i]);
+        const int note = notes.value(i, -1) >= 0 ? notes[i] : pitch >= 0 ? Notation::kMidiOffset + pitch : -1;
+        if (note < 0 || note > 127) continue;
+        const int velocity = velocities.value(i, -1) > 0 ? velocities[i] : live;
+        midi.press(note, velocity, generation, now + waitFor(i, holdMs, each) * 1000LL);
+        if (holdMs < 0) held.insert(keys[i], note);
+    }
+    if (!held.isEmpty()) m_heldNotes.insert(generation, held);
+}
+
+int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
+                        const QVector<int>& notes, const QVector<int>& velocities, bool realKeys) {
     m_lastError.clear();
     const qint64 now = PlaybackThread::nowUs();
-    if (simulate) {   // tests: nothing reaches another window (keys still go down and come up, in time)
+    const MidiDevices* const midi = MidiDevices::made();
+    if (simulate || (!realKeys && midi && midi->keysOff())) {
         if (keys.isEmpty()) return 0;
-        report(Event::Sent, keys);
+        if (simulate) report(Event::Sent, keys);
         const quint64 gen = ++m_generation;
         if (generation) *generation = gen;
+        QString struck;
         for (int i = 0; i < keys.size(); ++i) {
             const QChar ch = keys[i];
-            if (m_simDown.contains(ch)) report(Event::Up, ch);   // re-struck
+            const qint64 due = now + waitFor(i, holdMs, each) * 1000LL;
+            if (m_simDown.contains(ch)) {
+                if (noDoubles) {
+                    if (due > m_simUntil.value(ch)) {
+                        m_simDown.insert(ch, gen);
+                        m_simUntil.insert(ch, due);
+                        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, ch, gen] {
+                            if (m_simDown.value(ch) != gen) return;
+                            m_simDown.remove(ch);
+                            counted();
+                            report(Event::Up, ch);
+                        });
+                    }
+                    continue;
+                }
+                report(Event::Up, ch);
+            }
             m_simDown.insert(ch, gen);
-            PlaybackThread::instance().at(now + waitFor(i, holdMs, each) * 1000LL, PlaybackThread::Release, [this, ch, gen] {
+            m_simUntil.insert(ch, due);
+            struck += ch;
+            PlaybackThread::instance().at(due, PlaybackThread::Release, [this, ch, gen] {
                 if (m_simDown.value(ch) != gen) return;
                 m_simDown.remove(ch);
                 counted();
@@ -360,12 +390,12 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
             });
         }
         counted();
-        report(Event::Down, keys);
+        if (!struck.isEmpty()) report(Event::Down, struck);
+        sound(keys, holdMs, gen, each, notes, velocities, now);
         return int(keys.size());
     }
-    if (m_window) return postPress(keys, holdMs, generation, each);
+    if (m_window) return postPress(keys, holdMs, generation, each, notes, velocities);
 #ifdef Q_OS_WIN
-    // Resolve characters with the keyboard layout of the window that will receive them.
     DWORD tid = 0;
     if (HWND fg = GetForegroundWindow()) tid = GetWindowThreadProcessId(fg, nullptr);
     const HKL hkl = GetKeyboardLayout(tid);
@@ -373,9 +403,11 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
 
     std::vector<INPUT> inputs;
     std::vector<WORD> pressed;
-    QHash<WORD, int> waits;   // how long each goes down for (a white key and its black one are the same key: the longer)
+    QHash<WORD, int> waits;
     QString chars;
     QList<QChar> restruck;
+    QVector<QPair<WORD, qint64>> kept;
+    int doubled = 0;
     const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     for (int i = 0; i < keys.size(); ++i) {
         const QChar ch = keys[i];
@@ -383,11 +415,17 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
         if (scanResult == -1) continue;
         const BYTE vk = LOBYTE(scanResult);
         const BYTE mods = HIBYTE(scanResult);
-        if (mods & 0x06) continue; // needs Ctrl/Alt (AltGr) — not a playable key on this layout
+        if (mods & 0x06) continue;
         const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, hkl));
         if (!scan) continue;
-        if (m_down.contains(scan)) {   // re-strike a still-held key
-            if (m_downIn.value(scan)) liftKey(scan);   // down in a background window: it comes up there
+        if (noDoubles && m_down.contains(scan) && !m_downIn.value(scan) && m_downChar.value(scan) == ch) {
+            const qint64 due = now + waitFor(i, holdMs, each) * 1000LL;
+            if (due > m_downUntil.value(scan)) kept.push_back({scan, due});
+            ++doubled;
+            continue;
+        }
+        if (m_down.contains(scan)) {
+            if (m_downIn.value(scan)) liftKey(scan);
             else { inputs.push_back(scanInput(scan, true)); restruck << m_downChar.value(scan, ch); }
         }
         const bool shift = (mods & 0x01) != 0;
@@ -400,9 +438,8 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
         waits[scan] = std::max(waits.value(scan), waitFor(i, holdMs, each));
         chars += ch;
     }
-    if (inputs.empty()) return 0;
-    // One SendInput call keeps the chord atomic: no other input can interleave.
-    if (SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT)) != inputs.size()) return 0;
+    if (inputs.empty() && !doubled) return 0;
+    if (!inputs.empty() && SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT)) != inputs.size()) return 0;
     const quint64 gen = ++m_generation;
     if (generation) *generation = gen;
     for (int i = 0; i < int(pressed.size()); ++i) {
@@ -411,12 +448,20 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
         m_downIn.remove(scan);
         m_downVk.remove(scan);
         m_downChar.insert(scan, chars[i]);
-        PlaybackThread::instance().at(now + waits.value(scan) * 1000LL, PlaybackThread::Release, [this, scan, gen] { release(scan, gen); });
+        const qint64 due = now + waits.value(scan) * 1000LL;
+        m_downUntil.insert(scan, due);
+        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan, gen] { release(scan, gen); });
+    }
+    for (const auto& [scan, due] : kept) {
+        m_down.insert(scan, gen);
+        m_downUntil.insert(scan, due);
+        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan = scan, gen] { release(scan, gen); });
     }
     counted();
     for (QChar c : restruck) report(Event::Up, c);
-    report(Event::Down, chars);
-    return int(pressed.size());
+    if (!chars.isEmpty()) report(Event::Down, chars);
+    sound(keys, holdMs, gen, each, notes, velocities, now);
+    return int(pressed.size()) + doubled;
 #else
     Q_UNUSED(keys);
     Q_UNUSED(holdMs);
@@ -425,11 +470,8 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
 #endif
 }
 
-// Background playing: each key as the messages a window gets when it's typed. A white key: key
-// down and, after the hold, key up — the window turns the key down into its character itself.
-// A black key needs Shift, which can't be held in another window's keyboard state, so it goes as
-// Shift down, its character, Shift up (no key down of its own, which would type the white key).
-int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each) {
+int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
+                         const QVector<int>& notes, const QVector<int>& velocities) {
 #ifdef Q_OS_WIN
     const qint64 now = PlaybackThread::nowUs();
     const HWND w = reinterpret_cast<HWND>(m_window.load());
@@ -438,6 +480,8 @@ int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, c
     QVector<QPair<WORD, BYTE>> pressed;
     QHash<WORD, int> waits;
     QString chars;
+    QVector<QPair<WORD, qint64>> kept;
+    int doubled = 0;
     for (int i = 0; i < keys.size(); ++i) {
         const QChar ch = keys[i];
         const SHORT scanResult = VkKeyScanExW(wchar_t(ch.unicode()), hkl);
@@ -446,7 +490,13 @@ int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, c
         if (HIBYTE(scanResult) & 0x06) continue;
         const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, hkl));
         if (!scan) continue;
-        if (m_down.contains(scan)) liftKey(scan);   // re-strike a still-held key
+        if (noDoubles && m_down.contains(scan) && m_downIn.value(scan) == m_window && m_downChar.value(scan) == ch) {
+            const qint64 due = now + waitFor(i, holdMs, each) * 1000LL;
+            if (due > m_downUntil.value(scan)) kept.push_back({scan, due});
+            ++doubled;
+            continue;
+        }
+        if (m_down.contains(scan)) liftKey(scan);
         const LPARAM down = 1 | (LPARAM(scan) << 16);
         const bool shifted = (HIBYTE(scanResult) & 0x01) != 0;
         const WORD shiftScan = WORD(MapVirtualKeyExW(VK_SHIFT, MAPVK_VK_TO_VSC, hkl));
@@ -465,20 +515,28 @@ int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, c
         waits[scan] = std::max(waits.value(scan), waitFor(i, holdMs, each));
         chars += ch;
     }
-    if (pressed.isEmpty()) return 0;
+    if (pressed.isEmpty() && !doubled) return 0;
     const quint64 gen = ++m_generation;
     if (generation) *generation = gen;
+    for (const auto& [scan, due] : kept) {
+        m_down.insert(scan, gen);
+        m_downUntil.insert(scan, due);
+        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan = scan, gen] { release(scan, gen); });
+    }
     for (int i = 0; i < pressed.size(); ++i) {
         const auto [scan, vk] = pressed[i];
         m_down.insert(scan, gen);
         m_downIn.insert(scan, m_window);
-        m_downVk.insert(scan, vk);   // 0: a black key, already let go of (no key up to send)
+        m_downVk.insert(scan, vk);
         m_downChar.insert(scan, chars[i]);
-        PlaybackThread::instance().at(now + waits.value(scan) * 1000LL, PlaybackThread::Release, [this, scan, gen] { release(scan, gen); });
+        const qint64 due = now + waits.value(scan) * 1000LL;
+        m_downUntil.insert(scan, due);
+        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan, gen] { release(scan, gen); });
     }
     counted();
-    report(Event::Down, chars);
-    return int(pressed.size());
+    if (!chars.isEmpty()) report(Event::Down, chars);
+    sound(keys, holdMs, gen, each, notes, velocities, now);
+    return int(pressed.size()) + doubled;
 #else
     Q_UNUSED(keys);
     Q_UNUSED(holdMs);
@@ -487,13 +545,13 @@ int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, c
 #endif
 }
 
-// A key comes up the way it went down: in the background window, or with SendInput.
 void KeySender::liftKey(quint16 scan) {
 #ifdef Q_OS_WIN
     const quintptr in = m_downIn.take(scan);
     const quint8 vk = m_downVk.take(scan);
     const QChar ch = m_downChar.take(scan);
     m_down.remove(scan);
+    m_downUntil.remove(scan);
     if (in) {
         if (vk && IsWindow(reinterpret_cast<HWND>(in)))
             PostMessageW(reinterpret_cast<HWND>(in), WM_KEYUP, vk, LPARAM(1 | (LPARAM(scan) << 16) | (1LL << 30) | (1LL << 31)));
@@ -517,10 +575,18 @@ void KeySender::releaseHeld(quint64 generation, const QString& only) {
 
 void KeySender::releaseHeldNow(quint64 generation, const QString& only) {
     auto meant = [&](QChar c) { return only.isEmpty() || only.contains(c); };
+    if (auto held = m_heldNotes.find(generation); held != m_heldNotes.end()) {
+        MidiDevices* const midi = MidiDevices::made();
+        for (auto it = held->begin(); it != held->end();) {
+            if (!meant(it.key())) { ++it; continue; }
+            if (midi) midi->release(it.value(), generation);
+            it = held->erase(it);
+        }
+        if (held->isEmpty()) m_heldNotes.erase(held);
+    }
     QList<QChar> simUp;
     for (auto it = m_simDown.cbegin(); it != m_simDown.cend(); ++it) if (it.value() == generation && meant(it.key())) simUp << it.key();
-    for (QChar c : simUp) { m_simDown.remove(c); report(Event::Up, c); }
-    // Only keys still down from that press: one pressed again since belongs to the newer press.
+    for (QChar c : simUp) { m_simDown.remove(c); m_simUntil.remove(c); report(Event::Up, c); }
     QList<quint16> ups;
     for (auto it = m_down.cbegin(); it != m_down.cend(); ++it) if (it.value() == generation && meant(m_downChar.value(it.key()))) ups << it.key();
     for (quint16 scan : ups) liftKey(scan);
@@ -529,7 +595,7 @@ void KeySender::releaseHeldNow(quint64 generation, const QString& only) {
 
 void KeySender::release(quint16 scan, quint64 generation) {
     auto it = m_down.find(scan);
-    if (it == m_down.end() || it.value() != generation) return; // re-pressed since; its own timer releases it
+    if (it == m_down.end() || it.value() != generation) return;
     liftKey(scan);
 }
 
@@ -542,8 +608,11 @@ void KeySender::releaseAll() {
     }
     const QList<QChar> sim = m_simDown.keys();
     m_simDown.clear();
+    m_simUntil.clear();
     for (QChar c : sim) report(Event::Up, c);
     const QList<quint16> ups = m_down.keys();
     for (quint16 scan : ups) liftKey(scan);
+    m_heldNotes.clear();
+    if (MidiDevices* midi = MidiDevices::made()) midi->releaseAll();
     counted();
 }

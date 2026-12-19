@@ -1,0 +1,87 @@
+#pragma once
+#include "ui/components/Containers.h"
+
+#include <QList>
+#include <QPointer>
+#include <QStringList>
+
+class Dropdown;
+class NumberField;
+class QLabel;
+class QSpinBox;
+class QStackedWidget;
+class RangeControl;
+class SegmentedControl;
+class TabBar;
+class Toggle;
+class Button;
+
+class SessionBox : public Card {
+    Q_OBJECT
+public:
+    explicit SessionBox(bool floating = false, QWidget* parent = nullptr);
+    ~SessionBox() override;
+    bool floating() const { return m_floating; }
+    void showTab(int i, bool animate);
+    int tab() const;
+    TabBar* tabs() const { return m_tabs; }
+    void refresh();
+    static void setEditing(bool editing);
+    static bool editing() { return s_editing; }
+    static QList<SessionBox*> all();
+    static constexpr int kHeight = 540;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    void refreshSheets();
+    void refreshTargets();
+    void refreshProfiles();
+    void refreshPresets();
+    QString tabKey() const;
+
+    static inline QList<QPointer<SessionBox>> s_boxes;
+    static inline bool s_editing = false;
+    bool m_floating = false;
+    TabBar* m_tabs = nullptr;
+    QStackedWidget* m_pages = nullptr;
+    SegmentedControl* m_pressMode = nullptr;
+    QLabel* m_holdLabel = nullptr;
+    Toggle* m_holdToRun = nullptr;
+    QWidget* m_holdRow = nullptr;
+    QWidget* m_anyKeysRow = nullptr;
+    Toggle* m_anyKeys = nullptr;
+    Toggle* m_noDoubles = nullptr;
+    Dropdown* m_profile = nullptr;
+    QStringList m_profileIds;
+    QLabel* m_profileNote = nullptr;
+    SegmentedControl* m_timingMode = nullptr;
+    QLabel* m_humanizerNote = nullptr;
+    QSpinBox* m_speed = nullptr;
+    Button* m_speedReset = nullptr;
+    QSpinBox* m_bpm = nullptr;
+    QLabel* m_bpmLabel = nullptr;
+    QWidget* m_tempoRow = nullptr;
+    RangeControl* m_transpose = nullptr;
+    RangeControl* m_octave = nullptr;
+    Toggle* m_smartTranspose = nullptr;
+    QLabel* m_pitchNote = nullptr;
+    QLabel* m_midiModeNote = nullptr;
+    Toggle* m_keepMidi = nullptr;
+    Toggle* m_fullKeyboard = nullptr;
+    Toggle* m_sustain = nullptr;
+    NumberField* m_sustainCutoff = nullptr;
+    Dropdown* m_sheets = nullptr;
+    QStringList m_sheetIds;
+    Dropdown* m_preset = nullptr;
+    QStringList m_presetIds;
+    SegmentedControl* m_mode = nullptr;
+    QWidget* m_targetBox = nullptr;
+    Dropdown* m_target = nullptr;
+    QStringList m_targetExes, m_targetTitles;
+    Toggle* m_background = nullptr;
+    QLabel* m_targetNote = nullptr;
+    Toggle* m_autoResume = nullptr;
+    QLabel* m_restartNote = nullptr;
+};

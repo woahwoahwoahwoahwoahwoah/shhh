@@ -1,17 +1,15 @@
 #pragma once
-#include "core/transcribe/Job.h"   // StageState
+#include "core/transcribe/Job.h"
 
 #include <QLabel>
 #include <QTimer>
 #include <QWidget>
 #include <functional>
 
-// Pieces the Transcribe pages (PDF Transcriber, Audio Reader and MIDI Importer) are built from.
 namespace TranscribeUi {
 
 QLabel* label(const QString& text, int px = 13, QFont::Weight weight = QFont::Normal, const char* tone = nullptr, bool wrap = false);
 
-// A line of text that does something when clicked (wraps, so it never widens the page).
 class ClickLabel : public QLabel {
 public:
     ClickLabel(const QString& text, std::function<void()> onClick);
@@ -24,7 +22,6 @@ private:
     std::function<void()> m_onClick;
 };
 
-// Where a file goes: a dashed outline that lights up while one is dragged over the page.
 class DropZone : public QWidget {
 public:
     explicit DropZone(QWidget* parent = nullptr);
@@ -36,7 +33,6 @@ private:
     bool m_hot = false;
 };
 
-// How far along: a rounded bar (red when it failed).
 class ProgressLine : public QWidget {
 public:
     ProgressLine();
@@ -50,8 +46,6 @@ private:
     bool m_failed = false;
 };
 
-// One step of a transcription: its state (waiting, working, done, failed, skipped), its
-// title and a line about how it went.
 class StageRow : public QWidget {
 public:
     explicit StageRow(const QString& title);
@@ -69,4 +63,4 @@ private:
     int m_angle = 0;
 };
 
-} // namespace TranscribeUi
+}

@@ -55,7 +55,7 @@ using TranscribeUi::ProgressLine;
 using TranscribeUi::StageRow;
 using TranscribeUi::Suggestion;
 
-constexpr int kSpot = -2;   // the mark of a suggestion that isn't a note yet
+constexpr int kSpot = -2;
 
 QString pdfIn(const QMimeData* m) {
     if (!m || !m->hasUrls()) return {};
@@ -66,7 +66,6 @@ QString pdfIn(const QMimeData* m) {
 
 QString when(const QDateTime& t) { return Library::relativeTime(t); }
 
-// ---------------------------------------------------------- undo snapshots
 class Snapshot : public QUndoCommand {
 public:
     Snapshot(const QString& what, Score before, Score after, std::function<void(const Score&)> apply)
@@ -78,7 +77,6 @@ private:
     std::function<void(const Score&)> m_apply;
 };
 
-// Note lengths offered in review, in quarters.
 struct Length { const char* name; Frac q; };
 const QVector<Length>& lengths() {
     static const QVector<Length> l = {
@@ -113,7 +111,6 @@ QString beatOf(const Note& n, const Measure& m) {
     if (rest == Frac(1, 2)) return QStringLiteral("%1½").arg(whole + 1);
     return QStringLiteral("%1 + %2").arg(whole + 1).arg(rest.toString());
 }
-// Moves a note by `steps` of the grid, across bar lines.
 bool moveBy(Score* s, int id, int steps, const Frac& grid) {
     const Note* n = s->find(id);
     if (!n) return false;
@@ -127,9 +124,8 @@ bool moveBy(Score* s, int id, int steps, const Frac& grid) {
     }
     return false;
 }
-} // namespace
+}
 
-// ================================================================ the page
 TranscribePage::TranscribePage()
     : Page("transcribe", "PDF Transcriber",
            "Printed piano music, from a PDF, read into MIDI and a shhh sheet. Everything is read on this computer.", 1320) {
@@ -182,20 +178,17 @@ void TranscribePage::activated() {
 TranscribePage::View TranscribePage::view() const { return m_view; }
 
 void TranscribePage::showView(View v) {
-    // Only the view shown takes room: the page is as tall as it is.
     m_view = v;
     for (int i = 0; i < m_views.size(); ++i) m_views[i]->setVisible(i == int(v));
     verticalScrollBar()->setValue(0);
 }
 
-// =============================================================== start view
 QWidget* TranscribePage::buildStart() {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(16);
 
-    // When the recognizer isn't there: what to do about it.
     m_engineCard = new Card(QMargins(18, 16, 18, 16));
     {
         auto* h = new QHBoxLayout;
@@ -222,7 +215,6 @@ QWidget* TranscribePage::buildStart() {
     }
     v->addWidget(m_engineCard);
 
-    // The PDF.
     auto* zone = new DropZone;
     m_dropZone = zone;
     {
@@ -262,7 +254,6 @@ QWidget* TranscribePage::buildStart() {
 
     v->addWidget(buildSettings());
 
-    // Transcriptions made before.
     m_historyPanel = new ::Panel("history", QStringLiteral("Transcriptions"), QStringLiteral("Open one to check it, export it or make it a sheet"));
     auto* import = new Button(QStringLiteral("Import data…"), "download", Button::Ghost, true);
     import->setToolTip(QStringLiteral("Open transcription data saved from shhh (.shhhtranscription) to keep checking it"));
@@ -290,7 +281,6 @@ QWidget* TranscribePage::buildSettings() {
     v->setSpacing(12);
     auto save = [this] { m_settings.save(); };
 
-    // ---- Recognition
     auto* rec = new ::Panel("eye", QStringLiteral("Recognition"), QStringLiteral("How the pages are read"));
     rec->setObjectName("transcribeRecognition");
     {
@@ -352,7 +342,6 @@ QWidget* TranscribePage::buildSettings() {
     }
     v->addWidget(rec);
 
-    // ---- Musical interpretation
     auto* mus = new ::Panel("piano", QStringLiteral("Musical interpretation"), QStringLiteral("How what's read becomes music: hands, chords, signs, tempo"));
     mus->setObjectName("transcribeInterpretation");
     {
@@ -424,7 +413,6 @@ QWidget* TranscribePage::buildSettings() {
     }
     v->addWidget(mus);
 
-    // ---- Output
     auto* out = new ::Panel("save", QStringLiteral("Output"), QStringLiteral("The MIDI file and the shhh sheet"));
     out->setObjectName("transcribeOutput");
     {
@@ -461,11 +449,15 @@ QWidget* TranscribePage::buildSettings() {
         connect(pedal, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.pedal = on; save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Sustain pedal"), QStringLiteral("Pedal marks read on the page go into the MIDI"), pedal,
             Help{QStringLiteral("Ped. and its release, as the sustain pedal (controller 64)."), QStringLiteral("Off: no pedal; notes end when written."), {}, {}}));
+        auto* keys = KeyRange::make(m_settings.keys);
+        connect(keys, &Dropdown::changed, this, [this, save, keys] { m_settings.keys = KeyRange::chosen(keys); save(); });
+        out->body()->addWidget(new ControlRow(QStringLiteral("Keys to import"), KeyRange::summary(), keys,
+            Help{KeyRange::help(), {}, {}, QStringLiteral("The MIDI file itself keeps every note.")}));
         auto* range = new Dropdown({"Move by octaves", "Leave out"}, m_settings.foldOutOfRange ? "Move by octaves" : "Leave out");
-        range->setDescriptions({"A note below C2 or above C7 moves by whole octaves until it fits", "A note outside C2–C7 isn't in the sheet"});
+        range->setDescriptions({"A note outside the keys imported moves by whole octaves until it fits", "A note outside the keys imported isn't in the sheet"});
         connect(range, &Dropdown::changed, this, [this, save, range] { m_settings.foldOutOfRange = range->currentIndex() == 0; save(); });
-        out->body()->addWidget(new ControlRow(QStringLiteral("Notes outside the keys"), QStringLiteral("shhh sheets play C2 to C7 (61 keys), as imported MIDI files do"), range,
-            Help{QStringLiteral("A piano has 88 keys, a shhh sheet 61. Notes below C2 or above C7 can't be played as they are."),
+        out->body()->addWidget(new ControlRow(QStringLiteral("Notes outside the keys"), QStringLiteral("Notes lower or higher than the keys imported, as when importing a MIDI file"), range,
+            Help{QStringLiteral("A piano has 88 keys, a game piano 61. Notes outside the keys imported can't be played as they are."),
                  {}, {}, QStringLiteral("The same rule as importing a MIDI file. The MIDI file itself keeps every note.")}));
         auto* transpose = new NumberField(-24, 24, m_settings.transpose, QStringLiteral(" semitones"), 1);
         connect(transpose, &NumberField::valueChanged, this, [this, save](int value) { m_settings.transpose = value; save(); });
@@ -604,7 +596,6 @@ void TranscribePage::rebuildHistory() {
     }
 }
 
-// ============================================================ progress view
 QWidget* TranscribePage::buildProgress() {
     auto* card = new Card(QMargins(24, 22, 24, 22), false, 14);
     auto* head = new QHBoxLayout;
@@ -712,7 +703,7 @@ void TranscribePage::onJobChanged() {
         auto* row = static_cast<StageRow*>(m_stageRows[i]);
         QString detail = m_job->detail(Stage(i));
         if (Stage(i) == Stage::Convert && m_job->state(Stage::Convert) == StageState::Pending)
-            detail = QStringLiteral("After you've checked the notes: Transcribe makes the shhh sheet");
+            detail = QStringLiteral("After you've checked the notes: Load makes the shhh sheet");
         row->set(m_job->state(Stage(i)), detail);
     }
     const double p = m_job->progress();
@@ -734,7 +725,6 @@ void TranscribePage::onJobFinished(bool ok) {
     if (ok) {
         const Record r = m_job->record();
         loadScore(r, m_job->score());
-        // What was read, and what wasn't sure: never a plain "done" when measures don't add up.
         QSet<int> measures;
         for (const Issue& i : m_score.issues) if (i.measure >= 0) measures.insert(i.measure);
         QStringList parts{QStringLiteral("Read %1 notes").arg(r.notes)};
@@ -760,14 +750,12 @@ void TranscribePage::onJobFinished(bool ok) {
     m_progressError->show();
 }
 
-// ============================================================== review view
 QWidget* TranscribePage::buildReview() {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(14);
 
-    // What it is, how it went, what to do with it.
     auto* top = new Card(QMargins(20, 16, 20, 16), false, 10);
     {
         auto* row = new QHBoxLayout;
@@ -834,9 +822,9 @@ QWidget* TranscribePage::buildReview() {
             });
             m.popupBelow(exportButton);
         });
-        m_convert = new Button(QStringLiteral("Transcribe"), "sheets", Button::Primary);
+        m_convert = new Button(QStringLiteral("Load"), "sheets", Button::Primary);
         m_convert->setObjectName("transcribeConvert");
-        m_convert->setToolTip(QStringLiteral("Make it a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
+        m_convert->setToolTip(QStringLiteral("Load it as a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
         connect(m_convert, &QAbstractButton::clicked, this, [this] {
             const SheetEntry* existing = m_record.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(m_record.sheetId);
             auto run = [this](bool replace) {
@@ -854,7 +842,6 @@ QWidget* TranscribePage::buildReview() {
             m.popupBelow(m_convert, true);
         });
         top->body()->addWidget(tags);
-        // The actions, from the left like everything else on the page.
         auto* actions = new QHBoxLayout;
         actions->setSpacing(8);
         actions->addWidget(m_listen);
@@ -866,11 +853,9 @@ QWidget* TranscribePage::buildReview() {
     }
     v->addWidget(top);
 
-    // After conversion: where the sheet is.
     m_converted = new Card(QMargins(18, 12, 18, 12), false, 8);
     m_converted->setObjectName("transcribeConverted");
     {
-        // Where it is, and what to do with it beside that (under it in a narrow window).
         auto* row = new ResponsiveRow(800, 10);
         auto* said = new QWidget;
         auto* sh = new QHBoxLayout(said);
@@ -902,7 +887,6 @@ QWidget* TranscribePage::buildReview() {
     }
     v->addWidget(m_converted);
 
-    // The page and the note: side by side when there's room, else one above the other.
     auto* middle = new ResponsiveRow(980, 14);
     auto* pageCard = new Card(QMargins(14, 12, 14, 12), false, 8);
     {
@@ -922,7 +906,6 @@ QWidget* TranscribePage::buildReview() {
         pageCard->body()->addLayout(head);
         m_pdf = new PdfPageView;
         m_pdf->setObjectName("transcribePdf");
-        // At least this tall, and taller when the note panel beside it is (the page scrolls inside).
         m_pdf->setMinimumHeight(720);
         m_pdf->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
         pageCard->body()->addWidget(m_pdf, 1);
@@ -935,8 +918,6 @@ QWidget* TranscribePage::buildReview() {
     sideWidget->setMaximumWidth(380);
     connect(middle, &ResponsiveRow::directionChanged, sideWidget, [sideWidget, middle, w](bool horizontal) {
         sideWidget->setMaximumWidth(horizontal ? 380 : QWIDGETSIZE_MAX);
-        // The row turns while it's being laid out: lay the view out again afterwards, at the
-        // height it has now (side by side is shorter than stacked).
         QTimer::singleShot(0, middle, [middle, w] {
             middle->updateGeometry();
             w->layout()->invalidate();
@@ -946,11 +927,9 @@ QWidget* TranscribePage::buildReview() {
     auto* side = new QVBoxLayout(sideWidget);
     side->setContentsMargins(0, 0, 0, 0);
     side->setSpacing(14);
-    // The selected note, and what can be changed about it.
     auto* noteCard = new Card(QMargins(16, 14, 16, 14), false, 10);
     {
         m_inspector = new QStackedWidget;
-        // Nothing selected.
         auto* none = new QWidget;
         auto* nv = new QVBoxLayout(none);
         nv->setContentsMargins(0, 0, 0, 0);
@@ -966,7 +945,6 @@ QWidget* TranscribePage::buildReview() {
         nv->addWidget(next, 0, Qt::AlignLeft);
         nv->addStretch(1);
         m_inspector->addWidget(none);
-        // A note.
         auto* one = new QWidget;
         auto* ov = new QVBoxLayout(one);
         ov->setContentsMargins(0, 0, 0, 0);
@@ -1095,14 +1073,12 @@ QWidget* TranscribePage::buildReview() {
         noteCard->body()->addWidget(m_inspector);
     }
     side->addWidget(noteCard);
-    // Measures that don't add up, and other things found.
     auto* issuesCard = new Card(QMargins(16, 14, 16, 14), false, 8);
     issuesCard->body()->addWidget(label(QStringLiteral("Found while checking"), 14, QFont::DemiBold));
     m_issues = new QVBoxLayout;
     m_issues->setSpacing(4);
     issuesCard->body()->addLayout(m_issues);
     side->addWidget(issuesCard);
-    // Tempo.
     auto* tempoCard = new Card(QMargins(16, 14, 16, 14), false, 8);
     tempoCard->body()->addWidget(label(QStringLiteral("Tempo"), 14, QFont::DemiBold));
     m_tempos = new QVBoxLayout;
@@ -1113,7 +1089,6 @@ QWidget* TranscribePage::buildReview() {
     middle->box()->addWidget(sideWidget, 0);
     v->addWidget(middle);
 
-    // A second look at the notes, against the page and the rest of the piece.
     m_check = new CheckPanel(QStringLiteral("pdf"),
         QStringLiteral("Compares the notes with what the reading left unused: note heads that didn't fit, what's printed in one column, the dot or triplet that "
                        "makes a measure add up, and the same passage elsewhere in the piece. It only suggests; you decide."));
@@ -1132,7 +1107,6 @@ QWidget* TranscribePage::buildReview() {
     });
     v->addWidget(m_check);
 
-    // The timeline.
     auto* rollCard = new Card(QMargins(14, 12, 14, 12), false, 8);
     QLabel* legend = nullptr;
     {
@@ -1307,8 +1281,6 @@ void TranscribePage::selectNextToCheck() {
     toast(QStringLiteral("Nothing left to check"), "check");
 }
 
-// Every note still marked doubtful (outlined in red, not checked, changed or added by you) goes,
-// after you confirm — one step Undo brings back. Nothing else changes.
 void TranscribePage::deleteDoubtful() {
     int doubtful = 0, checked = 0;
     for (const Note& n : m_score.notes) {
@@ -1331,7 +1303,6 @@ void TranscribePage::deleteDoubtful() {
     toast(QStringLiteral("Deleted %1 doubtful note%2").arg(gone).arg(gone == 1 ? "" : "s"), "trash");
 }
 
-// ---------------------------------------------------------------- Advanced Auto-Check
 bool TranscribePage::checkNotes(QString* error) {
     if (m_recordId.isEmpty() || m_score.notes.isEmpty()) { if (error) *error = QStringLiteral("There are no notes to check"); return false; }
     forgetCheck();
@@ -1339,20 +1310,19 @@ bool TranscribePage::checkNotes(QString* error) {
     const int run = m_checkRun = ++m_checkRuns;
     const QPointer<TranscribePage> page(this);
     auto* thread = QThread::create([page, run, s = m_score, r = m_record, folder = TranscriptionStore::instance().folderOf(m_recordId), settings = m_settings] {
-        // The pages as the engine read them: the heads it left out, and where everything is printed.
         Score read;
         const bool have = readAgain(r, folder, settings, &read, nullptr);
         QMetaObject::invokeMethod(qApp, [page, run] { if (page && page->m_checkRun == run) page->m_check->setChecking(0.6); }, Qt::QueuedConnection);
         const QVector<Finding> found = checkScore(s, have ? &read : nullptr);
         QMetaObject::invokeMethod(qApp, [page, run, found] {
-            if (!page || page->m_checkRun != run) return;   // cancelled, or another transcription by now
+            if (!page || page->m_checkRun != run) return;
             page->m_checkRun = 0;
             page->m_findings = found;
             page->refreshFindings();
         }, Qt::QueuedConnection);
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start(QThread::LowPriority);   // playing a sheet comes first
+    thread->start(QThread::LowPriority);
     return true;
 }
 
@@ -1385,7 +1355,6 @@ void TranscribePage::showFinding(int id) {
         if (f.id != id) continue;
         const QVector<int> ids = f.notes();
         selectNote(ids.isEmpty() ? 0 : ids.first());
-        // A head that isn't a note yet: outlined where it's printed.
         m_spot = ids.isEmpty() ? f.box : QRectF();
         m_spotPage = ids.isEmpty() ? f.page : -1;
         refreshMarks();
@@ -1403,7 +1372,7 @@ bool TranscribePage::applyFindings(const QList<int>& ids) {
     m_spotPage = -1;
     return edit(chosen.size() == 1 ? chosen.first().fix : QStringLiteral("Apply %1 suggestions").arg(chosen.size()), [&chosen](Score* s) {
         bool any = false;
-        for (const Finding& f : chosen) any |= applyFinding(s, f);   // (one that another of them made pointless is left out)
+        for (const Finding& f : chosen) any |= applyFinding(s, f);
         return any;
     });
 }
@@ -1536,7 +1505,6 @@ double TranscribePage::writtenAt(double seconds) const {
     return (m_score.measureStart(m) + (q - m_performance.orderStart[k])).value();
 }
 
-// ------------------------------------------------------------- refreshing
 void TranscribePage::refreshReview() {
     m_title->setText(m_score.title.isEmpty() ? m_record.title : m_score.title);
     QStringList meta{m_record.pdfName};
@@ -1580,10 +1548,10 @@ void TranscribePage::refreshReview() {
 void TranscribePage::refreshConverted() {
     const SheetEntry* e = m_record.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(m_record.sheetId);
     m_converted->setVisible(e != nullptr);
-    if (e) m_convertedText->setText(QStringLiteral("Saved as the sheet <b>%1</b>. Corrected something since? Transcribe again to update it.").arg(e->name.toHtmlEscaped()));
-    m_convert->setText(QStringLiteral("Transcribe"));
+    if (e) m_convertedText->setText(QStringLiteral("Saved as the sheet <b>%1</b>. Corrected something since? Load again to update it.").arg(e->name.toHtmlEscaped()));
+    m_convert->setText(QStringLiteral("Load"));
     m_convert->setToolTip(e ? QStringLiteral("Update the sheet “%1” with these notes, or make a new sheet").arg(e->name)
-                            : QStringLiteral("Make it a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
+                            : QStringLiteral("Load it as a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
 }
 
 void TranscribePage::refreshMarks() {
@@ -1599,7 +1567,7 @@ void TranscribePage::refreshMarks() {
         m.color = n.confidence == Confidence::Low ? t.danger : n.confidence == Confidence::Medium ? t.warning : ScoreRoll::handColor(n.hand);
         marks << m;
     }
-    if (m_spotPage >= 0 && !m_spot.isNull()) {   // where a suggestion is
+    if (m_spotPage >= 0 && !m_spot.isNull()) {
         PdfPageView::Mark m;
         m.id = kSpot;
         m.page = m_spotPage;
@@ -1712,7 +1680,6 @@ void TranscribePage::refreshTempos() {
         auto* go = new Button(QStringLiteral("Add"), "plus", Button::Secondary, true);
         connect(go, &QAbstractButton::clicked, this, [this, at] {
             const int measure = at->value() - 1;
-            // Starts at the tempo playing there, to change from.
             double bpm = m_score.tempos.isEmpty() ? m_settings.defaultBpm : m_score.tempos.first().bpm;
             for (const Tempo& t : m_score.tempos) if (t.measure <= measure) bpm = t.bpm;
             edit(QStringLiteral("Add tempo change"), [measure, bpm](Score* s) { return setTempo(s, measure, bpm); });
@@ -1723,7 +1690,6 @@ void TranscribePage::refreshTempos() {
     }
 }
 
-// ------------------------------------------------------------ drag & drop
 void TranscribePage::dragEnterEvent(QDragEnterEvent* e) {
     if (view() == View::Start && !pdfIn(e->mimeData()).isEmpty()) {
         e->acceptProposedAction();

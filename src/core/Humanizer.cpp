@@ -10,7 +10,6 @@
 #include <QUuid>
 #include <algorithm>
 
-// ------------------------------------------------------------------ rules
 QStringList HumanizerRule::whenNames() {
     return {"a chord", "a run", "a single note", "after a bar line", "after a dash", "at the start of a line",
             "the same as the note before", "every Nth note", "at or above a pitch", "at or below a pitch",
@@ -66,9 +65,8 @@ DelayPattern patternFrom(const QJsonObject& o, const char* key, const DelayPatte
     return o.contains(QLatin1String(key)) ? DelayPattern::parseOr(o.value(QLatin1String(key)).toString(), fallback) : fallback;
 }
 QString filePath() { return QDir(Paths::dataDir()).filePath(QStringLiteral("humanizer.json")); }
-} // namespace
+}
 
-// ------------------------------------------------------------ ManualProfile
 QString ManualProfile::bracketConfig() const {
     return QStringLiteral("<%1> [%2] {%3}").arg(press.toString(), roll.toString(), run.toString());
 }
@@ -130,7 +128,7 @@ ManualProfile ManualProfile::fromJson(const QJsonObject& o) {
     p.consistentPatterns = o.value("consistentPatterns").toBool(false);
     p.rules = rulesFrom(o.value("rules"));
     p.lengthMode = o.value("lengthMode").toInt(0);
-    if (p.lengthMode != 0 && p.lengthMode != 1 && p.lengthMode != 3) p.lengthMode = 0;   // Until the next note is Automatic's
+    if (p.lengthMode != 0 && p.lengthMode != 1 && p.lengthMode != 3) p.lengthMode = 0;
     p.lengthMs = std::clamp(o.value("lengthMs").toInt(120), 10, 10000);
     p.lengthVariationMs = std::clamp(o.value("lengthVariationMs").toInt(0), 0, 1000);
     p.chordVariationMs = std::clamp(o.value("chordVariationMs").toInt(0), 0, 200);
@@ -176,7 +174,6 @@ QString noteLengthDescription(NoteLength mode) {
     return {};
 }
 
-// -------------------------------------------------------------- AutoProfile
 QJsonObject AutoProfile::toJson() const {
     return {{"id", id}, {"name", name}, {"basedOn", basedOn}, {"baseDelayMs", baseDelayMs}, {"tempoPercent", tempoPercent},
             {"dashPauseMs", dashPauseMs}, {"barPauseMs", barPauseMs}, {"linePauseMs", linePauseMs},
@@ -203,12 +200,9 @@ AutoProfile AutoProfile::fromJson(const QJsonObject& o) {
     p.dashPauseMs = std::clamp(o.value("dashPauseMs").toInt(150), 0, DelayPattern::kMaxMs);
     p.barPauseMs = std::clamp(o.value("barPauseMs").toInt(0), 0, DelayPattern::kMaxMs);
     p.linePauseMs = std::clamp(o.value("linePauseMs").toInt(0), 0, DelayPattern::kMaxMs);
-    // Before version 2 every line break paused 200 ms unless changed: that default is gone.
     if (o.value("v").toInt(1) < 2 && (!o.contains("linePauseMs") || p.linePauseMs == 200)) p.linePauseMs = 0;
     p.lengthMode = std::clamp(o.value("lengthMode").toInt(3), 0, 3);
     p.countdownSec = std::clamp(o.value("countdownSec").toInt(0), 0, 10);
-    // Before version 3 Automatic pressed notes for the short key hold, after a 3 s countdown,
-    // unless you changed them: notes now sound for their written length, with no countdown.
     if (o.value("v").toInt(1) < 3) {
         if (!o.contains("lengthMode") || p.lengthMode == 0) p.lengthMode = 3;
         if (!o.contains("countdownSec") || p.countdownSec == 3) p.countdownSec = 0;
@@ -267,7 +261,6 @@ QVector<QPoint> AutoProfile::cleanCurve(QVector<QPoint> points) {
         else out << p;
     }
     if (out.size() > 16) out.resize(16);
-    // A curve that never leaves 100% is the same as none.
     if (std::all_of(out.begin(), out.end(), [](const QPoint& p) { return p.y() == 100; })) out.clear();
     return out;
 }
@@ -300,7 +293,6 @@ QVector<QPoint> AutoProfile::curvePreset(int index) {
     }
 }
 
-// ----------------------------------------------------------- built-ins
 QVector<ManualProfile> HumanizerStore::builtinManual() {
     QVector<ManualProfile> out;
     ManualProfile d;
@@ -358,7 +350,6 @@ QVector<AutoProfile> HumanizerStore::builtinAuto() {
     return out;
 }
 
-// --------------------------------------------------------------- store
 HumanizerStore& HumanizerStore::instance() {
     static HumanizerStore s;
     return s;
@@ -371,7 +362,6 @@ void HumanizerStore::reload() {
     m_auto.clear();
     QFile f(filePath());
     if (!f.exists()) {
-        // First run of the Humanizers: a run spacing the user set in their playback profile carries over.
         const PlaybackProfile old = Preferences::instance().activeProfile();
         if (old.runSpacingMs != 100) {
             ManualProfile p = builtinManual().first();
@@ -387,7 +377,6 @@ void HumanizerStore::reload() {
     }
     if (f.open(QIODevice::ReadOnly)) {
         const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
-        // Version 1 is the first format; later versions migrate here before reading.
         const QJsonObject manual = root.value("manual").toObject(), automatic = root.value("automatic").toObject();
         for (const QJsonValue& v : manual.value("profiles").toArray()) {
             ManualProfile p = ManualProfile::fromJson(v.toObject());
@@ -480,7 +469,6 @@ QString HumanizerStore::saveManual(ManualProfile p) {
         emit changed();
         return p.id;
     }
-    // Built-in (or unknown): keep the change in a copy and use that.
     const ManualProfile* base = findManual(p.id);
     p.basedOn = base && base->builtin ? base->id : p.basedOn;
     p.id = newId("manual-custom-");

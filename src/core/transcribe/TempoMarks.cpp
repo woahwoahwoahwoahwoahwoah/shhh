@@ -23,15 +23,13 @@ TempoMark TempoMark::fromJson(const QJsonObject& o) {
 }
 
 namespace {
-// A note symbol: one connected shape of ink, its box, and its pixels (a mask over the box).
 struct Shape {
     QRect box;
     int pixels = 0;
-    QVector<bool> mask;   // box.width() × box.height()
+    QVector<bool> mask;
     bool at(int x, int y) const { return box.contains(x, y) && mask[(y - box.top()) * box.width() + (x - box.left())]; }
 };
 
-// The shapes of ink in `area` of the gray page (8-connected, darker than the paper).
 QVector<Shape> shapesIn(const QImage& g, const QRect& area, int minPixels) {
     QVector<Shape> out;
     const int W = area.width(), H = area.height();
@@ -72,16 +70,15 @@ QVector<Shape> shapesIn(const QImage& g, const QRect& area, int minPixels) {
     return kept;
 }
 
-// A word's part from character `from` to `to` (exclusive), by its share of the letters.
 QRectF partOf(const QRectF& word, int from, int to, int length) {
     if (length <= 0) return word;
     const double w = word.width() / length;
     return QRectF(word.left() + from * w, word.top(), (to - from) * w, word.height());
 }
-} // namespace
+}
 
 Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& number) {
-    const double h = number.height();   // the digits' height
+    const double h = number.height();
     if (page.isNull() || h < 5) return {};
     const QImage g = page.format() == QImage::Format_Grayscale8 ? page : page.convertToFormat(QImage::Format_Grayscale8);
     const double base = number.bottom();
@@ -89,8 +86,6 @@ Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& numbe
                            .intersected(g.rect());
     if (area.width() < 3 || area.height() < 3) return {};
     const QVector<Shape> shapes = shapesIn(g, area, std::max(2, int(0.01 * h * h)));
-    // The note: the shape with a stem, nearest the "=". Usually well taller than the digits, but
-    // some engravings print it small, as tall as the text (and touching the word before it).
     int note = -1;
     for (int i = 0; i < shapes.size(); ++i) {
         const Shape& s = shapes[i];
@@ -100,8 +95,7 @@ Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& numbe
     if (note < 0) return {};
     const Shape& n = shapes[note];
     const QRect b = n.box;
-    const double ns = std::min(h, double(b.height()));   // the note's own scale, for its head and flag
-    // The stem: the column with the most ink.
+    const double ns = std::min(h, double(b.height()));
     int stemX = b.left(), stemCount = 0;
     for (int x = b.left(); x <= b.right(); ++x) {
         int c = 0;
@@ -109,10 +103,9 @@ Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& numbe
         if (c > stemCount) { stemCount = c; stemX = x; }
     }
     if (stemCount < 0.6 * b.height()) return {};
-    // The head: the bottom of the shape. Hollow (a half note) when paper is enclosed in it.
     const int headTop = std::max(b.top(), int(b.bottom() - 0.8 * ns));
     const QRect head(b.left(), headTop, b.width(), b.bottom() - headTop + 1);
-    const int HW = head.width() + 2, HH = head.height() + 2;   // with a border of paper around
+    const int HW = head.width() + 2, HH = head.height() + 2;
     QVector<char> outside(HW * HH, 0);
     auto ink = [&](int hx, int hy) { return hx >= 1 && hy >= 1 && hx <= head.width() && hy <= head.height() && n.at(head.left() + hx - 1, head.top() + hy - 1); };
     QVector<QPoint> fill{QPoint(0, 0)};
@@ -123,7 +116,6 @@ Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& numbe
         for (const auto& dd : d) {
             const int nx = p.x() + dd[0], ny = p.y() + dd[1];
             if (nx < 0 || ny < 0 || nx >= HW || ny >= HH || outside[ny * HW + nx] || ink(nx, ny)) continue;
-            // The top of the band is open (the stem rises from it): paper there isn't enclosed.
             outside[ny * HW + nx] = 1;
             fill << QPoint(nx, ny);
         }
@@ -132,13 +124,11 @@ Frac metronomeBeat(const QImage& page, const QRectF& equals, const QRectF& numbe
     for (int y = 1; y <= head.height(); ++y)
         for (int x = 1; x <= head.width(); ++x) enclosed += !outside[y * HW + x] && !ink(x, y);
     const bool hollow = enclosed >= std::max(3.0, 0.015 * ns * ns);
-    // A flag: ink to the right of the stem in the shape's upper half.
     int flag = 0;
     const int clear = stemX + std::max(2, int(std::lround(0.12 * ns)));
     for (int y = b.top(); y < b.top() + int(0.55 * b.height()); ++y)
         for (int x = clear; x <= b.right(); ++x) flag += n.at(x, y);
     const bool flagged = flag >= 0.06 * ns * ns;
-    // A dot: a small round shape just right of the note, by its head.
     bool dotted = false;
     for (int i = 0; i < shapes.size(); ++i) {
         if (i == note) continue;
@@ -164,7 +154,6 @@ QVector<TempoMark> findTempoMarks(const QVector<TextLine>& lines, const QImage& 
             const TextWord& w = line.words[i];
             const int eq = int(w.text.indexOf(QLatin1Char('=')));
             if (eq < 0) continue;
-            // The number: after "=" in the same word ("=72"), else the next word ("= 72").
             double number = 0;
             QRectF numberBox;
             const QString rest = w.text.mid(eq + 1).trimmed();
@@ -205,14 +194,12 @@ QVector<TempoMark> readTempoMarks(const QImage& page, const QImage& other, QStri
     QVector<TempoMark> marks = findTempoMarks(recognizeText(page, &why), page);
     if (!why.isEmpty()) { if (error) *error = why; return {}; }
     if (!other.isNull() && other.width() > 0) {
-        // Positions taken back to `page`.
         const double scale = double(other.width()) / page.width();
         QVector<TextLine> lines = recognizeText(other, &why);
         for (TextLine& l : lines) {
             l.box = QRectF(l.box.topLeft() / scale, l.box.size() / scale);
             for (TextWord& w : l.words) w.box = QRectF(w.box.topLeft() / scale, w.box.size() / scale);
         }
-        // Kept when not found already: the same number (or words) in the same place.
         for (const TempoMark& m : findTempoMarks(lines, page)) {
             bool known = false;
             for (const TempoMark& k : marks) {
@@ -228,9 +215,8 @@ QVector<TempoMark> readTempoMarks(const QImage& page, const QImage& other, QStri
 double quarterBpm(const TempoMark& mark, int beats, int beatType) {
     if (mark.number <= 0) return 0;
     if (Frac() < mark.beat) return mark.number * mark.beat.value();
-    // The note wasn't seen: what the meter counts in.
-    if (beatType == 8 && beats % 3 == 0 && beats >= 6) return mark.number * 1.5;   // 6/8, 9/8, 12/8: dotted quarters
-    if (beatType == 2) return mark.number * 2;                                     // 2/2, 3/2: halves
+    if (beatType == 8 && beats % 3 == 0 && beats >= 6) return mark.number * 1.5;
+    if (beatType == 2) return mark.number * 2;
     return mark.number * 4.0 / std::max(1, beatType);
 }
 
@@ -238,13 +224,11 @@ int applyTempoMarks(Score* score, const QHash<int, QVector<TempoMark>>& marksByP
     if (!score) return 0;
     Score& s = *score;
     int used = 0;
-    // Numbers before words: on one measure, "♩ = 132" says more than "Allegro".
     for (int pass = 0; pass < 2; ++pass) {
         for (auto it = marksByPage.begin(); it != marksByPage.end(); ++it) {
             const int page = it.key();
             for (const TempoMark& mark : it.value()) {
                 if ((pass == 0) != (mark.number > 0) || mark.box.isNull()) continue;
-                // The system right below the mark, then the measure the mark starts over.
                 double bestGap = 1e9, systemTop = 0;
                 for (const Measure& m : s.measures) {
                     if (m.page != page || m.box.isNull()) continue;
@@ -267,20 +251,14 @@ int applyTempoMarks(Score* score, const QHash<int, QVector<TempoMark>>& marksByP
                 const double bpm = mark.number > 0 ? quarterBpm(mark, meas.beats, meas.beatType) : tempoFromWords(mark.text);
                 if (bpm < 20 || bpm > 400) continue;
                 const QString source = mark.number > 0 ? QStringLiteral("score") : QStringLiteral("words");
-                // A tempo read in that measure already (the earliest in it).
                 int at = -1;
                 for (int k = 0; k < s.tempos.size(); ++k)
                     if (s.tempos[k].measure == target && (at < 0 || s.tempos[k].offset < s.tempos[at].offset)) at = k;
                 if (at >= 0) {
                     const QString was = s.tempos[at].source;
-                    // Your own tempo stays. The engine's reading of a mark stays unless the note the
-                    // mark counts was measured here (the engine sometimes misreads it: a dotted
-                    // eighth for an eighth). A word never replaces a number.
                     if (was == QLatin1String("you")) continue;
                     if (was == QLatin1String("score") && !(mark.number > 0 && Frac() < mark.beat)) continue;
                     if (mark.number <= 0 && was != QLatin1String("setting")) continue;
-                    // From the start of the measure the mark is printed over (the engine may have
-                    // attached it to a later note).
                     s.tempos[at].bpm = bpm;
                     s.tempos[at].source = source;
                     s.tempos[at].offset = Frac();
@@ -297,4 +275,4 @@ int applyTempoMarks(Score* score, const QHash<int, QVector<TempoMark>>& marksByP
     return used;
 }
 
-} // namespace Transcribe
+}

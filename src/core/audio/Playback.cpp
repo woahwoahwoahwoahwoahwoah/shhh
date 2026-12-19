@@ -79,14 +79,13 @@ double Playback::duration() const { return m_player ? std::max<qint64>(0, m_play
 double Playback::position() const {
     if (!m_player) return 0;
     double p = m_anchor;
-    if (m_playing && m_since.isValid()) p += std::min<qint64>(m_since.elapsed(), 250) / 1000.0;   // between reports
+    if (m_playing && m_since.isValid()) p += std::min<qint64>(m_since.elapsed(), 250) / 1000.0;
     const double d = duration();
     return d > 0 ? std::clamp(p, 0.0, d) : std::max(0.0, p);
 }
 
 void Playback::play() {
     if (!m_player || !m_ready) return;
-    // From the section's start when outside it (or at its end).
     if (m_b > m_a && (position() < m_a - 0.001 || position() >= m_b - 0.01)) seek(m_a);
     else if (duration() > 0 && position() >= duration() - 0.01) seek(m_b > m_a ? m_a : 0);
     m_player->play();
@@ -145,4 +144,4 @@ void Playback::tick() {
     emit positionChanged(p);
 }
 
-} // namespace Audio
+}

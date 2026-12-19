@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <functional>
 
-// What the operations share: their memory, the cores, and walking several tensors together.
 namespace at {
 
 struct Storage {
@@ -19,18 +18,14 @@ struct Storage {
     Storage& operator=(const Storage&) = delete;
 };
 
-// fn(0) … fn(tasks − 1), in any order, over the cores of the session on this thread.
 void parallel(int64_t tasks, const std::function<void(int64_t)>& fn);
-void checkStop();      // throws Interrupted once the session is to stop
-// Room a thread works in, kept from one step to the next (three of them).
+void checkStop();
 float* scratch(int which, size_t floats);
 
 size_t sizeOf(ScalarType t);
 inline void needFloat(const Tensor& t) { if (t.scalar_type() != kFloat) failed("Expected floating-point numbers"); }
 Shape broadcastShape(const Shape& a, const Shape& b);
 
-// Walking several tensors of one shape together: dimensions merged where they lie one after the
-// other for all of them, the innermost handed to `fn` whole — fn(offsets, count, strides).
 template <int N> struct Walk {
     std::vector<int64_t> sizes;
     std::vector<std::array<int64_t, N>> strides;
@@ -78,7 +73,7 @@ template <int N> struct Walk {
     template <class F> void run(const F& fn) const {
         if (outer == 0) return;
         if (outer * inner < 65536) { checkStop(); range(0, outer, fn); return; }
-        if (outer == 1) {      // one long run: cut it
+        if (outer == 1) {
             const int64_t cut = std::max<int64_t>(32768, (inner + 15) / 16), parts = (inner + cut - 1) / cut;
             parallel(parts, [&](int64_t p) {
                 std::array<int64_t, N> off{};
@@ -92,4 +87,4 @@ template <int N> struct Walk {
     }
 };
 
-} // namespace at
+}

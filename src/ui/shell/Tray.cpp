@@ -17,7 +17,6 @@
 #include <QSystemTrayIcon>
 
 namespace {
-// The app mark, with a small green dot while the autoplayer is listening.
 QIcon trayIcon(bool listening) {
     QPixmap pm = Logo::appIcon(64);
     if (listening) {
@@ -46,8 +45,6 @@ QString statusLine() {
     return (ap.state() == Autoplayer::State::Finished ? QStringLiteral("Finished · ") : QStringLiteral("Stopped · ")) + sheet;
 }
 
-// Header row at the top of the tray menu: mark, name and live status.
-// Red "Exit shhh" row, matching the sidebar's exit button (a plain menu item can't be red).
 class ExitRow : public Interactive {
 public:
     ExitRow() {
@@ -85,7 +82,7 @@ QWidget* header() {
     h->addLayout(text, 1);
     return w;
 }
-} // namespace
+}
 
 Tray::Tray(QObject* parent) : QObject(parent) {
     m_icon = new QSystemTrayIcon(trayIcon(false), this);
@@ -130,13 +127,12 @@ void Tray::refreshIcon() {
 void Tray::rebuildMenu() {
     auto& ap = Autoplayer::instance();
     m_menu->clear();
-    if (m_sheetMenu) m_sheetMenu->deleteLater();   // clear() leaves submenus behind
+    if (m_sheetMenu) m_sheetMenu->deleteLater();
     m_menu->addWidget(header());
     m_menu->addSeparator();
     m_menu->add("Open shhh", "arrow-up-right", {}, [this] { emit openWindow(); });
     m_menu->addSeparator();
 
-    // Autoplayer
     const QString keys = Preferences::instance().keyNames(Preferences::Action::Trigger, QStringLiteral(" / "));
     if (ap.inSession()) {
         if (ap.active()) m_menu->add("Pause", "pause", {}, [] { Autoplayer::instance().pause(); });
@@ -170,7 +166,7 @@ void Tray::rebuildMenu() {
             const QString id = all[i].id;
             sheets->add(all[i].name, id == ap.sheetId() && !ap.hasDraft() ? "check" : QString(), {},
                         [id] {
-                            if (Autoplayer::instance().hasDraft()) return;   // unsaved edits are only discarded from the window
+                            if (Autoplayer::instance().hasDraft()) return;
                             Autoplayer::instance().loadSheet(id);
                         }, false, true);
         }
@@ -178,7 +174,6 @@ void Tray::rebuildMenu() {
     sheets->menuAction()->setEnabled(!ap.inSession() && !ap.hasDraft() && !all.isEmpty());
     m_menu->addMenu(sheets);
     m_menu->add("Autoplayer", "play", {}, [this] { emit openPage("autoplayer"); });
-    // Playback mode: the three, the one in use checked.
     auto* modes = new Menu(m_menu);
     modes->setTitle(QStringLiteral("Playback: %1").arg(Preferences::modeName(ap.mode())));
     modes->setIcon(Icons::icon(ap.automatic() ? "play" : ap.natural() ? "piano" : "keyboard", Theme::p().text2, 16));
