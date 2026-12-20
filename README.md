@@ -42,7 +42,7 @@
 <td width="50%" valign="top">
 
 ### Autoplayer
-- shhh reads the sheet and works out in advance when every note should play and how long it's held, including tempo, pauses and humanizing. A separate high-priority thread then presses each key (or sends each MIDI note) at its exact moment, moving forward by the clock in Automatic, by your trigger key in Manual, or by your own playing in Natural.
+- A separate high-priority thread then presses each key (or sends each MIDI note) at its exact moment
 - **Automatic** (the default): press Start and shhh plays the whole sheet, to one window or system-wide. Optional countdown, pause and resume with `\`, and jump to any note.
 - **Manual**: each press of the trigger key plays the next note or chord.
 - **Natural**: you play on your own keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
