@@ -159,7 +159,8 @@ public:
     int runSpacingMs() const { return activeProfile().runSpacingMs; }
     bool loop() const { return m_loop; }
     bool consumeTrigger() const { return m_consume; }
-    bool backgroundTarget() const { return m_backgroundTarget; }
+    bool confirmSwitch() const { return m_confirmSwitch; }
+    void setConfirmSwitch(bool on);
     QString lastSheet() const { return m_lastSheet; }
     bool closeToTray() const { return m_closeToTray; }
     void setCloseToTray(bool on);
@@ -260,7 +261,6 @@ public:
     void setAutoSave(bool on);
     void setLoop(bool on);
     void setConsumeTrigger(bool on);
-    void setBackgroundTarget(bool on);
     void setLastSheet(const QString& id);
     void resetPlayback();
 
@@ -326,7 +326,7 @@ private:
     bool m_loop;
     bool m_consume;
     bool m_queueAdvances = true;
-    bool m_backgroundTarget = false;
+    bool m_confirmSwitch = true;
     bool m_closeToTray = true;
     bool m_confirmExit = true;
     bool m_onTop = false;

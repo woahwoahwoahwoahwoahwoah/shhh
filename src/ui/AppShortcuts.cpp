@@ -33,7 +33,7 @@ AppShortcuts& AppShortcuts::instance() {
 
 const QVector<AppShortcuts::Def>& AppShortcuts::all() {
     static const QVector<Def> defs = {
-        {"palette", "Command palette — find and run anything", kAnywhere, QKeySequence("Ctrl+K"), true},
+        {"palette", "Command palette: find and run anything", kAnywhere, QKeySequence("Ctrl+K"), true},
         {"pages", "Go to a page (in sidebar order)", kAnywhere, QKeySequence("Ctrl+1"), false, true},
         {"focus", "Focus Mode", kAnywhere, QKeySequence("F11")},
         {"focusAlt", "Focus Mode (second shortcut)", kAnywhere, QKeySequence("Ctrl+Shift+F")},
@@ -134,7 +134,7 @@ QString AppShortcuts::unusable(const QKeySequence& keys) {
     const Qt::KeyboardModifiers m = c.keyboardModifiers();
     const QString name = caps(keys).replace(QLatin1Char(' '), QLatin1Char('+'));
     if (isModifierKey(key)) return QStringLiteral("Add a key to the modifiers (Ctrl, Alt, Shift)");
-    if (m & Qt::MetaModifier) return QStringLiteral("%1 — Windows-key combinations belong to Windows").arg(name);
+    if (m & Qt::MetaModifier) return QStringLiteral("%1: Windows-key combinations belong to Windows").arg(name);
     static const QList<QKeySequence> windows = {
         QKeySequence("Alt+F4"), QKeySequence("Alt+Tab"), QKeySequence("Alt+Shift+Tab"), QKeySequence("Ctrl+Alt+Tab"),
         QKeySequence("Ctrl+Alt+Del"), QKeySequence("Ctrl+Shift+Esc"), QKeySequence("Ctrl+Esc"), QKeySequence("Alt+Esc"),
@@ -146,11 +146,11 @@ QString AppShortcuts::unusable(const QKeySequence& keys) {
                                              QKeySequence("Ctrl+A"), QKeySequence("Ctrl+Insert"), QKeySequence("Shift+Insert"),
                                              QKeySequence("Shift+Del")};
     for (const QKeySequence& t : text)
-        if (first(t) == c) return QStringLiteral("%1 copies, cuts, pastes or selects text — it keeps that job").arg(name);
+        if (first(t) == c) return QStringLiteral("%1 copies, cuts, pastes or selects text; it keeps that job").arg(name);
     const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F24;
     if (!(m & (Qt::ControlModifier | Qt::AltModifier)) && !function)
-        return QStringLiteral("%1 would go off while you type — add Ctrl or Alt").arg(name);
-    if (key == Qt::Key_Escape) return QStringLiteral("Esc closes and cancels things — pick another key");
+        return QStringLiteral("%1 would go off while you type: add Ctrl or Alt").arg(name);
+    if (key == Qt::Key_Escape) return QStringLiteral("Esc closes and cancels things: pick another key");
     return {};
 }
 
@@ -182,7 +182,7 @@ QString AppShortcuts::conflict(const QString& id, const QKeySequence& keys) cons
 QString AppShortcuts::set(const QString& id, const QKeySequence& keys) {
     const Def* d = find(id);
     if (!d) return QStringLiteral("There's no such shortcut");
-    if (keys.isEmpty() && d->required) return QStringLiteral("“%1” needs a shortcut — change it instead").arg(d->title);
+    if (keys.isEmpty() && d->required) return QStringLiteral("“%1” needs a shortcut: change it instead").arg(d->title);
     QKeySequence k = keys.isEmpty() ? QKeySequence() : QKeySequence(first(keys));
     if (d->digits && !k.isEmpty()) {
         const int key = first(k).key();

@@ -112,6 +112,7 @@ private:
     QStringList m_inputs, m_outputs;
     QString m_inName, m_inError, m_outName, m_outError, m_driver;
     Status m_inStatus = Status::Off, m_outStatus = Status::Off;
+    std::atomic<bool> m_lookAsked{false};
     std::atomic<bool> m_outOpen{false}, m_inOpen{false}, m_toKeys{false};
     QMutex m_outLock;
     bool m_outVirtual = false;

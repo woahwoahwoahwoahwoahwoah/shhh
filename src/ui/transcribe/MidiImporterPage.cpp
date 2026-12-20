@@ -150,7 +150,7 @@ QWidget* MidiImporterPage::buildStart() {
         auto* t = label(QStringLiteral("Drop a MIDI file here"), 17, QFont::DemiBold);
         t->setAlignment(Qt::AlignCenter);
         z->addWidget(t);
-        auto* s = label(QStringLiteral("A .mid or .midi file — any number of tracks, tempo changes and all. Choose the tracks to keep and how "
+        auto* s = label(QStringLiteral("A .mid or .midi file: any number of tracks, tempo changes and all. Choose the tracks to keep and how "
                                        "chords are made; the sheet is shown before it's made, with the file's own timing, lengths and velocities."),
                         12, QFont::Normal, "2", true);
         s->setAlignment(Qt::AlignCenter);
@@ -178,6 +178,15 @@ QWidget* MidiImporterPage::buildStart() {
 
     auto* history = new ::Panel("history", QStringLiteral("Imported here"), QStringLiteral("The sheets MIDI files became, to play or open again"));
     history->setObjectName("midiHistory");
+    m_historyClear = new Button(QStringLiteral("Clear list"), "trash", Button::Ghost, true);
+    m_historyClear->setObjectName("midiHistoryClear");
+    m_historyClear->setToolTip(QStringLiteral("Empty this list. The sheets stay in your library"));
+    connect(m_historyClear, &QAbstractButton::clicked, this, [this] {
+        setHistory({});
+        rebuildHistory();
+        toast(QStringLiteral("Imported here is empty. Your sheets are still in your library"), "trash");
+    });
+    history->addHeaderWidget(m_historyClear);
     m_historyList = new QVBoxLayout;
     m_historyList->setSpacing(2);
     history->body()->addLayout(m_historyList);
@@ -298,7 +307,7 @@ void MidiImporterPage::refreshResult() {
     int chords = 0;
     for (const auto& ev : sheet.events) chords += !ev.steps.isEmpty() && ev.steps.first().keys.size() > 1;
     const qint64 ms = Autoplayer::instance().estimateMs(e->id);
-    m_resultText->setText(QStringLiteral("<b>%1</b> is a sheet now, from %2 — %3 notes, %4 chord%5%6, with the file's own timing and lengths.")
+    m_resultText->setText(QStringLiteral("<b>%1</b> is a sheet now, from %2: %3 notes, %4 chord%5%6, with the file's own timing and lengths.")
                               .arg(e->name.toHtmlEscaped(), m_lastFile.toHtmlEscaped(), QString::number(sheet.events.size()), QString::number(chords),
                                    chords == 1 ? QString() : QStringLiteral("s"),
                                    ms > 0 ? QStringLiteral(", ") + Autoplayer::formatEstimate(ms) + QStringLiteral(" long") : QString()));
@@ -346,6 +355,7 @@ void MidiImporterPage::rebuildHistory() {
         addSheetButtons(h, this, [id] { return id; }, true);
         m_historyList->addWidget(row);
     }
+    m_historyClear->setVisible(shown > 0);
     if (!shown)
         m_historyList->addWidget(label(QStringLiteral("Nothing imported here yet. The sheets MIDI files become are listed here, to play or open again; "
                                                       "they're in your library too."), 12, QFont::Normal, "3", true));

@@ -22,7 +22,7 @@ Dropdown* make(int keys) {
     auto* d = new Dropdown(n, n.value(at, n.value(1)));
     d->setObjectName(QStringLiteral("importKeys"));
     d->setDescriptions({QStringLiteral("Only the middle of the keyboard; notes beyond it move in by octaves, or are left out"),
-                        QStringLiteral("The 61 keys a game piano has — what every shhh sheet plays"),
+                        QStringLiteral("The 61 keys a game piano has, what every shhh sheet plays"),
                         QStringLiteral("Also the notes just beyond C2–C7: shown an octave in, played where they are with 88 Keys"),
                         QStringLiteral("Every key of a piano, A0 to C8: notes beyond C2–C7 are shown an octave in, played where they are with 88 Keys")});
     return d;
@@ -37,13 +37,13 @@ void show(Dropdown* d, int keys) {
 }
 
 QString summary() {
-    return QStringLiteral("The range of notes the sheet keeps — up to all 88 keys of a piano");
+    return QStringLiteral("The range of notes the sheet keeps, up to all 88 keys of a piano");
 }
 
 QString help() {
     return QStringLiteral("A shhh sheet has the game's 61 keys, C2–C7. With 76 or 88, the notes beyond them are kept too: the sheet "
-                          "shows each an octave (or more) in, so it plays in the game as before, and remembers where it really is — a "
-                          "MIDI output plays it there when 88 Keys is on in the Session box (Sound). Notes outside the keys imported "
+                          "shows each an octave (or more) in, so it plays in the game as before, and remembers where it really is: a "
+                          "MIDI output plays it there when 88 Keys is on in the Session box (Playing). Notes outside the keys imported "
                           "follow the next row.");
 }
 }

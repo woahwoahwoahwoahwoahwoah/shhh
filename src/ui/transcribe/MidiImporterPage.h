@@ -6,6 +6,7 @@
 
 class QLabel;
 class QVBoxLayout;
+class Button;
 class Card;
 class MidiImportView;
 
@@ -49,6 +50,7 @@ private:
     QLabel* m_resultText = nullptr;
     MidiImportView* m_import = nullptr;
     QVBoxLayout* m_historyList = nullptr;
+    Button* m_historyClear = nullptr;
     QString m_lastSheet, m_lastFile;
     std::function<void()> m_syncSettings;
 };

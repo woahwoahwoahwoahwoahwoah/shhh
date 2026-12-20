@@ -394,7 +394,7 @@ Result shiftSheet(const QString& text, int shift, int semitones, bool keepInRang
     r.shifted = true;
     const Notation::Sheet before = played(text, shift), after = played(r.text, shift);
     if (before.events.size() != after.events.size()) {
-        r.error = QStringLiteral("That would move notes past the keyboard at this Transpose and Octave — set them back to 0 first");
+        r.error = QStringLiteral("That would move notes past the keyboard at this Transpose and Octave: set them back to 0 first");
         return r;
     }
     for (int i = 0; i < before.events.size(); ++i) r.map << i;

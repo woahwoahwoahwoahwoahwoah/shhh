@@ -150,8 +150,8 @@ KeyMapDialog::KeyMapDialog(QWidget* parent) : QDialog(parent) {
     v->addSpacing(14);
     auto* legend = new QHBoxLayout;
     legend->setSpacing(22);
-    legend->addWidget(legendChip(kNatural, kNaturalText, "t", "Natural note — lowercase letters and digits"));
-    legend->addWidget(legendChip(kSharp, kSharpText, "T", "Sharp — uppercase or shifted digit, sent with Shift"));
+    legend->addWidget(legendChip(kNatural, kNaturalText, "t", "Natural note: lowercase letters and digits"));
+    legend->addWidget(legendChip(kSharp, kSharpText, "T", "Sharp: uppercase or shifted digit, sent with Shift"));
     legend->addStretch();
     v->addLayout(legend);
     v->addSpacing(18);

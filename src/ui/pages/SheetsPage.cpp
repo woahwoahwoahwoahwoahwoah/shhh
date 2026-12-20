@@ -93,7 +93,7 @@ public:
         auto* findText = new QVBoxLayout;
         findText->setSpacing(3);
         findText->addWidget(makeLabel("Find more sheets online", 13, QFont::Medium));
-        findText->addWidget(makeLabel("Sheets in this notation are shared freely online for thousands of songs — search for "
+        findText->addWidget(makeLabel("Sheets in this notation are shared freely online for thousands of songs: search for "
                                       "“virtual piano sheets” plus a song name. Paste one into the editor, or save it as a "
                                       ".txt file and import it.", 12, QFont::Normal, "3", true));
         find->addLayout(findText, 1);
@@ -107,7 +107,7 @@ private:
         const QList<QPair<QString, QString>> rows = {
             {"a t 9", "Notes. Each trigger press plays the next one."},
             {"[tuo]", "Square brackets: keys pressed together as a chord, one press."},
-            {"{tuo}", QStringLiteral("Curly brackets: a run played automatically, one press — %1 ms apart with the "
+            {"{tuo}", QStringLiteral("Curly brackets: a run played automatically, one press, %1 ms apart with the "
                                      "Manual Configuration. May contain [chords].").arg(m_spacing)},
             {"T $ *", "Uppercase letters and shifted digits are the black keys (sent with Shift)."},
             {"- -- ---", "Dashes: pauses for your own timing. Longer runs show darker."},
@@ -306,7 +306,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_viewToggle->setToolTip("List or grid");
     connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 1); });
     tools->addWidget(m_viewToggle);
-    auto* pick = new IconButton("check-circle", "Select sheets — to delete several at once", 34, 17);
+    auto* pick = new IconButton("check-circle", "Select sheets, to delete several at once", 34, 17);
     pick->setObjectName("pickSheets");
     pick->setCheckable(true);
     connect(pick, &QAbstractButton::clicked, this, [this] { setPicking(!m_picking); });
@@ -331,7 +331,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
         h->addWidget(none);
         auto* del = new Button("Delete…", "trash", Button::Danger, true);
         del->setObjectName("deletePicked");
-        del->setToolTip("Delete the picked sheets — you're asked first");
+        del->setToolTip("Delete the picked sheets. You're asked first");
         connect(del, &QAbstractButton::clicked, this, [this] { deletePicked(); });
         m_pickDelete = del;
         h->addWidget(del);
@@ -524,10 +524,10 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
         c.select(QTextCursor::Document);
         c.removeSelectedText();
         m_editor->setFocus();
-        notifyInfo("Editor cleared — Ctrl+Z brings it back", "x");
+        notifyInfo("Editor cleared. Ctrl+Z brings it back", "x");
     });
     ea->addWidget(clear);
-    auto* copyEdited = new IconButton("copy", "Copy sheet — the notation as it is now, edits included", 34, 17);
+    auto* copyEdited = new IconButton("copy", "Copy sheet: the notation as it is now, edits included", 34, 17);
     copyEdited->setObjectName("copyEditedSheet");
     connect(copyEdited, &QAbstractButton::clicked, this, [this] { Library::copyNotation(m_editor->toPlainText(), m_name->text().simplified()); });
     ea->addWidget(copyEdited);
@@ -555,7 +555,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     auto* dt = new QVBoxLayout(m_tabDetails);
     dt->setContentsMargins(0, 0, 0, 0);
     dt->setSpacing(6);
-    m_detailsHint = makeLabel("Read-only — press Edit to change the details.", 12, QFont::Normal, "3", true);
+    m_detailsHint = makeLabel("Read-only: press Edit to change the details.", 12, QFont::Normal, "3", true);
     m_detailsHint->setObjectName("detailsReadOnly");
     dt->addWidget(m_detailsHint);
     dt->addSpacing(4);
@@ -898,7 +898,7 @@ bool SheetsPage::moveToPage(int direction) {
     const SheetEntry* e = SheetStore::instance().find(moving.first());
     const QString what = k == 1 && e ? QStringLiteral("“%1”").arg(e->name) : QStringLiteral("%1 sheets").arg(k);
     toast(QStringLiteral("Moved %1 to page %2%3").arg(what).arg(m_pager->page() + 1)
-              .arg(switched ? QStringLiteral(" — the list is in Your order now") : QString()), "list");
+              .arg(switched ? QStringLiteral(", the list is in Your order now") : QString()), "list");
     return true;
 }
 
@@ -945,13 +945,13 @@ void SheetsPage::rebuildList() {
     }
     QVector<SheetEntry> sheets;
     const QDateTime week = QDateTime::currentDateTime().addDays(-7);
-    const QDateTime importWindow = QDateTime::currentDateTime().addDays(-CollectionStore::kRecentImportDays);
+    const QDateTime importsSince = CollectionStore::instance().recentImportsSince();
     const Collection col = CollectionStore::instance().find(m_filterKey);
     const bool inCollection = !col.id.isEmpty() && !col.smart;
     for (const SheetEntry& e : store.all()) {
         if (m_filterKey == "favorites" && !e.favorite) continue;
         if (m_filterKey == "recent" && e.modified < week) continue;
-        if (m_filterKey == "imported" && (!e.imported.isValid() || e.imported < importWindow)) continue;
+        if (m_filterKey == "imported" && (!e.imported.isValid() || e.imported <= importsSince)) continue;
         if (inCollection && !col.sheetIds.contains(e.id)) continue;
         if (!m_query.isEmpty() && !e.name.contains(m_query, Qt::CaseInsensitive) &&
             !e.author.contains(m_query, Qt::CaseInsensitive) && !e.tags.join(' ').contains(m_query, Qt::CaseInsensitive))
@@ -971,7 +971,7 @@ void SheetsPage::rebuildList() {
                                             : QStringLiteral("%1 of %2").arg(sheets.size()).arg(total));
     if (sheets.isEmpty()) {
         QString text;
-        if (total == 0) text = "No sheets yet. Press New sheet to paste one, or import .txt files — you can drop them here.";
+        if (total == 0) text = "No sheets yet. Press New sheet to paste one, or import .txt files: you can drop them here.";
         else if (!m_query.isEmpty()) text = QStringLiteral("No sheets match “%1”.").arg(m_query);
         else if (m_filterKey == "favorites") text = "No favorites yet. Use the star on a sheet to add it.";
         else if (inCollection) text = "This collection is empty. Add sheets from their menu or in Collections.";
@@ -1086,7 +1086,7 @@ void SheetsPage::refreshDetails() {
         m_thumb->setPixmap(Library::art(draft, m_thumb->size()));
         m_removeThumb->hide();
         m_collectionChips->setText(QStringLiteral("Add it to collections once it's saved."));
-        m_facts->setText(QStringLiteral("Not saved yet — the author, tags and description are saved with the sheet."));
+        m_facts->setText(QStringLiteral("Not saved yet: the author, tags and description are saved with the sheet."));
         m_duration->setText(QString());
         m_loading = true;
         m_keys88->setCheckedSilently(false);
@@ -1118,7 +1118,7 @@ void SheetsPage::refreshDetails() {
     const qint64 est = Autoplayer::instance().estimateMs(e->id);
     const Preferences& prefs = Preferences::instance();
     m_duration->setText(est < 0 ? QStringLiteral("Playing time: fix the sheet's notation errors to see how long it plays.")
-                                : QStringLiteral("Playing time: about %1 — at %2% speed, with %3 timing (Automatic, from the first note to the last).")
+                                : QStringLiteral("Playing time: about %1, at %2% speed, with %3 timing (Automatic, from the first note to the last).")
                                       .arg(Autoplayer::formatEstimate(est)).arg(prefs.speedPercent())
                                       .arg(prefs.originalTiming() ? QStringLiteral("the Original") : QStringLiteral("Configured")));
 }
@@ -1649,7 +1649,7 @@ void SheetsPage::setEditMode(EditMode mode) {
     if (!m_editing) { m_editView->setIndex(int(EditMode::Text), false); return; }
     if (mode == EditMode::Visual) {
         if (const int errors = Notation::parse(m_editor->toPlainText()).errorCount()) {
-            notifyInfo(QStringLiteral("Fix %1 notation error%2 first — the Visual view needs notes it can read")
+            notifyInfo(QStringLiteral("Fix %1 notation error%2 first: the Visual view needs notes it can read")
                            .arg(errors).arg(errors == 1 ? "" : "s"));
             m_editView->setIndex(int(m_textMode), false);
             return;
@@ -1856,7 +1856,7 @@ bool SheetsPage::runNoteAction(int textPos, const QString& action) {
 void SheetsPage::showNoteMenu(int textPos, const QPoint& globalPos) {
     const QVector<NoteAction> actions = buildNoteActions(textPos);
     if (actions.isEmpty()) {
-        if (Notation::parse(m_editor->toPlainText()).errorCount()) notifyInfo("Fix the notation errors first — then notes can be changed from here");
+        if (Notation::parse(m_editor->toPlainText()).errorCount()) notifyInfo("Fix the notation errors first. Then notes can be changed from here");
         return;
     }
     const QList<int> notes = notesForAction(textPos);

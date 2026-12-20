@@ -189,6 +189,7 @@ protected:
     QVBoxLayout* m_startSlot = nullptr;
     QVBoxLayout* m_reviewSlot = nullptr;
     ::Panel* m_historyPanel = nullptr;
+    Button* m_historyClear = nullptr;
     QVBoxLayout* m_historyList = nullptr;
     QLabel* m_progressTitle = nullptr;
     QLabel* m_progressSub = nullptr;

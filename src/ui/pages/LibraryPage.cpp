@@ -16,8 +16,10 @@
 #include "ui/library/LibraryWidgets.h"
 #include "ui/library/MidiImportDialog.h"
 #include "ui/library/PreviewChoice.h"
-#include "ui/transcribe/TranscribePage.h"
 #include "ui/transcribe/TranscribeWidgets.h"
+#include "ui/viewer/RollView.h"
+#include "core/Midi.h"
+#include "core/SheetDocument.h"
 
 #include <QDesktopServices>
 #include <QAbstractTextDocumentLayout>
@@ -59,10 +61,10 @@ Tag::Tone toneFor(int category) {
 
 QString formatLabel(Format f) {
     switch (f) {
-    case Format::Text: return QStringLiteral("Ready to play");
-    case Format::Problem: return QStringLiteral("Has mistakes");
+    case Format::Text:
+    case Format::Problem: return QStringLiteral("QWERTY");
     case Format::Image: return QStringLiteral("Picture of a sheet");
-    case Format::Info: return QStringLiteral("No sheet in the card");
+    case Format::Info: return QStringLiteral("Notes and links");
     case Format::Empty: return QStringLiteral("Empty card");
     }
     return {};
@@ -70,19 +72,10 @@ QString formatLabel(Format f) {
 
 Tag::Tone formatTone(Format f) {
     switch (f) {
-    case Format::Text: return Tag::Success;
-    case Format::Problem: return Tag::Warning;
+    case Format::Text:
+    case Format::Problem: return Tag::Success;
     case Format::Image: return Tag::Info;
     default: return Tag::Neutral;
-    }
-}
-
-QString shortFormat(Format f) {
-    switch (f) {
-    case Format::Problem: return QStringLiteral("Has mistakes");
-    case Format::Image: return QStringLiteral("Image");
-    case Format::Info: return QStringLiteral("No sheet");
-    default: return {};
     }
 }
 
@@ -176,6 +169,65 @@ private:
         setPixmap(scaled);
     }
     QPixmap m_image;
+};
+
+class MidiCardView : public QWidget {
+public:
+    explicit MidiCardView(const LibraryContent& c) : m_title(c.title) {
+        if (!c.images.isEmpty()) m_picture = c.images.first().preview.isEmpty() ? c.images.first().url : c.images.first().preview;
+        setObjectName("previewMidi");
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(8);
+        m_info = makeLabel("Getting the MIDI file…", 12, QFont::Normal, "2", true);
+        m_info->setObjectName("previewMidiInfo");
+        v->addWidget(m_info);
+        m_roll = new RollView(false);
+        m_roll->setObjectName("previewRoll");
+        m_roll->setDocument(&m_doc);
+        m_roll->setShowDelays(false);
+        m_roll->setKeyboard(true);
+        m_roll->setFixedHeight(300);
+        m_roll->setToolTip("The sheet's notes over time. Scroll to move along it, Ctrl+scroll to zoom");
+        m_roll->hide();
+        v->addWidget(m_roll);
+        const QString url = c.midi.first();
+        if (c.midi.size() > 1) m_file = QStringLiteral("%1 (1 of %2 files) · ").arg(QUrl::fromPercentEncoding(QUrl(url).fileName().toUtf8())).arg(c.midi.size());
+        SheetLibrary::instance().fetchMidi(url, this, [this](const QString& path, const QString& error) {
+            if (path.isEmpty()) fail(error);
+            else showFile(path);
+        });
+    }
+    ~MidiCardView() override { delete m_roll; }
+private:
+    void fail(const QString& why) {
+        m_info->setText(why);
+        if (m_picture.isEmpty()) return;
+        auto* view = new ImageView;
+        view->setObjectName("previewImage");
+        view->setText("Getting the picture…");
+        layout()->addWidget(view);
+        SheetLibrary::instance().fetchImage(m_picture, view, [view](const QString& path, const QString& error) {
+            if (path.isEmpty()) view->setText(error);
+            else view->setImage(path);
+        });
+    }
+    void showFile(const QString& path) {
+        Midi::File file;
+        QString why;
+        if (!Midi::parseFile(path, &file, &why)) { fail(why); return; }
+        const Midi::Conversion made = Midi::convert(file, MidiImport::savedOptions(file), QFileInfo(path).fileName());
+        if (!made.events) { fail(QStringLiteral("This MIDI file has no notes to play")); return; }
+        m_doc.show(m_title, made.text, made.timing);
+        const int s = int(made.seconds + 0.5);
+        m_info->setText(QStringLiteral("%1%2 · %3:%4").arg(m_file, plural(made.notes, "note", "notes")).arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')));
+        m_roll->show();
+        m_roll->showTime(0);
+    }
+    QString m_title, m_file, m_picture;
+    SheetDocument m_doc;
+    QLabel* m_info;
+    RollView* m_roll;
 };
 }
 
@@ -281,10 +333,9 @@ LibraryPage::LibraryPage()
     auto* filters = new QHBoxLayout(m_filterRow);
     filters->setContentsMargins(0, 0, 0, 0);
     filters->setSpacing(8);
-    m_format = new Dropdown({"Any format", "Ready to play", "Has mistakes", "No sheet"}, "Any format", "sheets");
+    m_format = new Dropdown({"Any format", "QWERTY", "MIDI"}, "Any format", "sheets");
     m_format->setObjectName("libraryFormat");
-    m_format->setDescriptions({"Every card", "Text sheets shhh can play right away", "Sheets with bracket mistakes to fix first",
-                               "Cards with notes, links, a MIDI file or a picture with one, but no text sheet"});
+    m_format->setDescriptions({"Every card", "Sheets written in keys, played as they are", "Cards with a MIDI file to import"});
     connect(m_format, &Dropdown::changed, this, [this] { filtersChanged(); });
     filters->addWidget(m_format);
     m_sort = new Dropdown({"Best match", "Title", "Newest", "Board", "Most notes"}, "Best match", "list");
@@ -296,6 +347,15 @@ LibraryPage::LibraryPage()
     m_sourceChip->setToolTip("Show sheets from every board again");
     connect(m_sourceChip, &QAbstractButton::clicked, this, [this] { setSourceFilter(-1); });
     filters->addWidget(m_sourceChip);
+    m_clearRecent = new Button("Clear list", "trash", Button::Ghost, true);
+    m_clearRecent->setObjectName("libraryClearRecent");
+    m_clearRecent->setToolTip("Empty Recently loaded. The sheets stay in the library and in your Sheets");
+    m_clearRecent->hide();
+    connect(m_clearRecent, &QAbstractButton::clicked, this, [] {
+        SheetLibrary::instance().clearRecent();
+        toast("Recently loaded is empty. No sheet was deleted", "trash");
+    });
+    filters->addWidget(m_clearRecent);
     filters->addStretch();
     m_count = makeLabel("", 12, QFont::Medium, "3");
     m_count->setObjectName("libraryCount");
@@ -377,7 +437,7 @@ LibraryPage::LibraryPage()
         m_soft = false;
         m_rebuild.start(0);
         if (s.offline) notifyWarning(QStringLiteral("The Sheet Library couldn't reach Trello: %1").arg(s.error));
-        else if (s.first && !s.cancelled) toast(QStringLiteral("The Sheet Library is ready — %1").arg(plural(SheetLibrary::instance().shownCount(), "sheet", "sheets")), "layers");
+        else if (s.first && !s.cancelled) toast(QStringLiteral("The Sheet Library is ready: %1").arg(plural(SheetLibrary::instance().shownCount(), "sheet", "sheets")), "layers");
         else if (s.added || s.changed || s.removed)
             toast(QStringLiteral("Sheet Library updated: %1 new, %2 changed, %3 removed").arg(num(s.added), num(s.changed), num(s.removed)), "refresh");
     });
@@ -436,8 +496,8 @@ void LibraryPage::setCategory(int category) {
 }
 
 void LibraryPage::setFormatFilter(int format) {
-    static const int toOption[] = {1, 2, 3, 3};
-    m_format->setCurrent(format >= 0 && format < 4 ? m_format->options()[toOption[format]] : m_format->options().first());
+    const int option = format == int(Format::Text) || format == int(Format::Problem) ? 1 : format >= 0 ? 2 : 0;
+    m_format->setCurrent(m_format->options()[option]);
 }
 
 void LibraryPage::setSourceFilter(int source) {
@@ -515,8 +575,8 @@ void LibraryPage::runQuery() {
     static const SheetLibrary::View views[] = {SheetLibrary::View::All, SheetLibrary::View::Favorites, SheetLibrary::View::Recent, SheetLibrary::View::Mine};
     q.view = views[std::clamp(m_tabs->index(), 0, 3)];
     q.category = m_category;
-    static const int formats[] = {-1, int(Format::Text), int(Format::Problem), SheetLibrary::Query::kNoSheet};
-    q.format = formats[std::clamp(m_format->currentIndex(), 0, 3)];
+    static const int formats[] = {-1, SheetLibrary::Query::kQwerty, SheetLibrary::Query::kMidi};
+    q.format = formats[std::clamp(m_format->currentIndex(), 0, 2)];
     q.source = m_source;
     static const SheetLibrary::Sort sorts[] = {SheetLibrary::Sort::Relevance, SheetLibrary::Sort::Title, SheetLibrary::Sort::Newest,
                                                SheetLibrary::Sort::Source, SheetLibrary::Sort::Notes};
@@ -569,7 +629,7 @@ void LibraryPage::updateStatus() {
     if (busy) {
         m_statusTitle->setText(progress.stage.isEmpty() ? QStringLiteral("Reading the Trello boards") : progress.stage);
         const QString count = progress.total ? QStringLiteral("%1 of %2").arg(num(progress.done), num(progress.total)) : QString();
-        m_statusText->setText(QStringLiteral("%1%2You can keep browsing and playing — new sheets appear as each board is read.")
+        m_statusText->setText(QStringLiteral("%1%2You can keep browsing and playing. New sheets appear as each board is read.")
                                   .arg(count, count.isEmpty() ? QString() : QStringLiteral(" · ")));
         static_cast<TranscribeUi::ProgressLine*>(m_statusBar)
             ->setValue(progress.total ? std::clamp(double(progress.done) / progress.total, 0.0, 1.0) : 0.0);
@@ -584,10 +644,10 @@ void LibraryPage::updateStatus() {
         m_statusTitle->setText(QStringLiteral("%1 from %2").arg(plural(sheets, "sheet", "sheets"), plural(boards, "board", "boards")));
         QStringList parts;
         parts << (summary.at.isValid() ? QStringLiteral("Checked %1").arg(ago(summary.at)) : QStringLiteral("Not checked yet"));
-        if (summary.offline) parts << QStringLiteral("offline — showing the sheets saved on this PC");
+        if (summary.offline) parts << QStringLiteral("offline: showing the sheets saved on this PC");
         else if (summary.cancelled) parts << QStringLiteral("the last check was cancelled");
         if (unavailable) parts << QStringLiteral("%1 private or deleted").arg(plural(unavailable, "board is", "boards are"));
-        if (failed) parts << QStringLiteral("%1 — see Sources").arg(plural(failed, "board couldn't be read", "boards couldn't be read"));
+        if (failed) parts << QStringLiteral("%1, see Sources").arg(plural(failed, "board couldn't be read", "boards couldn't be read"));
         if (lib.duplicateCount()) parts << QStringLiteral("%1 shown once").arg(plural(lib.duplicateCount(), "duplicate", "duplicates"));
         m_statusText->setText(parts.join(QStringLiteral(" · ")));
         m_refresh->setToolTip(QStringLiteral("Check the Trello boards for new and changed sheets\n%1 from %2 · %3")
@@ -637,7 +697,7 @@ QWidget* LibraryPage::card(int index, bool grid) {
         primary = midi;
     } else {
         auto* open = new Button("Trello", "arrow-up-right", Button::Ghost, true);
-        open->setToolTip("This card has no sheet in it — open it on Trello");
+        open->setToolTip("This card has no sheet in it: open it on Trello");
         connect(open, &QAbstractButton::clicked, this, [id] { openUrl(QStringLiteral("https://trello.com/c/") + id.section(QLatin1Char('/'), 1)); });
         primary = open;
     }
@@ -650,7 +710,6 @@ QWidget* LibraryPage::card(int index, bool grid) {
         auto* top = new QHBoxLayout;
         top->setSpacing(6);
         top->addWidget(new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true));
-        if (const QString f = shortFormat(e.format); !f.isEmpty() && !(e.midi && e.format != Format::Text)) top->addWidget(new Tag(f, formatTone(e.format)));
         if (e.midi) top->addWidget(new Tag("MIDI", Tag::Info));
         if (!mine.isEmpty()) top->addWidget(new Tag("Added", Tag::Accent));
         top->addStretch();
@@ -684,7 +743,6 @@ QWidget* LibraryPage::card(int index, bool grid) {
         row->addWidget(meta, 2);
         auto* tag = new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true);
         row->addWidget(tag);
-        if (const QString f = shortFormat(e.format); !f.isEmpty() && !(e.midi && e.format != Format::Text)) row->addWidget(new Tag(f, formatTone(e.format)));
         if (e.midi) row->addWidget(new Tag("MIDI", Tag::Info));
         if (!mine.isEmpty()) row->addWidget(new Tag("Added", Tag::Accent));
         row->addWidget(primary);
@@ -710,7 +768,7 @@ QWidget* LibraryPage::sourceRow(int index) {
     if (s.kind == LibrarySource::Kind::Trello) {
         if (s.fetched.isValid() || s.cached) {
             detail << QStringLiteral("%1 indexed of %2").arg(plural(s.sheets, "sheet", "sheets"), plural(s.cards, "card", "cards"));
-            if (s.playable) detail << QStringLiteral("%1 ready to play").arg(num(s.playable));
+            if (s.playable) detail << QStringLiteral("%1 QWERTY").arg(num(s.playable));
         }
         if (s.activity.isValid()) detail << QStringLiteral("changed %1").arg(ago(s.activity));
         if (s.archived) detail << QStringLiteral("archived on Trello");
@@ -781,6 +839,7 @@ void LibraryPage::rebuild() {
     m_viewToggle->setVisible(!sources);
     m_sourceChip->setVisible(!sources && m_source >= 0 && m_source < lib.sources().size());
     if (m_sourceChip->isVisible()) m_sourceChip->setText(QStringLiteral("From %1").arg(lib.sources()[m_source].shownName().left(40)));
+    m_clearRecent->setVisible(m_tabs->index() == RecentTab && !lib.recent().isEmpty());
     const int total = sources ? int(m_sourceOrder.size()) : int(m_results.size());
     m_pager->setCount(total);
     if (!soft || total != countBefore || pageIds() != before) {
@@ -811,7 +870,7 @@ void LibraryPage::rebuild() {
         if (filtered) {
             m_emptyTitle->setText("No sheets match");
             m_emptyText->setText(m_query.isEmpty() ? QStringLiteral("Nothing fits these filters. Try another category or format.")
-                                                   : QStringLiteral("Nothing matches “%1”. Try fewer or other words — search looks at titles, boards, "
+                                                   : QStringLiteral("Nothing matches “%1”. Try fewer or other words: search looks at titles, boards, "
                                                                     "arrangers and lists.").arg(m_query));
             m_emptyAction->setText("Clear filters");
             m_emptyAction->setIconName("x");
@@ -828,7 +887,7 @@ void LibraryPage::rebuild() {
             });
         } else if (t == FavoritesTab) {
             m_emptyTitle->setText("No favorites yet");
-            m_emptyText->setText("Star a sheet to keep it here — the star is on every card.");
+            m_emptyText->setText("Star a sheet to keep it here: the star is on every card.");
         } else if (t == RecentTab) {
             m_emptyTitle->setText("Nothing loaded yet");
             m_emptyText->setText("Sheets you play from the library appear here, newest first.");
@@ -854,7 +913,7 @@ void LibraryPage::packsMenu() {
     for (const CatalogPack& p : SheetCatalog::instance().packs()) {
         if (p.builtin) continue;
         auto* sub = new Menu(&m);
-        sub->setTitle(QStringLiteral("%1 — %2 sheet%3%4").arg(p.name).arg(p.sheets).arg(p.sheets == 1 ? "" : "s").arg(p.builtin ? " (built in)" : ""));
+        sub->setTitle(QStringLiteral("%1: %2 sheet%3%4").arg(p.name).arg(p.sheets).arg(p.sheets == 1 ? "" : "s").arg(p.builtin ? " (built in)" : ""));
         sub->setIcon(Icons::icon("layers", Theme::p().text2));
         QAction* info = sub->add(p.author.isEmpty() ? QStringLiteral("No author given") : QStringLiteral("By %1").arg(p.author), {}, {}, {});
         info->setEnabled(false);
@@ -938,7 +997,7 @@ bool LibraryPage::fixInSheets(const QString& id) {
     navigateTo("sheets");
     emit Bus::instance().openSheet(sheet);
     if (c.ok && !c.extracted.firstError.isEmpty())
-        notifyInfo(QStringLiteral("“%1” is in your Sheets — fix it, then play it. %2").arg(c.title, c.extracted.firstError), "pen");
+        notifyInfo(QStringLiteral("“%1” is in your Sheets. Fix it, then play it. %2").arg(c.title, c.extracted.firstError), "pen");
     return true;
 }
 
@@ -959,7 +1018,7 @@ bool LibraryPage::addSource(const QString& link) {
         if (status != 200) { notifyError(error); return; }
         QString err;
         if (!SheetLibrary::instance().addSource(url, &err)) { notifyError(err); return; }
-        toast(QStringLiteral("Added “%1” — getting its sheets").arg(name.isEmpty() ? url : name), "plus");
+        toast(QStringLiteral("Added “%1”, getting its sheets").arg(name.isEmpty() ? url : name), "plus");
         self->setTab(SourcesTab);
     });
     return true;
@@ -988,41 +1047,9 @@ bool LibraryPage::importMidi(const QString& id, int which) {
         dlg.view()->setName(c.title);
         const QString sheet = self->runMidiImport ? self->runMidiImport(dlg) : (dlg.exec() == QDialog::Accepted ? dlg.importedId() : QString());
         if (sheet.isEmpty()) return;
-        auto& store = SheetStore::instance();
-        if (const SheetEntry* made = store.find(sheet)) {
-            SheetMeta meta;
-            meta.name = made->name;
-            meta.author = c.author;
-            meta.description = QStringLiteral("From “%1” on Trello%2: %3\nMIDI file: %4")
-                                   .arg(c.board, c.list.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.list), c.cardUrl,
-                                        QUrl(url).fileName().isEmpty() ? url : QUrl::fromPercentEncoding(QUrl(url).fileName().toUtf8()));
-            meta.tags = {QStringLiteral("Sheet Library"), c.board.left(32)};
-            store.setMeta(sheet, meta);
-        }
-        SheetLibrary::instance().noteImported(id, sheet, url);
+        Library::noteCardImport(id, sheet, url);
         SheetLibrary::instance().noteLoaded(id);
         if (dlg.loadAfter()) Library::loadIntoAutoplayer(sheet, self, true);
-    });
-    return true;
-}
-
-bool LibraryPage::transcribeImage(const QString& id, int image) {
-    auto& lib = SheetLibrary::instance();
-    const LibraryContent c = lib.content(id);
-    if (!c.ok) { notifyError(c.error); return false; }
-    if (image < 0 || image >= c.images.size()) { notifyError("This card has no picture to read"); return false; }
-    toast("Getting the picture…", "download");
-    QPointer<LibraryPage> self(this);
-    lib.fetchImage(c.images[image].url, this, [self, title = c.title](const QString& path, const QString& error) {
-        if (!self) return;
-        if (path.isEmpty()) { notifyError(error); return; }
-        QString err;
-        const QString pdf = SheetLibrary::instance().imagePdf(path, &err);
-        if (pdf.isEmpty()) { notifyError(err); return; }
-        auto* page = self->window()->findChild<TranscribePage*>();
-        if (!page) { notifyError("The PDF Transcriber isn't available"); return; }
-        navigateTo("transcribe");
-        if (!page->startPdf(pdf, &err)) notifyError(err);
     });
     return true;
 }
@@ -1055,7 +1082,8 @@ void LibraryPage::preview(const QString& id) {
     auto* tags = new QHBoxLayout;
     tags->setSpacing(6);
     tags->addWidget(new Tag(SheetExtract::categories().value(e.category), toneFor(e.category), true));
-    tags->addWidget(new Tag(formatLabel(c.format), formatTone(c.format)));
+    if (c.format == Format::Text || c.format == Format::Problem || c.midi.isEmpty()) tags->addWidget(new Tag(formatLabel(c.format), formatTone(c.format)));
+    if (!c.midi.isEmpty()) tags->addWidget(new Tag("MIDI", Tag::Info));
     head->addLayout(tags);
     head->setAlignment(tags, Qt::AlignTop);
     v->addLayout(head);
@@ -1095,10 +1123,9 @@ void LibraryPage::preview(const QString& id) {
         notes << QStringLiteral("This sheet has bracket mistakes, so it can't be played as it is (%1). Add it to your Sheets to fix them.")
                      .arg(c.extracted.firstError);
     if (c.extracted.parentheses) notes << QStringLiteral("Chords were written in ( ) on Trello; shhh shows them in [ ].");
-    if (c.format == Format::Image)
-        notes << QStringLiteral("This card holds a picture of a sheet rather than text, so it can't be played directly. If it's sheet music "
-                                "(staves), the PDF Transcriber can read it.");
-    if (c.format == Format::Info) notes << QStringLiteral("This card has no sheet shhh can read — only notes or links. It's kept here so you can find it.");
+    if (c.format == Format::Image && c.midi.isEmpty())
+        notes << QStringLiteral("This card holds a picture of a sheet rather than text, so it can't be played.");
+    if (c.format == Format::Info && c.midi.isEmpty()) notes << QStringLiteral("This card has no sheet shhh can read: only notes or links. It's kept here so you can find it.");
     for (const QString& n : std::as_const(notes)) {
         auto* note = makeLabel(n, 12, QFont::Normal, "2", true);
         note->setObjectName("previewNote");
@@ -1113,7 +1140,6 @@ void LibraryPage::preview(const QString& id) {
         bv->addWidget(about);
     }
 
-    QString imageUrl;
     if (c.format == Format::Text || c.format == Format::Problem) {
         auto* notation = new SheetEditor;
         notation->setObjectName("previewSheet");
@@ -1144,7 +1170,7 @@ void LibraryPage::preview(const QString& id) {
             }
             notation->setIssueMarks(marks);
             if (!marks.isEmpty()) {
-                auto* where = makeLabel(QStringLiteral("%1 marked in red below — hover one to see what's wrong. Fix in Sheets copies the sheet into your "
+                auto* where = makeLabel(QStringLiteral("%1 marked in red below. Hover one to see what's wrong. Fix in Sheets copies the sheet into your "
                                                        "Sheets with its credit, so the card on Trello stays as it is.")
                                             .arg(plural(int(marks.size()), "mistake is", "mistakes are")),
                                         12, QFont::Normal, "2", true);
@@ -1153,13 +1179,14 @@ void LibraryPage::preview(const QString& id) {
             }
         }
         bv->addWidget(notation);
+    } else if (!c.midi.isEmpty()) {
+        bv->addWidget(new MidiCardView(c), 1);
     } else if (!c.images.isEmpty()) {
         auto* view = new ImageView;
         view->setObjectName("previewImage");
         view->setText("Getting the picture…");
         bv->addWidget(view, 1);
         const LibraryImage& img = c.images.first();
-        imageUrl = img.url;
         QPointer<ImageView> guard(view);
         lib.fetchImage(img.preview.isEmpty() ? img.url : img.preview, view, [guard](const QString& path, const QString& error) {
             if (!guard) return;
@@ -1229,6 +1256,7 @@ void LibraryPage::preview(const QString& id) {
     scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroller->viewport()->setAutoFillBackground(false);
     scroller->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
+    if (content->findChild<QWidget*>("previewMidi")) scroller->setMinimumHeight(std::clamp(dlg.maximumHeight() - 170, 240, 460));
     v->addWidget(scroller, 1);
 
     auto* actions = new QHBoxLayout;
@@ -1301,17 +1329,6 @@ void LibraryPage::preview(const QString& id) {
             m.popupBelow(midi, true);
         });
         actions->addWidget(midi);
-    }
-    if (c.format != Format::Text && c.format != Format::Problem && !imageUrl.isEmpty()) {
-        auto* open = new Button("Open picture", "image", Button::Ghost);
-        open->setObjectName("previewOpenImage");
-        QObject::connect(open, &QAbstractButton::clicked, &dlg, [imageUrl] { openUrl(imageUrl); });
-        actions->addWidget(open);
-        auto* read = new Button("Read with PDF Transcriber", "transcribe", c.midi.isEmpty() ? Button::Primary : Button::Secondary);
-        read->setObjectName("previewTranscribe");
-        read->setToolTip("Turn the picture into a one-page PDF and read it in the PDF Transcriber — for sheet music written on staves");
-        QObject::connect(read, &QAbstractButton::clicked, &dlg, [this, &dlg, id] { if (transcribeImage(id)) dlg.accept(); });
-        actions->addWidget(read);
     }
     v->addLayout(actions);
     applyNativeTitleBar(&dlg);

@@ -6,7 +6,7 @@
 **An open-source premium C++ virtual piano autoplayer for Windows and Roblox that plays sheets in your piano game, automatically, or you play yourself with note-assistance.**
 
 
-![Version](https://img.shields.io/badge/version-0.6.0-informational)
+![Version](https://img.shields.io/badge/version-0.6.5-informational)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
 [![Download](https://img.shields.io/badge/download-Windows%2010%20%7C%2011-brightgreen)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
 ![Built with](https://img.shields.io/badge/built%20with-C%2B%2B20%20%C2%B7%20Qt%206-41cd52)

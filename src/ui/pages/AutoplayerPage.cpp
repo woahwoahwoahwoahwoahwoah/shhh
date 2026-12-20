@@ -19,6 +19,7 @@
 #include "core/SheetStore.h"
 #include "ui/Glass.h"
 #include "ui/Icons.h"
+#include "ui/Pacer.h"
 #include "ui/SheetEditor.h"
 #include "ui/SyntaxColors.h"
 #include "ui/Theme.h"
@@ -64,6 +65,7 @@ Autoplayer::Mode modeAt(int i) { return Preferences::modeAt(i); }
 bool sideBySide() { return Paths::settings().value("autoplayer/layout", "side").toString() != QLatin1String("standard"); }
 constexpr int kFullHeight = 320;
 constexpr int kPlayerMin = 470;
+constexpr int kToolIcon = 28;
 constexpr int kSideBySideMin = kPlayerMin + 16 + 300;
 
 QString noteLabel(int index) {
@@ -214,14 +216,18 @@ public:
         m_hoverTween = new Tween(this, [this](double v) { m_hoverAmount = v; update(); }, 120);
     }
     void rebuild() {
-        m_texts.clear();
-        m_kinds.clear();
-        for (const auto& e : Autoplayer::instance().sheet().events) {
-            const QString d = e.display();
-            m_texts << d;
-            m_kinds << Notation::parse(d).syntax;
-        }
+        m_chips.clear();
         update();
+    }
+    struct ChipText { QString text; QVector<Notation::Syntax> kinds; };
+    const ChipText& chipText(int i) {
+        auto it = m_chips.find(i);
+        if (it == m_chips.end()) {
+            if (m_chips.size() > 2000) m_chips.clear();
+            const QString d = Autoplayer::instance().sheet().events[i].display();
+            it = m_chips.insert(i, {d, Notation::parse(d).syntax});
+        }
+        return *it;
     }
     int chipAt(const QPointF& p) const {
         for (const auto& [r, i] : m_hits) if (r.contains(p)) return i;
@@ -240,7 +246,8 @@ protected:
         p.setFont(sheetFont(14));
         const QFontMetrics fm(p.font());
         m_hits.clear();
-        if (m_texts.isEmpty()) {
+        const int count = int(ap.sheet().events.size());
+        if (!count) {
             p.setPen(t.text3);
             p.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("No notes to show"));
             return;
@@ -255,8 +262,9 @@ protected:
         const int maxChars = 14;
         double x = 0;
         const double y = (height() - 32) / 2.0;
-        for (int i = std::max(0, std::min(pos, int(m_texts.size()) - 1) - 3); i < m_texts.size(); ++i) {
-            const QString& text = m_texts[i];
+        for (int i = std::max(0, std::min(pos, count - 1) - 3); i < count; ++i) {
+            const ChipText& content = chipText(i);
+            const QString& text = content.text;
             const bool cut = text.size() > maxChars;
             const int shown = cut ? maxChars - 1 : int(text.size());
             const QVector<int> marks = i < events.size() ? OctaveMarks::perKey(events[i], octave) : QVector<int>{};
@@ -294,7 +302,7 @@ protected:
             const double baseline = chip.center().y() + (fm.ascent() - fm.descent()) / 2.0;
             int key = 0;
             for (int c = 0; c < shown; ++c) {
-                QColor col = syntaxColor(m_kinds[i].value(c, Notation::Syntax::Note));
+                QColor col = syntaxColor(content.kinds.value(c, Notation::Syntax::Note));
                 if (played) col = withAlpha(col, 0.45);
                 p.setPen(col);
                 p.drawText(QRectF(cx, chip.top(), cw, chip.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
@@ -333,12 +341,21 @@ protected:
         else if (e->button() == Qt::RightButton && contextMenu) contextMenu(i, e->globalPosition().toPoint());
     }
 private:
-    QStringList m_texts;
-    QVector<QVector<Notation::Syntax>> m_kinds;
+    QHash<int, ChipText> m_chips;
     QVector<QPair<QRectF, int>> m_hits;
     int m_hover = -1;
     double m_hoverAmount = 0;
     Tween* m_hoverTween;
+};
+
+class ToolbarFlow : public ChipFlow {
+public:
+    std::function<void()> fit;
+protected:
+    void resizeEvent(QResizeEvent* e) override {
+        if (fit) fit();
+        ChipFlow::resizeEvent(e);
+    }
 };
 
 class StartStopButton : public Interactive {
@@ -479,7 +496,7 @@ AutoplayerPage::AutoplayerPage()
     connect(library, &QAbstractButton::clicked, [] { navigateTo("sheets"); });
     m_importMidi = new Button("Import MIDI", "sound", Button::Secondary);
     m_importMidi->setObjectName("autoplayerImportMidi");
-    m_importMidi->setToolTip("Turn a .mid or .midi file into a sheet — notes, chords and timing — save it to your library and play it here");
+    m_importMidi->setToolTip("Turn a .mid or .midi file into a sheet (notes, chords and timing), save it to your library and play it here");
     connect(m_importMidi, &QAbstractButton::clicked, this, [this] { importMidi(); });
     m_layoutChoice = new SegmentedControl({"Side by side", "Standard"}, sideBySide() ? 0 : 1);
     m_layoutChoice->setIcons({"layout-side", "layout-stack"});
@@ -513,24 +530,49 @@ AutoplayerPage::AutoplayerPage()
 
     auto* player = new Card(QMargins(24, 22, 24, 20), false, 0);
     player->setObjectName("playerBox");
-    auto* top = new QHBoxLayout;
     auto* titleBox = new QVBoxLayout;
     titleBox->setSpacing(0);
     m_state = new Tag("Stopped", Tag::Neutral, true);
-    {
-        auto* stateRow = new QHBoxLayout;
-        stateRow->setSpacing(8);
-        stateRow->addWidget(m_state, 0, Qt::AlignVCenter);
-        m_stayPaused = new Button("Stay paused", "pause", Button::Ghost, true);
-        m_stayPaused->setObjectName("stayPaused");
-        m_stayPaused->setToolTip("Paused because the target window lost focus — Auto Resume plays on once it's back.\n"
-                                 "Stay paused keeps it paused until you press Resume.");
-        connect(m_stayPaused, &QAbstractButton::clicked, [] { Autoplayer::instance().pause(); });
-        m_stayPaused->hide();
-        stateRow->addWidget(m_stayPaused, 0, Qt::AlignVCenter);
-        stateRow->addStretch();
-        titleBox->addLayout(stateRow);
-    }
+    auto* stateRow = new ChipFlow;
+    stateRow->setObjectName("autoplayerStateRow");
+    stateRow->setSpacing(14, 8);
+    stateRow->add(m_state);
+    m_stayPaused = new Button("Stay paused", "pause", Button::Ghost, true);
+    m_stayPaused->setObjectName("stayPaused");
+    m_stayPaused->setToolTip("Paused because the target window lost focus. Auto Resume plays on once it's back.\n"
+                             "Stay paused keeps it paused until you press Resume.");
+    connect(m_stayPaused, &QAbstractButton::clicked, [] { Autoplayer::instance().pause(); });
+    stateRow->add(m_stayPaused);
+    m_stayPaused->hide();
+    auto keyGroup = [stateRow](const char* name, const char* titleName, const char* capsName, const QString& title, QLabel** label, QWidget** caps) {
+        auto* group = new QWidget;
+        group->setObjectName(QString::fromLatin1(name));
+        auto* h = new QHBoxLayout(group);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(7);
+        h->setSizeConstraint(QLayout::SetFixedSize);
+        *label = makeLabel(title, 11, QFont::Medium, "3");
+        (*label)->setObjectName(QString::fromLatin1(titleName));
+        *caps = new QWidget;
+        (*caps)->setObjectName(QString::fromLatin1(capsName));
+        auto* row = new QHBoxLayout(*caps);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        h->addWidget(*label, 0, Qt::AlignVCenter);
+        h->addWidget(*caps, 0, Qt::AlignVCenter);
+        stateRow->add(group);
+        return group;
+    };
+    m_startKeys = keyGroup("autoplayerStartKeys", "startKeyTitle", "startKeyCaps", "Start / Stop", &m_startTitle, &m_startCaps);
+    m_actionKeys = keyGroup("autoplayerActionKeys", "actionKeyTitle", "actionKeyCaps", "Trigger", &m_keyTitle, &m_keyCaps);
+    auto* editKey = new IconButton("pen", "Change these keys in Settings › Keyboard Shortcuts", 26, 13);
+    editKey->setObjectName("editKey");
+    connect(editKey, &QAbstractButton::clicked, [] {
+        navigateTo("settings");
+        emit Bus::instance().revealSetting(Autoplayer::instance().automatic() ? "pause" : "trigger");
+    });
+    m_actionKeys->layout()->addWidget(editKey);
+    titleBox->addWidget(stateRow);
     titleBox->addSpacing(10);
     auto* nameLine = new QHBoxLayout;
     nameLine->setSpacing(6);
@@ -547,59 +589,25 @@ AutoplayerPage::AutoplayerPage()
     connect(m_editButton, &QAbstractButton::clicked, this, &AutoplayerPage::openEditor);
     nameLine->addSpacing(4);
     nameLine->addWidget(m_editButton, 0, Qt::AlignVCenter);
-    auto* copySheet = new IconButton("copy", "Copy sheet — the notation, to paste anywhere", 30, 15);
+    auto* copySheet = new IconButton("copy", "Copy sheet: the notation, to paste anywhere", 30, 15);
     copySheet->setObjectName("copySheet");
     connect(copySheet, &QAbstractButton::clicked, this, [] {
         const auto& a = Autoplayer::instance();
         Library::copyNotation(a.text(), a.sheetName());
     });
-    nameLine->addWidget(copySheet, 0, Qt::AlignVCenter);
     auto* star = new StarButton(ap.sheetId(), 30);
     star->setObjectName("autoplayerStar");
     nameLine->addWidget(star, 0, Qt::AlignVCenter);
+    nameLine->addWidget(copySheet, 0, Qt::AlignVCenter);
     titleBox->addLayout(nameLine);
     titleBox->addSpacing(4);
     m_sheetMeta = makeLabel("", 13, QFont::Normal, "2", true);
     titleBox->addWidget(m_sheetMeta);
-    top->addLayout(titleBox, 1);
-    top->addSpacing(16);
-
-    m_keyBox = new QWidget;
-    m_keyBox->setObjectName("autoplayerKeys");
-    auto* keyBox = new QGridLayout(m_keyBox);
-    keyBox->setContentsMargins(0, 2, 0, 0);
-    keyBox->setHorizontalSpacing(8);
-    keyBox->setVerticalSpacing(6);
-    auto capsBox = [](const char* name) {
-        auto* w = new QWidget;
-        w->setObjectName(QString::fromLatin1(name));
-        auto* caps = new QHBoxLayout(w);
-        caps->setContentsMargins(0, 0, 0, 0);
-        caps->setSpacing(4);
-        return w;
-    };
-    m_startTitle = makeLabel("Start / Stop", 11, QFont::Medium, "3");
-    m_startTitle->setObjectName("startKeyTitle");
-    m_startCaps = capsBox("startKeyCaps");
-    m_keyTitle = makeLabel("Trigger", 11, QFont::Medium, "3");
-    m_keyTitle->setObjectName("actionKeyTitle");
-    m_keyCaps = capsBox("actionKeyCaps");
-    keyBox->addWidget(m_startTitle, 0, 0, Qt::AlignRight | Qt::AlignVCenter);
-    keyBox->addWidget(m_startCaps, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
-    keyBox->addWidget(m_keyTitle, 1, 0, Qt::AlignRight | Qt::AlignVCenter);
-    keyBox->addWidget(m_keyCaps, 1, 1, Qt::AlignLeft | Qt::AlignVCenter);
-    auto* editKey = new IconButton("pen", "Change these keys in Settings › Keyboard Shortcuts", 26, 13);
-    editKey->setObjectName("editKey");
-    connect(editKey, &QAbstractButton::clicked, [] {
-        navigateTo("settings");
-        emit Bus::instance().revealSetting(Autoplayer::instance().automatic() ? "pause" : "trigger");
-    });
-    keyBox->addWidget(editKey, 0, 2, 2, 1, Qt::AlignVCenter);
-    top->addWidget(m_keyBox, 0, Qt::AlignTop);
-    player->body()->addLayout(top);
+    player->body()->addLayout(titleBox);
     player->body()->addSpacing(16);
 
-    auto* toolbar = new ChipFlow;
+    auto* toolbar = new ToolbarFlow;
+    toolbar->fit = [this] { fitToolbar(); };
     toolbar->setObjectName("autoplayerToolbar");
     toolbar->setSpacing(16, 10);
     m_toolbar = toolbar;
@@ -609,6 +617,11 @@ AutoplayerPage::AutoplayerPage()
     tb->setContentsMargins(0, 0, 0, 0);
     tb->setSpacing(6);
     tb->setSizeConstraint(QLayout::SetFixedSize);
+    m_viewAndTools = new QWidget;
+    auto* vt = new QHBoxLayout(m_viewAndTools);
+    vt->setContentsMargins(0, 0, 0, 0);
+    vt->setSpacing(12);
+    vt->setSizeConstraint(QLayout::SetFixedSize);
     auto* viewGroup = new QWidget;
     viewGroup->setObjectName("autoplayerViewGroup");
     auto* vg = new QHBoxLayout(viewGroup);
@@ -634,11 +647,11 @@ AutoplayerPage::AutoplayerPage()
         const bool wasPlaying = a.inSession();
         const auto mode = modeAt(i);
         a.setMode(mode);
-        notifyInfo(QStringLiteral("%1 playback%2").arg(Preferences::modeName(mode), wasPlaying ? " — the session was stopped" : QString()),
+        notifyInfo(QStringLiteral("%1 playback%2").arg(Preferences::modeName(mode), wasPlaying ? ": the session was stopped" : QString()),
                    mode == Autoplayer::Mode::Automatic ? "play" : mode == Autoplayer::Mode::Natural ? "piano" : "keyboard");
     });
     tb->addWidget(m_playMode);
-    m_naturalSettings = new IconButton("settings", "Natural settings — recognition, wrong notes, skipping and Note Assist "
+    m_naturalSettings = new IconButton("settings", "Natural settings: recognition, wrong notes, skipping and Note Assist "
                                                    "(Note Configuration › Natural)", 30, 15);
     m_naturalSettings->setObjectName("naturalSettings");
     connect(m_naturalSettings, &QAbstractButton::clicked, [] { emit Bus::instance().openNaturalSettings(); });
@@ -650,11 +663,14 @@ AutoplayerPage::AutoplayerPage()
     m_exitFocus->hide();
     auto* floating = new Button("Float", "window", Button::Ghost, true);
     floating->setObjectName("autoplayerFloat");
-    floating->setToolTip("Open the floating viewer: stays on top of your game");
+    floating->setAccessibleName("Float");
+    floating->setToolTip("Float: open the floating viewer, which stays on top of your game");
+    m_floatButton = floating;
     connect(floating, &QAbstractButton::clicked, [] { emit Bus::instance().openFloatingViewer(); });
     tbr->addWidget(floating);
     m_focusButton = new Button("Focus", "focus", Button::Ghost, true);
     m_focusButton->setObjectName("autoplayerFocus");
+    m_focusButton->setAccessibleName("Focus");
     auto focusTip = [this] {
         const QString key = AppShortcuts::instance().hint("focus");
         m_focusButton->setToolTip(QStringLiteral("Focus Mode: just the sheet and the playback controls") + (key.isEmpty() ? QString() : QStringLiteral("  (%1)").arg(key)));
@@ -665,9 +681,12 @@ AutoplayerPage::AutoplayerPage()
     tbr->addWidget(m_focusButton);
     tbr->addWidget(m_exitFocus);
     vg->addWidget(m_viewMode);
+    vt->addWidget(viewGroup);
+    vt->addWidget(toolGroup);
+    m_modeGroup = modeGroup;
+    m_toolWords = m_floatButton->sizeHint().width() + m_focusButton->sizeHint().width();
     toolbar->add(modeGroup);
-    toolbar->add(viewGroup);
-    toolbar->add(toolGroup);
+    toolbar->add(m_viewAndTools);
     player->body()->addWidget(m_toolbar);
     player->body()->addSpacing(12);
 
@@ -830,8 +849,14 @@ AutoplayerPage::AutoplayerPage()
     player->body()->addLayout(loopRow);
     player->body()->addSpacing(16);
 
-    auto* controls = new QHBoxLayout;
+    auto* controlsFlow = new ChipFlow;
+    controlsFlow->setObjectName("autoplayerControls");
+    controlsFlow->setSpacing(8, 10);
+    auto* transport = new QWidget;
+    auto* controls = new QHBoxLayout(transport);
+    controls->setContentsMargins(0, 0, 0, 0);
     controls->setSpacing(8);
+    controls->setSizeConstraint(QLayout::SetFixedSize);
     m_startStop = new StartStopButton;
     connect(m_startStop, &QAbstractButton::clicked, this, &AutoplayerPage::toggle);
     controls->addWidget(m_startStop);
@@ -864,12 +889,19 @@ AutoplayerPage::AutoplayerPage()
         QString err;
         if (!Autoplayer::instance().skip(&err) && !err.isEmpty()) notifyInfo(err);
     });
-    auto* extras = new ChipFlow;
-    extras->setObjectName("autoplayerControlsMore");
-    for (QWidget* b : {static_cast<QWidget*>(m_scheduling), static_cast<QWidget*>(m_schedule), static_cast<QWidget*>(m_skip)})
-        extras->add(b);
-    controls->addWidget(extras, 1, Qt::AlignVCenter);
-    player->body()->addLayout(controls);
+    m_schedule->setMinimumWidth(m_schedule->sizeHint().width());
+    m_scheduleGroup = new QWidget;
+    m_scheduleGroup->setObjectName("autoplayerScheduleGroup");
+    auto* sg = new QHBoxLayout(m_scheduleGroup);
+    sg->setContentsMargins(0, 0, 0, 0);
+    sg->setSpacing(8);
+    sg->setSizeConstraint(QLayout::SetFixedSize);
+    sg->addWidget(m_scheduling, 0, Qt::AlignVCenter);
+    sg->addWidget(m_schedule, 0, Qt::AlignVCenter);
+    controlsFlow->add(transport);
+    controlsFlow->add(m_scheduleGroup);
+    controlsFlow->add(m_skip);
+    player->body()->addWidget(controlsFlow);
     player->body()->addSpacing(12);
     m_hint = makeLabel("", 13, QFont::Normal, "2", true);
     m_hint->setObjectName("autoplayerHint");
@@ -924,7 +956,8 @@ AutoplayerPage::AutoplayerPage()
     connect(&ap, &Autoplayer::heard, this, [this] { refreshHeard(); });
     connect(&ap, &Autoplayer::statusChanged, this, [this] { m_strip->update(); refreshHeard(); });
     connect(&HumanizerStore::instance(), &HumanizerStore::changed, this, &AutoplayerPage::refresh);
-    connect(&ap, &Autoplayer::progressChanged, this, [this](int pos) {
+    Pacer::onNotes(this, [this] {
+        const int pos = Autoplayer::instance().position();
         if (isVisible()) refresh();
         else m_stale = true;
         if (pos > 0 && Autoplayer::instance().active() && isVisible()) {
@@ -939,8 +972,8 @@ AutoplayerPage::AutoplayerPage()
         m_lastNoticeAt = now;
         notifyInfo(msg, msg.startsWith("Looping") ? "repeat" : "info");
     });
-    connect(&prefs, &Preferences::changed, this, [this] { refreshKeys(); refresh(); syncOctaveMarks(); });
-    connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] { syncOctaveMarks(); });
+    connect(&prefs, &Preferences::changed, this, [this] { refreshKeys(); refresh(); marksMayChange(); });
+    connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] { marksMayChange(); });
     connect(&SyntaxColors::instance(), &SyntaxColors::changed, m_strip, qOverload<>(&QWidget::update));
     connect(&PlaybackHistory::instance(), &PlaybackHistory::changed, this, &AutoplayerPage::refresh);
 
@@ -1018,12 +1051,14 @@ void AutoplayerPage::setFocusMode(bool on) {
     m_focus = on;
     header()->setVisible(!on);
     m_session->parentWidget()->setVisible(!on);
-    m_keyBox->setVisible(!on);
+    m_startKeys->setVisible(!on);
+    m_actionKeys->setVisible(!on);
     m_sheetMeta->setVisible(!on);
     m_hint->setVisible(!on);
     m_editButton->setVisible(!on);
     m_focusButton->setVisible(!on);
     m_exitFocus->setVisible(on);
+    fitToolbar();
     if (on) {
         m_full = false;
         setFullView(true);
@@ -1033,6 +1068,21 @@ void AutoplayerPage::setFocusMode(bool on) {
         setFullView(wasFull);
     }
     refresh();
+}
+
+void AutoplayerPage::fitToolbar() {
+    constexpr int kGap = 16, kToolGap = 12, kButtonGap = 6;
+    const int gear = kButtonGap + m_naturalSettings->sizeHint().expandedTo(m_naturalSettings->minimumSize()).width();
+    const int modes = m_playMode->besideWidth() + gear;
+    const int view = m_viewMode->besideWidth();
+    const int width = m_toolbar->width();
+    const int wordy = modes + kGap + view + kToolGap + m_toolWords + kButtonGap;
+    const bool words = m_focus || width >= wordy || width < modes + kGap + view + kToolGap + 2 * kToolIcon + kButtonGap;
+    m_floatButton->setText(words ? QStringLiteral("Float") : QString());
+    m_focusButton->setText(words ? QStringLiteral("Focus") : QString());
+    const int rest = view + kToolGap + (words ? m_toolWords : 2 * kToolIcon) + kButtonGap;
+    const bool reserve = !m_focus && m_naturalSettings->isHidden() && modes + kGap + rest > width && modes - gear + kGap + rest <= width;
+    m_modeGroup->layout()->setContentsMargins(0, 0, reserve ? gear : 0, 0);
 }
 
 void AutoplayerPage::setViewerHeight(double t) {
@@ -1055,14 +1105,19 @@ void AutoplayerPage::updateLayout() {
 
 void AutoplayerPage::syncOctaveMarks() {
     const auto& ap = Autoplayer::instance();
-    m_fullView->setOctaveMarks(OctaveMarks::inText(ap.sheet(), m_fullView->toPlainText(), OctaveMarks::Context::current()));
+    m_octave = OctaveMarks::Context::current();
+    m_fullView->setOctaveMarks(OctaveMarks::inText(ap.sheet(), m_fullView->toPlainText(), m_octave));
     m_strip->update();
+}
+
+void AutoplayerPage::marksMayChange() {
+    if (OctaveMarks::Context::current() != m_octave) syncOctaveMarks();
 }
 
 void AutoplayerPage::syncFullText() {
     const QString shown = Autoplayer::instance().displayText();
-    syncOctaveMarks();
-    if (m_fullView->toPlainText() == shown) return;
+    if (m_fullView->toPlainText() == shown) { syncOctaveMarks(); return; }
+    m_fullView->setOctaveMarks({});
     const int scroll = m_fullView->verticalScrollBar()->value();
     m_fullView->setPlainText(shown);
     m_fullView->verticalScrollBar()->setValue(scroll);
@@ -1172,7 +1227,7 @@ bool AutoplayerPage::saveEditorToLibrary() {
     QString err, id;
     if (origin && origin->name.compare(name, Qt::CaseInsensitive) == 0) {
         if (store.editor(origin->id)) {
-            notifyInfo(QStringLiteral("“%1” is being edited elsewhere — save it under another name").arg(origin->name));
+            notifyInfo(QStringLiteral("“%1” is being edited elsewhere: save it under another name").arg(origin->name));
             return false;
         }
         if (!store.update(origin->id, name, text, &err)) { notifyError(err); return false; }
@@ -1241,21 +1296,21 @@ void AutoplayerPage::toggle() {
     const auto& p = Preferences::instance();
     const QString where = p.targetMode() == Preferences::TargetMode::Window ? p.targetExe() : QStringLiteral("your piano game");
     if (ap.scheduled()) {
-        toast(QStringLiteral("Starting in %1 s — switch to %2").arg(ap.scheduledIn()).arg(where), "clock");
+        toast(QStringLiteral("Starting in %1 s: switch to %2").arg(ap.scheduledIn()).arg(where), "clock");
         return;
     }
     if (ap.automatic()) {
-        toast(ap.countdown() > 0 ? QStringLiteral("Switch to %1 — playing in %2 s").arg(where).arg(ap.countdown())
+        toast(ap.countdown() > 0 ? QStringLiteral("Switch to %1: playing in %2 s").arg(where).arg(ap.countdown())
                                  : QStringLiteral("Playing into %1").arg(where), "play");
         return;
     }
     if (ap.natural()) {
-        toast(from > 0 ? QStringLiteral("Following you from note %1 — play it in %2").arg(from + 1).arg(where)
-                       : QStringLiteral("Following you — play the sheet in %1").arg(where), "piano");
+        toast(from > 0 ? QStringLiteral("Following you from note %1: play it in %2").arg(from + 1).arg(where)
+                       : QStringLiteral("Following you: play the sheet in %1").arg(where), "piano");
         return;
     }
-    toast(from > 0 ? QStringLiteral("Listening from note %1 — press %2 in %3").arg(from + 1).arg(p.keyNames(Preferences::Action::Trigger), where)
-                   : QStringLiteral("Listening — press %1 in %2").arg(p.keyNames(Preferences::Action::Trigger), where),
+    toast(from > 0 ? QStringLiteral("Listening from note %1: press %2 in %3").arg(from + 1).arg(p.keyNames(Preferences::Action::Trigger), where)
+                   : QStringLiteral("Listening: press %1 in %2").arg(p.keyNames(Preferences::Action::Trigger), where),
           "play");
 }
 
@@ -1309,7 +1364,7 @@ void AutoplayerPage::togglePause() {
     auto& ap = Autoplayer::instance();
     if (ap.active()) {
         ap.pause();
-        notifyInfo(QStringLiteral("Paused at note %1 — trigger keys reach your game normally").arg(ap.position() + 1), "pause");
+        notifyInfo(QStringLiteral("Paused at note %1. Trigger keys reach your game normally").arg(ap.position() + 1), "pause");
     } else if (ap.paused()) {
         QString err;
         if (ap.resume(&err)) toast(QStringLiteral("Listening again from note %1").arg(ap.position() + 1), "play");
@@ -1347,7 +1402,7 @@ void AutoplayerPage::refreshKeys() {
     };
     const QList<quint32>& start = prefs.keys(Preferences::Action::Start);
     const QString startTip = start.isEmpty()
-        ? QStringLiteral("No key starts and stops the Autoplayer — bind one in Settings › Keyboard Shortcuts")
+        ? QStringLiteral("No key starts and stops the Autoplayer: bind one in Settings › Keyboard Shortcuts")
         : QStringLiteral("%1 starts the Autoplayer from any window, and stops it while it plays").arg(prefs.keyNames(Preferences::Action::Start, QStringLiteral(" / ")));
     m_startTitle->setToolTip(startTip);
     fill(m_startCaps, start, startTip, nullptr);
@@ -1379,7 +1434,7 @@ void AutoplayerPage::importMidi(const QString& chosen) {
         return;
     }
     const bool timed = Autoplayer::instance().hasSourceTiming();
-    toast(timed && !Autoplayer::instance().automatic() ? QStringLiteral("“%1” imported — Automatic playback follows the file's timing").arg(name)
+    toast(timed && !Autoplayer::instance().automatic() ? QStringLiteral("“%1” imported. Automatic playback follows the file's timing").arg(name)
                                                        : QStringLiteral("“%1” imported and ready").arg(name), "sound");
 }
 
@@ -1458,14 +1513,20 @@ void AutoplayerPage::refresh() {
     m_scheduling->setToolTip(prefs.autoScheduling()
         ? QStringLiteral("On: Start counts down %1 s first (Settings › Playback), a start delay applies, and Schedule starts it later. Untick to start at once.")
               .arg(prefs.autoCountdownSec())
-        : QStringLiteral("Off: Start plays at once — no countdown, no start delay, no Schedule. Tick to turn scheduling on."));
+        : QStringLiteral("Off: Start plays at once, no countdown, no start delay, no Schedule. Tick to turn scheduling on."));
     m_schedule->setVisible(!ap.inSession() && !m_editing && ap.schedulingAllowed());
-    m_schedule->setText(ap.scheduled() ? QStringLiteral("Starts in %1").arg(clockText(ap.scheduledIn())) : QStringLiteral("Schedule"));
+    m_schedule->setText(ap.scheduled() ? clockText(ap.scheduledIn()) : QStringLiteral("Schedule"));
+    m_schedule->setToolTip(ap.scheduled() ? QStringLiteral("Starts in %1. Click to start now or cancel").arg(clockText(ap.scheduledIn()))
+                                          : QStringLiteral("Start by itself after a delay, with a countdown"));
+    m_scheduleGroup->setVisible(ap.automatic() && !m_editing);
     m_playMode->setIndex(modeIndex(ap.mode()), false);
-    m_naturalSettings->setVisible(ap.natural());
+    if (m_naturalSettings->isHidden() == ap.natural()) {
+        m_naturalSettings->setVisible(ap.natural());
+        fitToolbar();
+    }
     m_skip->setVisible(ap.natural() && !m_editing);
     m_skip->setEnabled(ap.active() && prefs.naturalMode().allowSkip && ap.position() < ap.total());
-    m_skip->setToolTip(!prefs.naturalMode().allowSkip ? QStringLiteral("Skipping is off — turn it on in Note Configuration › Natural")
+    m_skip->setToolTip(!prefs.naturalMode().allowSkip ? QStringLiteral("Skipping is off: turn it on in Note Configuration › Natural")
                        : QStringLiteral("Pass over the note you're on; it's marked skipped  (%1)").arg(keys));
     header()->subtitle()->setText(ap.automatic() ? QStringLiteral("Press Start and shhh plays the whole sheet in your piano game, timed by the Automatic Configuration.")
                                   : ap.natural() ? QStringLiteral("Press Start, then play the sheet yourself in your piano game: shhh follows along and marks every note.")
@@ -1494,7 +1555,7 @@ void AutoplayerPage::refresh() {
     QString meta;
     if (ap.sheetName().isEmpty() && ap.text().isEmpty()) meta = "Choose a sheet, or press Edit sheet to paste one.";
     else if (sheet.errorCount())
-        meta = QStringLiteral("%1 notation error%2 — press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
+        meta = QStringLiteral("%1 notation error%2: press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
     else {
         meta = QStringLiteral("%1 notes · %2 keys").arg(ap.total()).arg(sheet.noteCount);
         const qint64 est = ap.estimateMs(ap.hasDraft() ? QString() : ap.sheetId());
@@ -1512,7 +1573,7 @@ void AutoplayerPage::refresh() {
     const bool finished = ap.state() == Autoplayer::State::Finished;
     const int pos = finished ? total : ap.position();
     m_timeline->sync();
-    m_position->setText(!total ? QStringLiteral("—")
+    m_position->setText(!total ? QStringLiteral("–")
                         : finished ? QStringLiteral("All %1 notes played").arg(total)
                         : pos == 0 ? QStringLiteral("Next: note 1 of %1").arg(total)
                                    : QStringLiteral("Next: note %1 of %2 · %3% played").arg(pos + 1).arg(total).arg(qRound(100.0 * pos / total)));
@@ -1541,15 +1602,15 @@ void AutoplayerPage::refresh() {
     const QString where = windowMode ? (prefs.targetExe().isEmpty() ? QString() : prefs.targetExe()) : QStringLiteral("your piano game");
     const QString pauseKey = prefs.keyNames(Preferences::Action::Pause);
     if (ap.scheduled()) {
-        m_hint->setText(QStringLiteral("Playback starts by itself in %1 — switch to %2. Press Cancel to call it off, or Start now (Schedule menu).")
+        m_hint->setText(QStringLiteral("Playback starts by itself in %1. Switch to %2. Press Cancel to call it off, or Start now (Schedule menu).")
                             .arg(clockText(ap.scheduledIn()), where.isEmpty() ? QStringLiteral("the target window") : where));
     } else if (ap.automatic() && prefs.holdToRun()) {
         const QString target = where.isEmpty() ? QStringLiteral("the target window") : where;
         const QString key = pauseKey.isEmpty() ? QStringLiteral("the pause key (bind it in Settings › Keyboard Shortcuts)") : pauseKey;
         switch (ap.state()) {
         case Autoplayer::State::Active:
-            m_hint->setText(ap.armed() ? QStringLiteral("Ready. Switch to %1 and hold %2 — notes play only while it's held.").arg(target, key)
-                                       : QStringLiteral("Playing while %1 is held — let go to stop at once. %2 ends playback.").arg(key, keys));
+            m_hint->setText(ap.armed() ? QStringLiteral("Ready. Switch to %1 and hold %2; notes play only while it's held.").arg(target, key)
+                                       : QStringLiteral("Playing while %1 is held. Let go to stop at once. %2 ends playback.").arg(key, keys));
             break;
         case Autoplayer::State::Paused:
             m_hint->setText(QStringLiteral("Stopped at note %1. Hold %2 to carry on from there.").arg(ap.position() + 1).arg(key));
@@ -1568,11 +1629,11 @@ void AutoplayerPage::refresh() {
         switch (ap.state()) {
         case Autoplayer::State::Active:
             if (ap.armed()) {
-                m_hint->setText(QStringLiteral("Ready. Switch to %1 and press %2 — playback begins at once. %3 stops.")
+                m_hint->setText(QStringLiteral("Ready. Switch to %1 and press %2; playback begins at once. %3 stops.")
                                     .arg(where.isEmpty() ? QStringLiteral("the target window") : where, pauseKey, keys));
                 break;
             }
-            m_hint->setText(ap.countdown() > 0 ? QStringLiteral("Switch to %1 now — playback starts in %2 s.").arg(where.isEmpty() ? QStringLiteral("the target window") : where).arg(ap.countdown())
+            m_hint->setText(ap.countdown() > 0 ? QStringLiteral("Switch to %1 now: playback starts in %2 s.").arg(where.isEmpty() ? QStringLiteral("the target window") : where).arg(ap.countdown())
                                                : QStringLiteral("Playing every note into %1. %2 pauses, %3 stops; click a note to jump to it.")
                                         .arg(where, pauseKey, keys));
             break;
@@ -1596,7 +1657,7 @@ void AutoplayerPage::refresh() {
         const NaturalMode& nm = prefs.naturalMode();
         switch (ap.state()) {
         case Autoplayer::State::Active:
-            m_hint->setText(QStringLiteral("Play the sheet in %1 — shhh never plays it for you. %2%3Click a note to move your place.")
+            m_hint->setText(QStringLiteral("Play the sheet in %1; shhh never plays it for you. %2%3Click a note to move your place.")
                                 .arg(where.isEmpty() ? QStringLiteral("the target window") : where,
                                      nm.wrong == NaturalMode::Wrong::Wait ? QStringLiteral("A wrong note waits until you get it right. ")
                                                                           : QStringLiteral("A wrong note is marked and you go on. "),
@@ -1623,7 +1684,7 @@ void AutoplayerPage::refresh() {
     } else switch (ap.state()) {
     case Autoplayer::State::Active: {
         const QString holdPart = !prefs.manualHoldToPlay() || pauseKey.isEmpty() ? QString()
-            : ap.holdPlaying() ? QStringLiteral(" Playing on while %1 is held — let go to stop.").arg(pauseKey)
+            : ap.holdPlaying() ? QStringLiteral(" Playing on while %1 is held. Let go to stop.").arg(pauseKey)
                                : QStringLiteral(" Hold %1 to play on in time.").arg(pauseKey);
         m_hint->setText(ap.anyKeysActive()
                             ? QStringLiteral("Focus %1 and press any keys: keys pressed together play the next note or chord.%2 Click a note to jump to it.").arg(where, holdPart)
@@ -1671,38 +1732,38 @@ void AutoplayerPage::refreshHeard() {
     QString text;
     switch (h.kind) {
     case Autoplayer::Heard::None:
-        text = ap.natural() ? QStringLiteral("Play note %1 — the keys you press show here").arg(std::min(ap.position() + 1, std::max(1, ap.total())))
-                            : QStringLiteral("Press any keys — they show here");
+        text = ap.natural() ? QStringLiteral("Play note %1. The keys you press show here").arg(std::min(ap.position() + 1, std::max(1, ap.total())))
+                            : QStringLiteral("Press any keys: they show here");
         break;
     case Autoplayer::Heard::Played:
         text = QStringLiteral("Heard %1 → played %2").arg(keysText(h.pressed), keysText(h.expected));
         break;
     case Autoplayer::Heard::Ignored:
         text = ap.natural()
-            ? QStringLiteral("You played %1 — %2").arg(keysText(h.pressed), colored(t.text3, QStringLiteral("ignored, not played; the note is %1").arg(h.expected)))
-            : colored(t.warning, QStringLiteral("Heard %1 key%2 — %3 needs more pressed together").arg(h.count).arg(h.count == 1 ? "" : "s").arg(h.expected));
+            ? QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.text3, QStringLiteral("ignored, not played; the note is %1").arg(h.expected)))
+            : colored(t.warning, QStringLiteral("Heard %1 key%2: %3 needs more pressed together").arg(h.count).arg(h.count == 1 ? "" : "s").arg(h.expected));
         break;
     case Autoplayer::Heard::Correct:
         text = h.assisted.isEmpty()
-            ? QStringLiteral("You played %1 — %2").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right")))
-            : QStringLiteral("You played %1 — %2 %3").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right;")),
+            ? QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right")))
+            : QStringLiteral("You played %1: %2 %3").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right;")),
                                                           colored(t.info, QStringLiteral("Note Assist played %1 in its place").arg(h.assisted)));
         break;
     case Autoplayer::Heard::Partial:
-        text = QStringLiteral("You played %1 — %2").arg(keysText(h.pressed), colored(t.warning, QStringLiteral("part of %1, play the rest").arg(h.expected)));
+        text = QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.warning, QStringLiteral("part of %1, play the rest").arg(h.expected)));
         if (!h.assisted.isEmpty())
             text += QStringLiteral(" · ") + colored(t.info, QStringLiteral("%1 played in the sheet's case").arg(h.assisted));
         break;
     case Autoplayer::Heard::Wrong:
-        text = QStringLiteral("You played %1 — %2").arg(keysText(h.pressed), colored(t.danger, QStringLiteral("the note is %1").arg(h.expected)));
+        text = QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.danger, QStringLiteral("the note is %1").arg(h.expected)));
         break;
     case Autoplayer::Heard::Assisted:
-        text = QStringLiteral("You played %1 — %2").arg(keysText(h.pressed),
+        text = QStringLiteral("You played %1: %2").arg(keysText(h.pressed),
                                                        colored(t.info, h.caseForced ? QStringLiteral("the sheet's case played: %1").arg(h.assisted)
                                                                                     : QStringLiteral("Note Assist played %1").arg(h.assisted)));
         break;
     case Autoplayer::Heard::Ahead:
-        text = QStringLiteral("You played %1 — %2").arg(keysText(h.pressed), colored(t.success, QStringLiteral("ahead: right, the notes before it missed")));
+        text = QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.success, QStringLiteral("ahead: right, the notes before it missed")));
         break;
     case Autoplayer::Heard::Skipped:
         text = QStringLiteral("Skipped %1").arg(keysText(h.expected));

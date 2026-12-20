@@ -403,7 +403,7 @@ QVector<Difference> compare(const QJsonObject& a, const QJsonObject& b) {
     QHash<QString, QString> bValues;
     for (const Row& r : rb) bValues.insert(key(r), r.value);
     QSet<QString> seen;
-    const QString none = QStringLiteral("—");
+    const QString none = QStringLiteral("–");
     for (const Row& r : ra) {
         const QString k = key(r);
         seen.insert(k);

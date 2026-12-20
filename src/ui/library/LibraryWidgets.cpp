@@ -5,6 +5,7 @@
 #include <QDesktopServices>
 #include <QDialog>
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QLineEdit>
@@ -26,6 +27,8 @@
 #include "ui/components/Feedback.h"
 #include "MidiImportDialog.h"
 #include "core/SheetText.h"
+#include "core/library/SheetLibrary.h"
+#include <QPointer>
 #include <QJsonDocument>
 
 #include <QApplication>
@@ -172,15 +175,23 @@ std::optional<QString> askText(QWidget* parent, const QString& title, const QStr
 }
 
 bool confirm(QWidget* parent, const QString& title, const QString& text, const QString& detail, const QString& yes,
-             bool destructive) {
+             bool destructive, bool* dontAsk) {
     QMessageBox box(QMessageBox::Question, title, text, QMessageBox::NoButton, parent ? parent->window() : nullptr);
     if (!detail.isEmpty()) box.setInformativeText(detail);
     QPushButton* ok = box.addButton(yes, destructive ? QMessageBox::DestructiveRole : QMessageBox::AcceptRole);
     box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
     box.setDefaultButton(destructive ? nullptr : ok);
+    QCheckBox* quiet = nullptr;
+    if (dontAsk) {
+        quiet = new QCheckBox(QStringLiteral("Don't ask again"));
+        quiet->setObjectName("dontAskAgain");
+        box.setCheckBox(quiet);
+    }
     applyNativeTitleBar(&box);
     box.exec();
-    return box.clickedButton() == ok;
+    const bool agreed = box.clickedButton() == ok;
+    if (dontAsk) *dontAsk = agreed && quiet->isChecked();
+    return agreed;
 }
 
 int choose(QWidget* parent, const QString& title, const QString& text, const QString& detail,
@@ -278,9 +289,17 @@ bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go) {
         if (go) navigateTo("autoplayer");
         return true;
     }
-    if (ap.inSession() && !confirm(parent, QStringLiteral("Switch sheets"),
-            QStringLiteral("Stop playing “%1” and load another sheet?").arg(ap.sheetName()), {}, QStringLiteral("Switch"), false))
-        return false;
+    auto& prefs = Preferences::instance();
+    if (ap.inSession() && prefs.confirmSwitch()) {
+        bool dontAsk = false;
+        if (!confirm(parent, QStringLiteral("Switch sheets"), QStringLiteral("Stop playing “%1” and load another sheet?").arg(ap.sheetName()), {},
+                     QStringLiteral("Switch"), false, &dontAsk))
+            return false;
+        if (dontAsk) {
+            prefs.setConfirmSwitch(false);
+            toast(QStringLiteral("shhh won't ask again. Settings › General brings the question back"), "play");
+        }
+    }
     if (ap.hasDraft() && !confirm(parent, QStringLiteral("Discard edits"),
             QStringLiteral("“%1” has edits that aren't saved to your library. Discard them?").arg(ap.sheetName()), {},
             QStringLiteral("Discard")))
@@ -290,6 +309,64 @@ bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go) {
     if (go) navigateTo("autoplayer");
     toast(QStringLiteral("“%1” is ready").arg(ap.sheetName()), "play");
     return true;
+}
+
+void noteCardImport(const QString& card, const QString& sheet, const QString& url) {
+    auto& lib = SheetLibrary::instance();
+    auto& store = SheetStore::instance();
+    const LibraryContent c = lib.content(card);
+    if (const SheetEntry* made = store.find(sheet); made && c.ok) {
+        SheetMeta meta;
+        meta.name = made->name;
+        meta.author = c.author;
+        meta.description = QStringLiteral("From “%1” on Trello%2: %3\nMIDI file: %4")
+                               .arg(c.board, c.list.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.list), c.cardUrl,
+                                    QUrl(url).fileName().isEmpty() ? url : QUrl::fromPercentEncoding(QUrl(url).fileName().toUtf8()));
+        meta.tags = {QStringLiteral("Sheet Library"), c.board.left(32)};
+        store.setMeta(sheet, meta);
+    }
+    lib.noteImported(card, sheet, url);
+}
+
+void playCard(const QString& card, QWidget* parent) {
+    static quint64 picks = 0;
+    const quint64 pick = ++picks;
+    auto& lib = SheetLibrary::instance();
+    const LibraryContent c = lib.content(card);
+    if (!c.ok) { notifyError(c.error); return; }
+    const bool written = c.format == SheetExtract::Format::Text || c.format == SheetExtract::Format::Problem;
+    if (written || c.midi.isEmpty()) {
+        QString error;
+        const QString sheet = lib.addToMySheets(card, &error);
+        if (sheet.isEmpty()) { notifyError(error); return; }
+        lib.noteLoaded(card);
+        loadIntoAutoplayer(sheet, parent, false);
+        return;
+    }
+    if (const QString had = lib.mySheetFor(card); !had.isEmpty()) {
+        lib.noteLoaded(card);
+        loadIntoAutoplayer(had, parent, false);
+        return;
+    }
+    toast(QStringLiteral("Getting “%1”…").arg(c.title), "download");
+    const QString before = Autoplayer::instance().sheetId();
+    lib.fetchMidi(c.midi.first(), &lib, [card, pick, before, title = c.title, url = c.midi.first(), host = QPointer<QWidget>(parent)]
+                  (const QString& path, const QString& error) {
+        if (pick != picks || Autoplayer::instance().sheetId() != before) return;
+        if (path.isEmpty()) { notifyError(error); return; }
+        Midi::File file;
+        QString why;
+        if (!Midi::parseFile(path, &file, &why)) { notifyError(why); return; }
+        const Midi::Options options = MidiImport::savedOptions(file);
+        const Midi::Conversion made = Midi::convert(file, options, QFileInfo(path).fileName());
+        if (!made.events) { notifyError(QStringLiteral("“%1” has no notes to play").arg(title)); return; }
+        const QString name = title.simplified().left(80);
+        const QString sheet = MidiImport::makeSheet(name.isEmpty() ? QStringLiteral("Sheet from Trello") : name, made, options.keys, &why);
+        if (sheet.isEmpty()) { notifyError(why); return; }
+        noteCardImport(card, sheet, url);
+        SheetLibrary::instance().noteLoaded(card);
+        loadIntoAutoplayer(sheet, host, false);
+    });
 }
 
 void rename(const QString& id, QWidget* parent) {
@@ -345,8 +422,8 @@ void exportSheet(const QString& id, QWidget* parent) {
     QString base = e->name;
     base.replace(QRegularExpression(R"([\\/:*?"<>|])"), "");
     QString filter;
-    const QString textFilter = QStringLiteral("Plain text — notation only (*.txt)");
-    const QString jsonFilter = QStringLiteral("shhh sheet — keeps note settings and configuration (*.json)");
+    const QString textFilter = QStringLiteral("Plain text: notation only (*.txt)");
+    const QString jsonFilter = QStringLiteral("shhh sheet: keeps note settings and configuration (*.json)");
     QString path = QFileDialog::getSaveFileName(parent ? parent->window() : nullptr, QStringLiteral("Export sheet"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/" + base + ".json",
         jsonFilter + QStringLiteral(";;") + textFilter, &filter);
@@ -377,7 +454,7 @@ void exportSheet(const QString& id, QWidget* parent) {
         return;
     }
     if (format == SheetStore::Format::Text)
-        notifyInfo(QStringLiteral("Exported “%1” as text — notation only. Use .json to keep note settings and configuration.").arg(e->name), "download");
+        notifyInfo(QStringLiteral("Exported “%1” as text: notation only. Use .json to keep note settings and configuration.").arg(e->name), "download");
     else
         toast(QStringLiteral("Exported “%1” with its note settings").arg(e->name), "download");
 }
@@ -472,7 +549,7 @@ QString droppedText(const QMimeData* data) { return hasDroppedText(data) ? data-
 QString importDroppedText(const QString& text, QString* said) {
     const SheetText::Recognized rec = SheetText::recognize(text);
     if (!rec.ok()) {
-        const QString m = QStringLiteral("%1 — drop a sheet's notes, like  t y [uo] {asd}").arg(rec.reason);
+        const QString m = QStringLiteral("%1. Drop a sheet's notes, like  t y [uo] {asd}").arg(rec.reason);
         if (said) *said = m;
         notifyInfo(m, "sheets");
         return {};
@@ -491,7 +568,7 @@ QString importDroppedText(const QString& text, QString* said) {
     parts << QStringLiteral("%1 note%2").arg(rec.notes).arg(rec.notes == 1 ? "" : "s");
     if (rec.linesLeftOut) parts << QStringLiteral("%1 line%2 of words left out").arg(rec.linesLeftOut).arg(rec.linesLeftOut == 1 ? "" : "s");
     if (rec.errors) parts << QStringLiteral("%1 notation error%2 to fix").arg(rec.errors).arg(rec.errors == 1 ? "" : "s");
-    const QString m = QStringLiteral("Recognized a %1: “%2” — %3").arg(rec.kind == SheetText::Recognized::ShhhSheet ? QStringLiteral("shhh sheet") : QStringLiteral("sheet"),
+    const QString m = QStringLiteral("Recognized a %1: “%2”, %3").arg(rec.kind == SheetText::Recognized::ShhhSheet ? QStringLiteral("shhh sheet") : QStringLiteral("sheet"),
                                                                      r.name, parts.join(QStringLiteral(", ")));
     if (said) *said = m;
     if (rec.errors) notifyInfo(m, "sheets");
@@ -524,7 +601,7 @@ QString importAndLoad(const QStringList& paths, QWidget* parent, const std::func
         else failed << QStringLiteral("%1: %2").arg(file, r.message.isEmpty() ? QStringLiteral("couldn't be read") : r.message);
     }
     if (!unsupported.isEmpty())
-        notifyError(QStringLiteral("%1 can't be imported here — drop a MIDI file (.mid, .midi) or a text sheet (.txt)")
+        notifyError(QStringLiteral("%1 can't be imported here: drop a MIDI file (.mid, .midi) or a text sheet (.txt)")
                         .arg(unsupported.size() == 1 ? QStringLiteral("“%1”").arg(unsupported.first())
                                                      : QStringLiteral("%1 files").arg(unsupported.size())));
     for (const QString& f : failed) notifyError(f);
@@ -537,7 +614,7 @@ QString importAndLoad(const QStringList& paths, QWidget* parent, const std::func
         return {};
     }
     toast(imported == 1 ? QStringLiteral("“%1” imported and loaded").arg(name)
-                        : QStringLiteral("%1 sheets imported — “%2” is loaded").arg(imported).arg(name), "upload");
+                        : QStringLiteral("%1 sheets imported. “%2” is loaded").arg(imported).arg(name), "upload");
     return lastId;
 }
 

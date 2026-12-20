@@ -72,7 +72,7 @@ QString WorkspaceStore::saveLayout(const QString& name, const QJsonObject& layou
         return l.name;
     }
     if (m_layouts.size() >= kMaxLayouts) {
-        if (error) *error = QStringLiteral("You can keep up to %1 layouts — delete one first").arg(kMaxLayouts);
+        if (error) *error = QStringLiteral("You can keep up to %1 layouts: delete one first").arg(kMaxLayouts);
         return {};
     }
     m_layouts << SavedLayout{clean, QDateTime::currentDateTime(), layout};

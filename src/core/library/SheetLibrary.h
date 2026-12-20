@@ -86,7 +86,8 @@ public:
         View view = View::All;
         int category = -1;
         int format = -1;
-        static constexpr int kNoSheet = -2;
+        static constexpr int kQwerty = -2;
+        static constexpr int kMidi = -3;
         int source = -1;
         Sort sort = Sort::Relevance;
         bool copies = false;
@@ -118,6 +119,7 @@ public:
     QString mySheetFor(const QString& id) const;
     QString addToMySheets(const QString& id, QString* error = nullptr);
     void noteLoaded(const QString& id);
+    void clearRecent();
 
     bool busy() const { return m_job != nullptr; }
     struct Progress {
@@ -162,7 +164,6 @@ public:
 
     QString cachedImage(const QString& url) const;
     void fetchImage(const QString& url, QObject* context, std::function<void(const QString& path, const QString& error)> done);
-    QString imagePdf(const QString& imagePath, QString* error = nullptr) const;
 
     static std::function<Http::Response(const Http::Request&)> fetch;
     static int workers;

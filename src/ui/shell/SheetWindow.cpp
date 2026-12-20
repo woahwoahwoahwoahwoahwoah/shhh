@@ -151,7 +151,7 @@ void SheetWindow::sync() {
         close();
         return;
     }
-    setWindowTitle(QStringLiteral("%1 — shhh").arg(e->name));
+    setWindowTitle(QStringLiteral("%1 - shhh").arg(e->name));
     if (!m_editing && (m_editor->toPlainText() != e->text || m_name->text() != e->name)) {
         m_loading = true;
         m_name->setText(e->name);
@@ -184,7 +184,7 @@ bool SheetWindow::beginEdit() {
     if (m_editing) return true;
     if (!SheetStore::instance().claimEdit(m_id, this)) {
         m_lock->show();
-        notifyInfo("This sheet is being edited elsewhere — finish there first", "window");
+        notifyInfo("This sheet is being edited elsewhere: finish there first", "window");
         return false;
     }
     const SheetEntry* e = SheetStore::instance().find(m_id);

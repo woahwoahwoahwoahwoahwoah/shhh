@@ -20,7 +20,7 @@ void clearLayout(QLayout* layout);
 std::optional<QString> askText(QWidget* parent, const QString& title, const QString& label,
                                const QString& value, const QString& okText = QStringLiteral("OK"));
 bool confirm(QWidget* parent, const QString& title, const QString& text, const QString& detail,
-             const QString& yes, bool destructive = true);
+             const QString& yes, bool destructive = true, bool* dontAsk = nullptr);
 struct Choice {
     QString label;
     QString icon;
@@ -36,6 +36,8 @@ bool chooseSheetsFolder(QWidget* parent);
 bool resetSheetsFolder(QWidget* parent);
 
 bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go = true);
+void noteCardImport(const QString& card, const QString& sheet, const QString& url);
+void playCard(const QString& card, QWidget* parent);
 void rename(const QString& id, QWidget* parent);
 void remove(const QString& id, QWidget* parent);
 void exportSheet(const QString& id, QWidget* parent);

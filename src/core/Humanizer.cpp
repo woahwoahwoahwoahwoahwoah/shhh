@@ -167,7 +167,7 @@ QString noteLengthDescription(NoteLength mode) {
     switch (mode) {
     case NoteLength::Profile: return QStringLiteral("The playback profile's key hold (Settings › Playback): a short press.");
     case NoteLength::Fixed: return QStringLiteral("Every note is held for the length set here.");
-    case NoteLength::UntilNext: return QStringLiteral("Each note is held until just before the next one starts — smooth, connected playing.");
+    case NoteLength::UntilNext: return QStringLiteral("Each note is held until just before the next one starts: smooth, connected playing.");
     case NoteLength::AsWritten:
         return QStringLiteral("The length the sheet gives each note: an imported MIDI file's note lengths, else until the next note starts.");
     }

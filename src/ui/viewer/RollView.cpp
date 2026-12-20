@@ -1,4 +1,5 @@
 #include "RollView.h"
+#include "ui/Pacer.h"
 #include "PianoKeyboard.h"
 #include "ViewerStyle.h"
 #include "OctaveMarkPaint.h"
@@ -64,9 +65,10 @@ RollView::RollView(bool compact, QWidget* parent) : QWidget(parent), m_compact(c
         emit viewChanged();
     });
     auto& ap = Autoplayer::instance();
-    connect(&ap, &Autoplayer::progressChanged, this, &RollView::onPosition);
+    Pacer::onNotes(this, [this] { onPosition(); }, 16);
     connect(&ap, &Autoplayer::stateChanged, this, [this] { syncGlide(); update(); });
     connect(&ap, &Autoplayer::statusChanged, this, [this] { if (playbackShown()) update(); });
+    m_keysPacer = new Pacer(this, [this] { update(); }, 16);
     m_glide.setInterval(16);
     m_glide.setTimerType(Qt::PreciseTimer);
     connect(&m_glide, &QTimer::timeout, this, [this] {
@@ -184,7 +186,7 @@ void RollView::syncGlide() {
 void RollView::setKeyboard(bool on) {
     if (on == m_keyboard) return;
     m_keyboard = on;
-    if (on) connect(&SoundingKeys::instance(), &SoundingKeys::changed, this, qOverload<>(&QWidget::update), Qt::UniqueConnection);
+    if (on) connect(&SoundingKeys::instance(), &SoundingKeys::changed, this, [this] { m_keysPacer->ask(); });
     else disconnect(&SoundingKeys::instance(), &SoundingKeys::changed, this, nullptr);
     resizeEvent(nullptr);
     syncGlide();
@@ -230,12 +232,14 @@ void RollView::sync() {
     const auto& plan = m_doc->plan();
     int lo = 99, hi = -1;
     QVector<int> gaps;
+    m_longestMs = 2500;
     for (const auto& n : plan.notes) {
         for (QChar c : n.display) {
             const int p = Notation::pitchOf(c);
             if (p >= 0) { lo = std::min(lo, p); hi = std::max(hi, p); }
         }
         if (n.index > 0) gaps << n.gapMs;
+        m_longestMs = std::max<qint64>(m_longestMs, n.durationMs + 100);
     }
     if (hi < 0) { lo = 24; hi = 36; }
     m_minPitch = std::max(0, lo - 2);
@@ -547,9 +551,7 @@ void RollView::paintEvent(QPaintEvent*) {
         return {};
     };
     const double heightFactor = style.density == ViewerStyle::Roomy ? 0.62 : style.density == ViewerStyle::Compact ? 1.0 : 0.9;
-    qint64 longest = 2500;
-    for (const Timing::NotePlan& n : plan.notes) longest = std::max<qint64>(longest, n.durationMs + 100);
-    auto first = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - longest,
+    auto first = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - m_longestMs,
                                   [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
     const double dragDx = m_drag == Drag::Move ? m_dragMs * m_pxPerSec / 1000.0 : 0;
     QHash<int, double> keyUp;

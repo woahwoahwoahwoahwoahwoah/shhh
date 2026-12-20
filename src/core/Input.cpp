@@ -93,38 +93,6 @@ QString foregroundExe() {
 #endif
 }
 
-bool isWindow(quintptr handle) {
-#ifdef Q_OS_WIN
-    return handle && IsWindow(reinterpret_cast<HWND>(handle));
-#else
-    Q_UNUSED(handle);
-    return false;
-#endif
-}
-
-quintptr findTarget(const QString& exe, const QString& title, quintptr prefer) {
-#ifdef Q_OS_WIN
-    if (exe.isEmpty()) return 0;
-    if (prefer && IsWindow(reinterpret_cast<HWND>(prefer))) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(reinterpret_cast<HWND>(prefer), &pid);
-        if (pid && processName(pid).compare(exe, Qt::CaseInsensitive) == 0) return prefer;
-    }
-    quintptr byExe = 0;
-    for (const WindowInfo& w : list()) {
-        if (w.exe.compare(exe, Qt::CaseInsensitive) != 0) continue;
-        if (!title.isEmpty() && w.title == title) return w.handle;
-        if (!byExe) byExe = w.handle;
-    }
-    return byExe;
-#else
-    Q_UNUSED(exe);
-    Q_UNUSED(title);
-    Q_UNUSED(prefer);
-    return 0;
-#endif
-}
-
 bool foregroundIsSelf() {
 #ifdef Q_OS_WIN
     DWORD pid = 0;
@@ -288,7 +256,7 @@ void KeySender::report(Event::Kind kind, const QString& keys) {
     {
         QMutexLocker lock(&m_mutex);
         first = m_events.isEmpty();
-        m_events << Event{kind, keys, PlaybackThread::nowUs(), m_window};
+        m_events << Event{kind, keys, PlaybackThread::nowUs()};
     }
     if (first) QMetaObject::invokeMethod(this, &KeySender::deliver, Qt::QueuedConnection);
 }
@@ -305,7 +273,7 @@ void KeySender::deliver() {
             switch (e.kind) {
             case Event::Down: emit pressedKeys(e.keys, e.atUs / 1000); break;
             case Event::Up: for (const QChar c : e.keys) emit releasedKey(c, e.atUs / 1000); break;
-            case Event::Sent: sent << e.keys; sentTo << e.to; sentAt << e.atUs; break;
+            case Event::Sent: sent << e.keys; sentAt << e.atUs; break;
             }
         }
     }
@@ -319,12 +287,6 @@ int KeySender::press(const QString& keys, int holdMs, quint64* generation, const
     thread.run([&] { n = pressNow(keys, holdMs, generation, each, notes, velocities, realKeys); });
     if (QThread::currentThread() == this->thread()) deliver();
     return n;
-}
-
-QString KeySender::lastError() const {
-    QString e;
-    PlaybackThread::instance().run([&] { e = m_lastError; });
-    return e;
 }
 
 int KeySender::waitFor(int key, int holdMs, const QVector<int>& each) {
@@ -351,7 +313,6 @@ void KeySender::sound(const QString& keys, int holdMs, quint64 generation, const
 
 int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
                         const QVector<int>& notes, const QVector<int>& velocities, bool realKeys) {
-    m_lastError.clear();
     const qint64 now = PlaybackThread::nowUs();
     const MidiDevices* const midi = MidiDevices::made();
     if (simulate || (!realKeys && midi && midi->keysOff())) {
@@ -394,7 +355,6 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
         sound(keys, holdMs, gen, each, notes, velocities, now);
         return int(keys.size());
     }
-    if (m_window) return postPress(keys, holdMs, generation, each, notes, velocities);
 #ifdef Q_OS_WIN
     DWORD tid = 0;
     if (HWND fg = GetForegroundWindow()) tid = GetWindowThreadProcessId(fg, nullptr);
@@ -418,15 +378,15 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
         if (mods & 0x06) continue;
         const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, hkl));
         if (!scan) continue;
-        if (noDoubles && m_down.contains(scan) && !m_downIn.value(scan) && m_downChar.value(scan) == ch) {
+        if (noDoubles && m_down.contains(scan) && m_downChar.value(scan) == ch) {
             const qint64 due = now + waitFor(i, holdMs, each) * 1000LL;
             if (due > m_downUntil.value(scan)) kept.push_back({scan, due});
             ++doubled;
             continue;
         }
         if (m_down.contains(scan)) {
-            if (m_downIn.value(scan)) liftKey(scan);
-            else { inputs.push_back(scanInput(scan, true)); restruck << m_downChar.value(scan, ch); }
+            inputs.push_back(scanInput(scan, true));
+            restruck << m_downChar.value(scan, ch);
         }
         const bool shift = (mods & 0x01) != 0;
         if (shift && !shiftHeld) inputs.push_back(scanInput(shiftScan, false));
@@ -445,8 +405,6 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
     for (int i = 0; i < int(pressed.size()); ++i) {
         const WORD scan = pressed[i];
         m_down.insert(scan, gen);
-        m_downIn.remove(scan);
-        m_downVk.remove(scan);
         m_downChar.insert(scan, chars[i]);
         const qint64 due = now + waits.value(scan) * 1000LL;
         m_downUntil.insert(scan, due);
@@ -470,95 +428,13 @@ int KeySender::pressNow(const QString& keys, int holdMs, quint64* generation, co
 #endif
 }
 
-int KeySender::postPress(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
-                         const QVector<int>& notes, const QVector<int>& velocities) {
-#ifdef Q_OS_WIN
-    const qint64 now = PlaybackThread::nowUs();
-    const HWND w = reinterpret_cast<HWND>(m_window.load());
-    if (!IsWindow(w)) { m_lastError = QStringLiteral("the window was closed"); return 0; }
-    const HKL hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, nullptr));
-    QVector<QPair<WORD, BYTE>> pressed;
-    QHash<WORD, int> waits;
-    QString chars;
-    QVector<QPair<WORD, qint64>> kept;
-    int doubled = 0;
-    for (int i = 0; i < keys.size(); ++i) {
-        const QChar ch = keys[i];
-        const SHORT scanResult = VkKeyScanExW(wchar_t(ch.unicode()), hkl);
-        if (scanResult == -1) continue;
-        const BYTE vk = LOBYTE(scanResult);
-        if (HIBYTE(scanResult) & 0x06) continue;
-        const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, hkl));
-        if (!scan) continue;
-        if (noDoubles && m_down.contains(scan) && m_downIn.value(scan) == m_window && m_downChar.value(scan) == ch) {
-            const qint64 due = now + waitFor(i, holdMs, each) * 1000LL;
-            if (due > m_downUntil.value(scan)) kept.push_back({scan, due});
-            ++doubled;
-            continue;
-        }
-        if (m_down.contains(scan)) liftKey(scan);
-        const LPARAM down = 1 | (LPARAM(scan) << 16);
-        const bool shifted = (HIBYTE(scanResult) & 0x01) != 0;
-        const WORD shiftScan = WORD(MapVirtualKeyExW(VK_SHIFT, MAPVK_VK_TO_VSC, hkl));
-        const LPARAM shiftDown = 1 | (LPARAM(shiftScan) << 16), shiftUp = shiftDown | (1LL << 30) | (1LL << 31);
-        const bool posted = shifted ? PostMessageW(w, WM_KEYDOWN, VK_SHIFT, shiftDown) && PostMessageW(w, WM_CHAR, WPARAM(ch.unicode()), down)
-                                          && PostMessageW(w, WM_KEYUP, VK_SHIFT, shiftUp)
-                                    : PostMessageW(w, WM_KEYDOWN, vk, down);
-        if (!posted) {
-            const DWORD err = GetLastError();
-            m_lastError = err == ERROR_ACCESS_DENIED
-                ? QStringLiteral("Windows won't let shhh send keys to it (it runs as administrator — run shhh as administrator too, or keep it in front)")
-                : QStringLiteral("Windows refused the keys (error %1)").arg(err);
-            break;
-        }
-        pressed.push_back({scan, shifted ? BYTE(0) : vk});
-        waits[scan] = std::max(waits.value(scan), waitFor(i, holdMs, each));
-        chars += ch;
-    }
-    if (pressed.isEmpty() && !doubled) return 0;
-    const quint64 gen = ++m_generation;
-    if (generation) *generation = gen;
-    for (const auto& [scan, due] : kept) {
-        m_down.insert(scan, gen);
-        m_downUntil.insert(scan, due);
-        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan = scan, gen] { release(scan, gen); });
-    }
-    for (int i = 0; i < pressed.size(); ++i) {
-        const auto [scan, vk] = pressed[i];
-        m_down.insert(scan, gen);
-        m_downIn.insert(scan, m_window);
-        m_downVk.insert(scan, vk);
-        m_downChar.insert(scan, chars[i]);
-        const qint64 due = now + waits.value(scan) * 1000LL;
-        m_downUntil.insert(scan, due);
-        PlaybackThread::instance().at(due, PlaybackThread::Release, [this, scan, gen] { release(scan, gen); });
-    }
-    counted();
-    if (!chars.isEmpty()) report(Event::Down, chars);
-    sound(keys, holdMs, gen, each, notes, velocities, now);
-    return int(pressed.size()) + doubled;
-#else
-    Q_UNUSED(keys);
-    Q_UNUSED(holdMs);
-    Q_UNUSED(generation);
-    return 0;
-#endif
-}
-
 void KeySender::liftKey(quint16 scan) {
 #ifdef Q_OS_WIN
-    const quintptr in = m_downIn.take(scan);
-    const quint8 vk = m_downVk.take(scan);
     const QChar ch = m_downChar.take(scan);
     m_down.remove(scan);
     m_downUntil.remove(scan);
-    if (in) {
-        if (vk && IsWindow(reinterpret_cast<HWND>(in)))
-            PostMessageW(reinterpret_cast<HWND>(in), WM_KEYUP, vk, LPARAM(1 | (LPARAM(scan) << 16) | (1LL << 30) | (1LL << 31)));
-    } else {
-        INPUT up = scanInput(scan, true);
-        SendInput(1, &up, sizeof(INPUT));
-    }
+    INPUT up = scanInput(scan, true);
+    SendInput(1, &up, sizeof(INPUT));
     counted();
     if (!ch.isNull()) report(Event::Up, ch);
 #else

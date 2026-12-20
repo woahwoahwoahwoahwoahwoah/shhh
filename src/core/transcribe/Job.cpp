@@ -291,7 +291,7 @@ void Job::runPages() {
             }
             m_record.pages = QList<int>(m_read.begin(), m_read.end());
             if (m_read.isEmpty()) {
-                fail(Stage::Staves, QStringLiteral("No music staves were found on %1. If it's sheet music, it may be too faint or too small to read — "
+                fail(Stage::Staves, QStringLiteral("No music staves were found on %1. If it's sheet music, it may be too faint or too small to read: "
                                                    "try Fine detail, or a better scan.")
                                         .arg(pages.size() == 1 ? QStringLiteral("the page") : QStringLiteral("any of the pages")));
                 return;
@@ -342,7 +342,7 @@ void Job::runEngine(const QString& input, const QString& output, const EngineOpt
             {"HEADS", "note heads"}, {"STEMS", "stems and heads together"}, {"REDUCTION", "settling conflicts"}, {"CUE_BEAMS", "small notes"},
             {"TEXTS", "text"}, {"MEASURES", "measures"}, {"CHORDS", "chords"}, {"CURVES", "ties, slurs and hairpins"},
             {"SYMBOLS", "rests, accidentals, dots and other signs"}, {"LINKS", "linking the symbols"}, {"RHYTHMS", "rhythm"}, {"PAGE", "finishing the page"}};
-        set(Stage::Recognize, StageState::Running, QStringLiteral("%1Page %2 of %3 — %4").arg(what).arg(page).arg(pages).arg(words.value(name, name.toLower())));
+        set(Stage::Recognize, StageState::Running, QStringLiteral("%1Page %2 of %3: %4").arg(what).arg(page).arg(pages).arg(words.value(name, name.toLower())));
     });
     connect(m_engineRun, &Engine::finished, this, [done](const EngineResult& r) { done(r); });
     QString err;
@@ -567,7 +567,7 @@ bool buildScore(const QStringList& musicXml, const QString& bookPath, const Reco
     QString err;
     if (!readMusicXmlFiles(musicXml, settings.readOptions(), &s, &err)) { if (error) *error = err; return false; }
     if (s.notes.isEmpty()) {
-        if (error) *error = QStringLiteral("The recognizer found staves but no notes it could read. The print may be too small or unclear — "
+        if (error) *error = QStringLiteral("The recognizer found staves but no notes it could read. The print may be too small or unclear: "
                                            "try Fine detail.");
         return false;
     }

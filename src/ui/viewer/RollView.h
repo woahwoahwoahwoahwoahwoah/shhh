@@ -6,6 +6,7 @@
 class SheetDocument;
 class QScrollBar;
 class Tween;
+class Pacer;
 
 class RollView : public QWidget {
     Q_OBJECT
@@ -104,6 +105,8 @@ private:
     bool m_showDelays = true;
     bool m_keyboard = false;
     QTimer m_glide;
+    Pacer* m_keysPacer = nullptr;
+    qint64 m_longestMs = 2500;
     void syncGlide();
     bool keysLeft() const;
     double m_pxPerSec = 120;

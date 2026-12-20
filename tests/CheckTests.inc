@@ -332,7 +332,7 @@ static void testAudioCheck(const QString& tmp) {
         const Transcription t = applyLikely(read, f, &applied);
         const Score2 s = scoreOf(t.notes, expected);
         std::printf("  checked %d notes in %lld ms: %d suggestions, %d applied\n", int(read.notes.size()), ms, int(f.size()), applied);
-        for (const Finding& x : f) std::printf("    %.2f %s — %s\n", x.sure, qPrintable(x.title), qPrintable(x.why));
+        for (const Finding& x : f) std::printf("    %.2f %s: %s\n", x.sure, qPrintable(x.title), qPrintable(x.why));
         show("as read, likely ones applied", s, int(expected.size()));
         CHECK(s.f1 > asRead.f1 + 0.05);
         CHECK(last == 1.0);
@@ -542,7 +542,7 @@ static void testScoreCheck(const QString& tmp) {
         int loose = 0;
         for (const Measure& m : s.measures) loose += int(m.loose.size());
         std::printf("  %-20s F1 %.4f → %.4f · %d suggestions, %d applied, %d heads left out, %lld ms\n", qPrintable(name), f1(a), f1(b), int(found.size()), applied, loose, ms);
-        for (const Finding& f : found) std::printf("    %.2f %s — %s [%s]\n", f.sure, qPrintable(f.title), qPrintable(f.why), qPrintable(f.fix));
+        for (const Finding& f : found) std::printf("    %.2f %s: %s [%s]\n", f.sure, qPrintable(f.title), qPrintable(f.why), qPrintable(f.fix));
         CHECK(f1(b) >= f1(a) - 1e-9);
         before += f1(a);
         after += f1(b);

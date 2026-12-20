@@ -16,10 +16,32 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 
 namespace {
 QString collectionIcon(const Collection& c) {
     return c.id == CollectionStore::kFavorites ? "star" : c.id == CollectionStore::kRecentImports ? "upload" : "layers";
+}
+
+SteadyScroll* fixedList(const char* name, QVBoxLayout** list) {
+    auto* scroll = new SteadyScroll;
+    scroll->setObjectName(QString::fromLatin1(name));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->viewport()->setAutoFillBackground(false);
+    auto* host = new QWidget;
+    auto* outer = new QVBoxLayout(host);
+    outer->setContentsMargins(0, 0, 6, 0);
+    outer->setSpacing(0);
+    *list = new QVBoxLayout;
+    (*list)->setSpacing(2);
+    outer->addLayout(*list);
+    outer->addStretch(1);
+    scroll->setWidget(host);
+    host->setAutoFillBackground(false);
+    return scroll;
 }
 
 class CollectionRow : public Interactive {
@@ -168,7 +190,7 @@ CollectionsPage::CollectionsPage()
     : Page("collections", "Collections", "Group sheets your way. A sheet can be in several collections without being copied.") {
     m_search = new QLineEdit;
     m_search->setObjectName("collectionSearch");
-    m_search->setPlaceholderText("Search collections and the sheets in them — by name, author or tag");
+    m_search->setPlaceholderText("Search collections and the sheets in them, by name, author or tag");
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Icons::icon("search", Theme::p().text2, 18), QLineEdit::LeadingPosition);
     m_search->setFont(uiFont(15));
@@ -195,7 +217,9 @@ CollectionsPage::CollectionsPage()
     connect(create, &QAbstractButton::clicked, this, [this] { createCollection(); });
     header()->add(create);
 
-    auto* row = new ResponsiveRow(900, 16);
+    m_row = new ResponsiveRow(900, 16);
+    auto* row = m_row;
+    connect(m_row, &ResponsiveRow::directionChanged, this, [this] { QTimer::singleShot(0, this, &CollectionsPage::fitLists); });
     auto* left = new QWidget;
     left->setMinimumWidth(240);
     auto* lv = new QVBoxLayout(left);
@@ -203,7 +227,8 @@ CollectionsPage::CollectionsPage()
     lv->setSpacing(12);
     lv->addWidget(new SectionLabel("Collections"));
     auto* listCard = new Card(QMargins(8, 8, 8, 8), false, 2);
-    m_collections = listCard->body();
+    m_collectionScroll = fixedList("collectionList", &m_collections);
+    listCard->body()->addWidget(m_collectionScroll);
     lv->addWidget(listCard);
     lv->addStretch(1);
     row->box()->addWidget(left, 2);
@@ -268,13 +293,18 @@ CollectionsPage::CollectionsPage()
     m_add = new Button("Add sheets", "plus", Button::Secondary, true);
     connect(m_add, &QAbstractButton::clicked, this, &CollectionsPage::addSheets);
     head->addWidget(m_add, 0, Qt::AlignTop);
+    m_clearImports = new Button("Clear list", "trash", Button::Ghost, true);
+    m_clearImports->setObjectName("collectionClearImports");
+    m_clearImports->setToolTip("Empty Recently imported. The sheets stay in your library");
+    connect(m_clearImports, &QAbstractButton::clicked, this, [] {
+        CollectionStore::instance().clearRecentImports();
+        toast("Recently imported is empty. Your sheets are still in your library", "trash");
+    });
+    head->addWidget(m_clearImports, 0, Qt::AlignTop);
     card->body()->addLayout(head);
     card->body()->addSpacing(14);
-    auto* list = new QWidget;
-    m_sheets = new QVBoxLayout(list);
-    m_sheets->setContentsMargins(0, 0, 0, 0);
-    m_sheets->setSpacing(2);
-    card->body()->addWidget(list);
+    m_sheetScroll = fixedList("collectionSheets", &m_sheets);
+    card->body()->addWidget(m_sheetScroll);
     rv->addWidget(card);
     rv->addStretch(1);
     row->box()->addWidget(right, 3);
@@ -289,6 +319,21 @@ CollectionsPage::CollectionsPage()
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] { m_rebuild.start(); });
     connect(&Bus::instance(), &Bus::openCollection, this, &CollectionsPage::select);
     rebuild();
+}
+
+void CollectionsPage::resizeEvent(QResizeEvent* e) {
+    Page::resizeEvent(e);
+    QTimer::singleShot(0, this, &CollectionsPage::fitLists);
+}
+
+void CollectionsPage::fitLists() {
+    constexpr int pageBottom = 48;
+    const bool beside = m_row->horizontal();
+    auto room = [this](const QWidget* list, int cardBottom) {
+        return viewport()->height() - list->mapTo(widget(), QPoint()).y() - cardBottom - pageBottom;
+    };
+    m_collectionScroll->setFixedHeight(beside ? std::max(kListMin, room(m_collectionScroll, 8)) : kListMin);
+    m_sheetScroll->setFixedHeight(beside ? std::max(kListMin, room(m_sheetScroll, 16)) : kListStacked);
 }
 
 void CollectionsPage::select(const QString& id) {
@@ -328,6 +373,8 @@ bool CollectionsPage::sheetMatches(const SheetEntry& e) const {
 }
 
 void CollectionsPage::rebuild() {
+    const int listAt = m_collectionScroll->verticalScrollBar()->value();
+    const int sheetsAt = m_shown == m_current ? m_sheetScroll->verticalScrollBar()->value() : 0;
     Library::clearLayout(m_collections);
     const auto all = CollectionStore::instance().all();
     if (CollectionStore::instance().find(m_current).id.isEmpty()) m_current = CollectionStore::kFavorites;
@@ -363,7 +410,7 @@ void CollectionsPage::rebuild() {
         m_collections->addWidget(none);
     } else if (!userHeading && m_query.isEmpty()) {
         m_collections->addSpacing(8);
-        auto* hint = makeLabel("Make your own — Practice, Classical, Personal… — with New collection.", 12, QFont::Normal, "3", true);
+        auto* hint = makeLabel("Make your own (Practice, Classical, Personal…) with New collection.", 12, QFont::Normal, "3", true);
         hint->setContentsMargins(8, 4, 8, 6);
         m_collections->addWidget(hint);
     }
@@ -372,6 +419,12 @@ void CollectionsPage::rebuild() {
                                              : n == 0 ? QStringLiteral("No matches")
                                                       : QStringLiteral("%1 matching collection%2").arg(n).arg(n == 1 ? "" : "s"));
     rebuildSheets();
+    m_shown = m_current;
+    QTimer::singleShot(0, this, [this, listAt, sheetsAt] {
+        fitLists();
+        m_collectionScroll->verticalScrollBar()->setValue(listAt);
+        m_sheetScroll->verticalScrollBar()->setValue(sheetsAt);
+    });
 }
 
 void CollectionsPage::rebuildSheets() {
@@ -394,6 +447,7 @@ void CollectionsPage::rebuildSheets() {
         }
     }
     m_add->setVisible(c.id != CollectionStore::kRecentImports);
+    m_clearImports->setVisible(c.id == CollectionStore::kRecentImports && !c.sheetIds.isEmpty());
     m_add->setText(c.id == CollectionStore::kFavorites ? "Add favorites" : "Add sheets");
 
     if (c.sheetIds.isEmpty()) {
@@ -421,7 +475,7 @@ void CollectionsPage::rebuildSheets() {
         load->setToolTip(QStringLiteral("Load “%1” into the Autoplayer").arg(e->name));
         connect(load, &QAbstractButton::clicked, this, [this, sid] { Library::loadIntoAutoplayer(sid, this); });
         line->addWidget(load, 0, Qt::AlignVCenter);
-        auto* copy = new IconButton("copy", QStringLiteral("Copy sheet — “%1”").arg(e->name), 30, 15);
+        auto* copy = new IconButton("copy", QStringLiteral("Copy sheet: “%1”").arg(e->name), 30, 15);
         copy->setObjectName("copy-" + sid);
         connect(copy, &QAbstractButton::clicked, this, [sid] { Library::copySheet(sid); });
         line->addWidget(copy, 0, Qt::AlignVCenter);

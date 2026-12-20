@@ -39,6 +39,9 @@ public:
     qint64 elapsedMs() const { return m_clock.isValid() ? m_clock.elapsed() : 0; }
 
     static QStringList steps();
+    static constexpr int kStepLimitSeconds = 3600;
+    static QStringList arguments(const QString& input, const QString& outputFolder, const EngineOptions& options, bool readText);
+    static QString problemIn(const QString& logMessage);
 
 signals:
     void progress(int page, int pages, int step, const QString& stepName);

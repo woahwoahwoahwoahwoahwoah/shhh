@@ -34,7 +34,7 @@ QStringList choices(const QStringList& there, const QString& chosen, QStringList
     QStringList shown = there;
     if (!chosen.isEmpty() && !there.contains(chosen)) {
         names->append(chosen);
-        shown.append(chosen + QStringLiteral(" — not connected"));
+        shown.append(chosen + QStringLiteral(" (not connected)"));
     }
     return shown;
 }
@@ -74,7 +74,7 @@ MidiPanel::MidiPanel(const QString& prefix, QWidget* parent) : QWidget(parent), 
     };
     auto* refresh = new IconButton("refresh", QStringLiteral("Look for MIDI devices again (shhh also looks every 2 seconds)"), 26, 14);
     refresh->setObjectName(prefix + QStringLiteral("MidiRefresh"));
-    auto* virtualOuts = new IconButton("plus", QStringLiteral("Virtual outputs — a MIDI device of shhh's own that other apps can choose"), 26, 14);
+    auto* virtualOuts = new IconButton("plus", QStringLiteral("Virtual outputs: a MIDI device of shhh's own that other apps can choose"), 26, 14);
     virtualOuts->setObjectName(prefix + QStringLiteral("MidiVirtual"));
     row(QStringLiteral("MIDI Input"), QStringLiteral("keyboard"), m_in, m_inConnect, m_inState, m_inNote,
         QStringLiteral("A MIDI keyboard: with Bridge MIDI to QWERTY on, its notes are pressed as QWERTY keys"), refresh);
@@ -138,7 +138,7 @@ MidiPanel::MidiPanel(const QString& prefix, QWidget* parent) : QWidget(parent), 
         if (i < 0 || i >= m_inNames.size()) return;
         m.connectInput(m_inNames[i]);
         if (m.inputStatus() == MidiDevices::Status::Connected)
-            toast(m.inputToKeys() ? QStringLiteral("MIDI input: %1 — its notes press QWERTY keys").arg(m.inputName())
+            toast(m.inputToKeys() ? QStringLiteral("MIDI input: %1. Its notes press QWERTY keys").arg(m.inputName())
                                   : QStringLiteral("MIDI input: %1").arg(m.inputName()), "sound");
     });
     connect(m_outConnect, &QAbstractButton::clicked, this, [this] {
@@ -222,7 +222,7 @@ VirtualMidiDialog::VirtualMidiDialog(QWidget* parent) : QDialog(parent) {
     v->setContentsMargins(22, 20, 22, 18);
     v->setSpacing(10);
     v->addWidget(makeLabel(QStringLiteral("Virtual MIDI outputs"), 18, QFont::DemiBold, "1", false, true));
-    v->addWidget(makeLabel(QStringLiteral("A MIDI device of shhh's own, under a name you give it. Other apps — a piano game, a synthesizer — "
+    v->addWidget(makeLabel(QStringLiteral("A MIDI device of shhh's own, under a name you give it. Other apps (a piano game, a synthesizer) "
                                           "see it as a MIDI input and can choose it; choose it as the MIDI output here, and everything shhh "
                                           "plays goes to them: all 88 keys, chords, velocity, sustain. Your virtual outputs are made again "
                                           "each time shhh starts."),
@@ -263,7 +263,7 @@ VirtualMidiDialog::VirtualMidiDialog(QWidget* parent) : QDialog(parent) {
         if (MidiDevices::instance().createVirtual(name, &error)) {
             m_name->clear();
             m_error->hide();
-            toast(QStringLiteral("Virtual output “%1” created — other apps can choose it now").arg(name), "sound");
+            toast(QStringLiteral("Virtual output “%1” created. Other apps can choose it now").arg(name), "sound");
         } else {
             m_error->setText(error);
             m_error->show();

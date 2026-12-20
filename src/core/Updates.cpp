@@ -64,9 +64,9 @@ int compareVersions(const QString& a, const QString& b) {
 
 Result interpret(int status, const QByteArray& body, const QString& current) {
     Result r;
-    if (status == 0) { r.error = QStringLiteral("GitHub couldn't be reached — no internet connection, or it's blocked"); return r; }
+    if (status == 0) { r.error = QStringLiteral("GitHub couldn't be reached: no internet connection, or it's blocked"); return r; }
     if (status == 404) { r.kind = Result::NoRelease; return r; }
-    if (status == 403 || status == 429) { r.error = QStringLiteral("GitHub asked shhh to wait (too many requests) — try again later"); return r; }
+    if (status == 403 || status == 429) { r.error = QStringLiteral("GitHub asked shhh to wait (too many requests): try again later"); return r; }
     if (status < 200 || status >= 300) { r.error = QStringLiteral("GitHub answered with an error (%1)").arg(status); return r; }
     QJsonParseError err{};
     const QJsonObject o = QJsonDocument::fromJson(body, &err).object();

@@ -93,6 +93,7 @@ public:
     QString newId() const;
     void put(const Record& r);
     bool remove(const QString& id);
+    int clear();
     bool saveScore(const QString& id, const Score& score);
     bool loadScore(const QString& id, Score* score, QString* error = nullptr) const;
     QString midiPath(const QString& id) const;
@@ -108,6 +109,7 @@ private:
     TranscriptionStore();
     void save();
     void removeLeftovers();
+    void dropFiles(const QString& id);
     QVector<Record> m_records;
 };
 

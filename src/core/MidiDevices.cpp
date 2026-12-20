@@ -31,10 +31,10 @@ QStringList numbered(const QStringList& names) {
 QString winmmError(MMRESULT r, bool input) {
     switch (r) {
     case MMSYSERR_ALLOCATED:
-        return input ? QStringLiteral("Another app is using it — close that app (or its MIDI input), then connect again")
-                     : QStringLiteral("Another app is using it — close that app, then connect again");
+        return input ? QStringLiteral("Another app is using it: close that app (or its MIDI input), then connect again")
+                     : QStringLiteral("Another app is using it: close that app, then connect again");
     case MMSYSERR_BADDEVICEID:
-    case MMSYSERR_NODRIVER: return QStringLiteral("It isn't there anymore — plug it in, then connect again");
+    case MMSYSERR_NODRIVER: return QStringLiteral("It isn't there anymore: plug it in, then connect again");
     case MMSYSERR_NOMEM: return QStringLiteral("Windows ran out of memory for it");
     default: return QStringLiteral("Windows couldn't open it (error %1)").arg(r);
     }
@@ -145,7 +145,7 @@ public:
         return QStringLiteral("installed");
     }
     bool createVirtual(const QString& name, QString* error) override {
-        if (!m_vm.load()) { *error = QStringLiteral("The virtual MIDI driver isn't installed — install loopMIDI (free), then try again"); return false; }
+        if (!m_vm.load()) { *error = QStringLiteral("The virtual MIDI driver isn't installed: install loopMIDI (free), then try again"); return false; }
         if (m_ports.contains(name)) return true;
         const std::wstring wide = name.toStdWString();
         void* port = m_vm.create(wide.c_str(), &VirtualDriver::ignore, 0, 0, VirtualDriver::kParseTx | VirtualDriver::kTxOnly);
@@ -154,10 +154,10 @@ public:
             port = m_vm.create(wide.c_str(), &VirtualDriver::ignore, 0, 0, VirtualDriver::kParseTx | VirtualDriver::kBoth), err = port ? 0 : GetLastError();
         if (!port) {
             switch (err) {
-            case ERROR_ALREADY_EXISTS: *error = QStringLiteral("A MIDI device of this name already exists — choose another name"); break;
+            case ERROR_ALREADY_EXISTS: *error = QStringLiteral("A MIDI device of this name already exists: choose another name"); break;
             case ERROR_PATH_NOT_FOUND:
-            case ERROR_FILE_NOT_FOUND: *error = QStringLiteral("The virtual MIDI driver isn't running — reinstall loopMIDI, then try again"); break;
-            case ERROR_INVALID_NAME: *error = QStringLiteral("Windows won't take this name — try a shorter one, without special characters"); break;
+            case ERROR_FILE_NOT_FOUND: *error = QStringLiteral("The virtual MIDI driver isn't running: reinstall loopMIDI, then try again"); break;
+            case ERROR_INVALID_NAME: *error = QStringLiteral("Windows won't take this name: try a shorter one, without special characters"); break;
             case ERROR_OLD_WIN_VERSION: *error = QStringLiteral("The virtual MIDI driver needs a newer version of Windows"); break;
             case ERROR_TOO_MANY_SESS: *error = QStringLiteral("The driver can't make any more virtual devices"); break;
             case ERROR_ACCESS_DENIED:
@@ -292,7 +292,7 @@ void MidiDevices::look() {
         m_inOpen = false;
         if (onInputLost) PlaybackThread::instance().post([this] { if (onInputLost) onInputLost(); });
         m_inStatus = Status::Waiting;
-        m_inError = QStringLiteral("Disconnected — it connects again by itself when it's back");
+        m_inError = QStringLiteral("Disconnected. It connects again by itself when it's back");
         changedNow = true;
     } else if (!m_inOpen && m_inStatus == Status::Waiting && m_inputs.contains(m_inName)) {
         openInput();
@@ -303,7 +303,7 @@ void MidiDevices::look() {
     if (m_outOpen && !outThere) {
         closeOutputNow(true);
         m_outStatus = Status::Waiting;
-        m_outError = QStringLiteral("Disconnected — it connects again by itself when it's back");
+        m_outError = QStringLiteral("Disconnected. It connects again by itself when it's back");
         changedNow = true;
     } else if (!m_outOpen && m_outStatus == Status::Waiting && outThere) {
         openOutput();
@@ -343,7 +343,7 @@ void MidiDevices::openInput() {
     }
     if (!m_inputs.contains(m_inName)) {
         m_inStatus = Status::Waiting;
-        m_inError = QStringLiteral("Not connected to this PC — it connects by itself when it's plugged in");
+        m_inError = QStringLiteral("Not connected to this PC. It connects by itself when it's plugged in");
     } else {
         QString error;
         const bool ok = m_backend->openInput(m_inName, [this](int note, int velocity, bool down) {
@@ -393,8 +393,8 @@ void MidiDevices::openOutput() {
     const QString base = isVirtual ? m_outName.chopped(virtualSuffix().size()) : m_outName;
     if (isVirtual ? !m_virtualOpen.contains(base) : !m_outputs.contains(m_outName)) {
         m_outStatus = Status::Waiting;
-        m_outError = isVirtual ? QStringLiteral("This virtual output isn't open — create it again, or choose another output")
-                               : QStringLiteral("Not connected to this PC — it connects by itself when it's plugged in");
+        m_outError = isVirtual ? QStringLiteral("This virtual output isn't open: create it again, or choose another output")
+                               : QStringLiteral("Not connected to this PC. It connects by itself when it's plugged in");
     } else {
         QString error;
         bool ok = true;
@@ -460,7 +460,7 @@ bool MidiDevices::createVirtual(const QString& rawName, QString* error) {
     else if (name.size() > 31) err = QStringLiteral("31 characters at most (Windows lists no longer names)");
     else if (m_virtual.contains(name, Qt::CaseInsensitive)) err = QStringLiteral("You already have a virtual output of this name");
     else if (m_inputs.contains(name, Qt::CaseInsensitive) || m_outputs.contains(name, Qt::CaseInsensitive))
-        err = QStringLiteral("A MIDI device of this name already exists — choose another name");
+        err = QStringLiteral("A MIDI device of this name already exists: choose another name");
     else if (m_backend->createVirtual(name, &err)) {
         m_virtual << name;
         m_virtualOpen << name;
@@ -495,7 +495,7 @@ void MidiDevices::send(quint32 message) {
         ok = m_outVirtual ? m_backend->sendVirtual(m_outPort, message) : m_backend->send(message);
     }
     if (!ok) {
-        QMetaObject::invokeMethod(this, &MidiDevices::look, Qt::QueuedConnection);
+        if (!m_lookAsked.exchange(true)) QMetaObject::invokeMethod(this, [this] { m_lookAsked = false; look(); }, Qt::QueuedConnection);
         return;
     }
     const qint64 now = KeyListener::nowMs();

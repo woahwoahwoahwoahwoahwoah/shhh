@@ -125,7 +125,7 @@ private:
         m_rec->setKeyName(caps.isEmpty() ? QStringLiteral("None") : caps);
         m_reset->setEnabled(!keys.isDefault(m_id));
         m_remove->setEnabled(!d->required && !keys.get(m_id).isEmpty());
-        m_remove->setToolTip(d->required ? QStringLiteral("This one always has a shortcut — change it instead") : QStringLiteral("Remove this shortcut"));
+        m_remove->setToolTip(d->required ? QStringLiteral("This one always has a shortcut: change it instead") : QStringLiteral("Remove this shortcut"));
     }
     QString m_id;
     KeyRecorder* m_rec;
@@ -279,7 +279,7 @@ public:
     }
     void setCompact(bool on) {
         m_compact = on;
-        setToolTip(on ? QStringLiteral("%1 — %2").arg(text(), m_tip) : m_tip);
+        setToolTip(on ? QStringLiteral("%1: %2").arg(text(), m_tip) : m_tip);
         update();
     }
 protected:
@@ -372,7 +372,7 @@ QWidget* group(const QString& title, QWidget** cardBody = nullptr, QMargins padd
 }
 }
 
-SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh does, by category — themes included. Changes save as you make them.", 1160) {
+SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh does, by category, themes included. Changes save as you make them.", 1160) {
     auto& prefs = Preferences::instance();
     m_rebuildSoon.setSingleShot(true);
     m_rebuildSoon.setInterval(0);
@@ -384,7 +384,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         {"playhistory", "History", "history", "Whether your playing sessions are recorded, and how long they're kept."},
         {"workspace", "Workspace", "layout", "Where shhh opens, bringing back the last session, and window layouts."},
         {"configs", "Configurations", "layers", "Presets and their categories, and settings per sheet."},
-        {"shortcuts", "Keyboard Shortcuts", "keyboard", "The keys that play, restart, repeat and pause playback — and shhh's own shortcuts."},
+        {"shortcuts", "Keyboard Shortcuts", "keyboard", "The keys that play, restart, repeat and pause playback, and shhh's own shortcuts."},
         {"appearance", "Themes & Appearance", "appearance", "Pick or make a theme (its glass and background picture in the Theme Editor), the colors notes are drawn in, and motion."},
         {"playback", "Playback", "play", "How keys are pressed (playback profiles), looping the sheet and the start delay."},
         {"repeater", "Key Repeater", "repeat", "What holding a key down does in Manual playback."},
@@ -450,6 +450,11 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(askExit, &QAbstractButton::toggled, this, [](bool on) { Preferences::instance().setConfirmExit(on); });
     general->add(new SettingRow("Confirm before exiting",
         "Ask before Exit shhh closes everything. shhh always asks while listening or with unsaved edits.", askExit));
+    auto* askSwitch = new Toggle(prefs.confirmSwitch());
+    askSwitch->setObjectName("confirmSwitch");
+    connect(askSwitch, &QAbstractButton::toggled, this, [](bool on) { Preferences::instance().setConfirmSwitch(on); });
+    general->add(new SettingRow("Confirm before switching sheets",
+        "Ask before loading another sheet stops the one that's playing.", askSwitch));
     auto* open = new Button("Open folder", "folder", Button::Secondary);
     connect(open, &QAbstractButton::clicked, this, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::dataDir())); });
     general->add(new SettingRow("Data folder", QDir::toNativeSeparators(Paths::dataDir()), open));
@@ -499,7 +504,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
                               "In any app but shhh", "Only what shhh plays is recorded"});
         connect(own, &Dropdown::changed, this, [own] { Recorder::instance().setOwnKeys(Recorder::OwnKeys(own->currentIndex())); });
         general->add(new SettingRow("Recording your own keys",
-            "The recorder always records what shhh plays. The piano keys you play yourself are recorded too — where this says.", own));
+            "The recorder always records what shhh plays. The piano keys you play yourself are recorded too, where this says.", own));
         auto* floater = new Toggle(Recordings::showFloaterOnStart());
         floater->setObjectName("recorderShowFloater");
         connect(floater, &QAbstractButton::toggled, this, [](bool on) { Recordings::setShowFloaterOnStart(on); });
@@ -528,10 +533,10 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         on->setObjectName("desktopNotifications");
         connect(on, &QAbstractButton::toggled, this, [](bool v) {
             DesktopNotices::instance().setEnabled(v);
-            toast(v ? "Desktop notifications are on" : "Desktop notifications are off — notices show in shhh's window only", "bell");
+            toast(v ? "Desktop notifications are on" : "Desktop notifications are off: notices show in shhh's window only", "bell");
         });
         group->add(new SettingRow("Desktop notifications",
-            "While shhh's window isn't in front — minimized, in the tray, or behind your game — its notices (paused, stopped, "
+            "While shhh's window isn't in front (minimized, in the tray, or behind your game), its notices (paused, stopped, "
             "finished, the queue moving on, …) show in the corner of the screen instead. They never take the focus from your game; "
             "a click closes one. Off: they show in shhh's window only.", on));
         auto* stream = new Toggle(dn.streamable());
@@ -544,7 +549,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         });
         auto* streamRow = new SettingRow("Show in screen capture and streams",
             QStringLiteral("On (the default): recordings and streams show them, as they show your screen. Off: hidden from them where "
-                           "Windows can — %1").arg(DesktopNotices::captureNote()), stream);
+                           "Windows can: %1").arg(DesktopNotices::captureNote()), stream);
         group->add(streamRow);
         auto* test = new Button("Show one", "bell", Button::Secondary);
         test->setObjectName("desktopNotificationTest");
@@ -552,7 +557,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         connect(test, &QAbstractButton::clicked, this, [] {
             if (!DesktopNotices::instance().show(Bus::Info, QStringLiteral("This is how shhh's notifications look. They appear here while "
                                                                           "shhh's window isn't in front."), "bell", QStringLiteral("Notifications")))
-                notifyInfo("Desktop notifications are off — turn them on first", "bell");
+                notifyInfo("Desktop notifications are off: turn them on first", "bell");
         });
         group->add(new SettingRow("Try it", "Shows a notification in the corner of the screen now.", test));
         auto sync = [on, stream, test] {
@@ -595,7 +600,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
 
     auto* keys = new SettingsGroup("Keys");
     auto* startRow = new SettingRow("Start / Stop Autoplayer",
-        "Starts the Autoplayer from any window, as Start does, and stops it while it plays or counts down — never a second session. "
+        "Starts the Autoplayer from any window, as Start does, and stops it while it plays or counts down, never a second session. "
         "F1 by default.",
         new BindingEditor(Preferences::Action::Start));
     startRow->setObjectName("startKeyRow");
@@ -618,13 +623,13 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     keys->add(new SettingRow("Previous note plays it",
                              "On: the previous-note key goes back and plays that note, and playback carries on from there. "
                              "Off: it only moves back, and the next press plays it.", previousPlays));
-    m_pauseRow = new SettingRow("Pause / resume key", "Pauses playback and carries on from the same note, in either mode — the key "
+    m_pauseRow = new SettingRow("Pause / resume key", "Pauses playback and carries on from the same note, in either mode: the key "
                                 "the Autoplayer shows in Automatic playback.", new BindingEditor(Preferences::Action::Pause));
     keys->add(m_pauseRow);
     auto* consume = new Toggle(prefs.consumeTrigger());
     connect(consume, &QAbstractButton::toggled, this, [](bool on) { Preferences::instance().setConsumeTrigger(on); });
     keys->add(new SettingRow("Keep hotkeys from the game",
-                             "While notes are being sent, trigger and restart keys aren't passed on to the focused app — nor the Start key when it starts playing.", consume));
+                             "While notes are being sent, trigger and restart keys aren't passed on to the focused app, nor the Start key when it starts playing.", consume));
     place("shortcuts", keys);
     auto* builtIn = new SettingsGroup("shhh shortcuts");
     m_anchors.insert("appShortcuts", builtIn);
@@ -734,7 +739,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     });
     holding->add(new SettingRow("Holding a trigger key holds the note",
                                 "Manual playback: the note's keys stay down for as long as you hold the trigger key, and come up "
-                                "when you let go — like a real key, the last note of the sheet too. On by default. It comes before "
+                                "when you let go, like a real key, the last note of the sheet too. On by default. It comes before "
                                 "Note Configuration's note length; a trigger key the Key Repeater makes repeat when held repeats instead.", holdNote));
     auto* keepLength = new Toggle(prefs.holdNoteKeepsLength());
     keepLength->setObjectName("holdNoteKeepsLength");
@@ -752,7 +757,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* chordKeysRow = new SettingRow("Keep each chord key's own length",
                                         "Chords and groups from a MIDI file, a transcription or a recording: each key comes up when its own note ends, "
                                         "as the music has it. Off: all of them are held as long as the longest. Applies wherever a note "
-                                        "lasts as written — playing, the viewers and exported MIDI files. A sheet made by an earlier "
+                                        "lasts as written: playing, the viewers and exported MIDI files. A sheet made by an earlier "
                                         "version has one length for each chord: import its file again to have every key's.", chordKeys);
     holding->add(chordKeysRow);
     m_anchors.insert("chordKeyLengths", chordKeysRow);
@@ -761,11 +766,13 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         holdNote->setCheckedSilently(p.holdNote());
         keepLength->setCheckedSilently(p.holdNoteKeepsLength());
         chordKeys->setCheckedSilently(p.chordKeyLengths());
-        holdNote->setEnabled(!p.instantPress());
-        holdNote->setToolTip(p.instantPress() ? QStringLiteral("Off while Key presses is Instant (Autoplayer)") : QString());
-        keepRow->setEnabled(p.holdNote() && !p.instantPress());
+        const bool instant = Autoplayer::instance().instantPress();
+        holdNote->setEnabled(!instant);
+        holdNote->setToolTip(instant ? QStringLiteral("Off while Key presses is Instant (Autoplayer, Manual Mode)") : QString());
+        keepRow->setEnabled(p.holdNote() && !instant);
     };
     syncHolding();
+    connect(&Autoplayer::instance(), &Autoplayer::modeChanged, holding, syncHolding);
     connect(&prefs, &Preferences::changed, holding, syncHolding);
 
     QWidget* profilesCard = nullptr;
@@ -826,7 +833,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         }
     });
     auto* startDelayRow = new SettingRow("Start delay", "Automatic, with Scheduling on: Start waits this long, counting down, before playback "
-                             "begins — time to switch to your game. Pressing Start again starts at once. The Autoplayer's Schedule button "
+                             "begins: time to switch to your game. Pressing Start again starts at once. The Autoplayer's Schedule button "
                              "sets a one-off delay. Scheduling is turned on and off beside the Autoplayer's controls.", startDelay);
     more->add(startDelayRow);
     m_anchors.insert("startDelay", startDelayRow);
@@ -862,7 +869,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     });
     auto* inRangeRow = new SettingRow("Keep transposed notes in range",
                              "When Transpose or Octave pushes a note past the keyboard, it moves by whole octaves back into range "
-                             "instead of being left out — so the melody keeps every note, in its place. Notes already in range never "
+                             "instead of being left out, so the melody keeps every note, in its place. Notes already in range never "
                              "change. Applies to the Autoplayer, the Visual Viewer and the sheet editors.", inRange);
     more->add(inRangeRow);
     m_anchors.insert("keepInRange", inRangeRow);
@@ -871,7 +878,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         if (countdown->value() != p.autoCountdownSec()) { const QSignalBlocker b(countdown); countdown->setValue(p.autoCountdownSec()); }
         countdownRow->setEnabled(p.autoScheduling());
         startDelayRow->setEnabled(p.autoScheduling());
-        const QString off = p.autoScheduling() ? QString() : QStringLiteral("Scheduling is off — turn it on beside the Autoplayer's controls (Automatic)");
+        const QString off = p.autoScheduling() ? QString() : QStringLiteral("Scheduling is off: turn it on beside the Autoplayer's controls (Automatic)");
         countdownRow->setToolTip(off);
         startDelayRow->setToolTip(off);
         pauseStarts->setCheckedSilently(p.pauseKeyStarts());
@@ -900,11 +907,11 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     });
     anyKeys->add(new SettingRow("Play with any keys",
                                 "Manual playback: instead of only the trigger keys, the keys you press play the sheet. Keys pressed "
-                                "together are one press and play the next note or chord — with [qet] next, Q, I, P and S at once play "
+                                "together are one press and play the next note or chord: with [qet] next, Q, I, P and S at once play "
                                 "it, and F then plays e. While shhh listens, these keys don't reach the game. Off by default.", anyOn));
     auto* anySet = new Dropdown(AnyKeyInput::keySetNames(), AnyKeyInput::keySetNames().value(int(prefs.anyKeys().keys)), "keyboard");
     anySet->setObjectName("anyKeysSet");
-    anySet->setDescriptions({"The 61 note keys: every letter and digit.", "The 26 letters only — digits reach the game as usual.",
+    anySet->setDescriptions({"The 61 note keys: every letter and digit.", "The 26 letters only: digits reach the game as usual.",
                              "Only the keys you type in the box below."});
     connect(anySet, &Dropdown::changed, this, [anySet, changeAny] {
         const auto k = AnyKeyInput::KeySet(std::clamp(anySet->currentIndex(), 0, 2));
@@ -945,7 +952,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(anyAll, &QAbstractButton::toggled, this, [changeAny](bool on) { changeAny([on](AnyKeyInput& a) { a.needAll = on; }); });
     auto* anyAllRow = new SettingRow("A chord needs as many keys",
                                      "Off (the default): any press plays the next note, chord or run. On: a chord plays only when at least "
-                                     "as many keys as it has are pressed together — fewer are ignored, and shhh says so.", anyAll);
+                                     "as many keys as it has are pressed together; fewer are ignored, and shhh says so.", anyAll);
     anyKeys->add(anyAllRow);
     auto syncAny = [anyOn, anySet, anyCustom, anyWindow, anyAll, anySetRow, anyCustomRow, anyWindowRow, anyAllRow] {
         const AnyKeyInput& a = Preferences::instance().anyKeys();
@@ -966,8 +973,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     m_anchors.insert("presets", presets);
     auto* prc = static_cast<Card*>(presetsCard);
     auto* pIntro = new QHBoxLayout;
-    pIntro->addWidget(makeLabel("A preset keeps a combination of playback settings — mode, speed, both configuration profiles, the playback "
-                                "profile, pitch, loop and start delay — so you can switch between whole setups at once (Autoplayer, "
+    pIntro->addWidget(makeLabel("A preset keeps a combination of playback settings (mode, speed, both configuration profiles, the playback "
+                                "profile, pitch, loop and start delay) so you can switch between whole setups at once (Autoplayer, "
                                 "command palette).", 12, QFont::Normal, "3", true), 1);
     auto* savePreset = new Button("Save current", "plus", Button::Secondary, true);
     savePreset->setObjectName("savePreset");
@@ -1001,7 +1008,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(level, &SegmentedControl::changed, this, [](int i) { Preferences::instance().setDetailLevel(Preferences::DetailLevel(i)); });
     connect(&prefs, &Preferences::changed, level, [level] { level->setIndex(int(Preferences::instance().detailLevel()), false); });
     detail->add(new SettingRow("Settings shown", "Basic keeps things simple; Advanced and Expert show more of Note Configuration and the "
-                               "Visual Viewer. Switching only changes what you see — every setting keeps its value, and pages "
+                               "Visual Viewer. Switching only changes what you see: every setting keeps its value, and pages "
                                "change at once.", level));
     place("humanizer", detail);
     auto* human = new SettingsGroup("Note Configuration");
@@ -1010,7 +1017,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     original->setObjectName("settingsOriginalTiming");
     connect(original, &QAbstractButton::toggled, this, [](bool on) {
         Preferences::instance().setOriginalTiming(on);
-        toast(on ? "Playing the original timing — Note Configuration is off" : "Playing the configured timing", "sparkle");
+        toast(on ? "Playing the original timing: Note Configuration is off" : "Playing the configured timing", "sparkle");
     });
     connect(&prefs, &Preferences::changed, original, [original] { original->setCheckedSilently(Preferences::instance().originalTiming()); });
     human->add(new SettingRow("Play the original timing", "No Note Configuration at all: the sheet's own timing, to compare with the configured one.", original));
@@ -1142,7 +1149,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* keyLit = new SegmentedControl(ViewerStyle::keyHighlightNames(), int(vs.keyHighlight));
     keyLit->setObjectName("keyHighlight");
     connect(keyLit, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.keyHighlight = ViewerStyle::KeyHighlight(i); }); });
-    keysGroup->add(new SettingRow("Sounding keys", "Lit in the key light (below), or in the color of their note — notes, "
+    keysGroup->add(new SettingRow("Sounding keys", "Lit in the key light (below), or in the color of their note: notes, "
                                   "chord notes and run notes each in their syntax color.", keyLit));
     auto keyLightEditor = [this, changeStyle](const char* name, QColor ViewerStyle::* field, std::function<QColor()> shown) {
         auto* w = new QWidget;
@@ -1155,7 +1162,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         hex->setFont(sheetFont(12));
         hex->setAlignment(Qt::AlignCenter);
         hex->setValidator(new QRegularExpressionValidator(QRegularExpression("#?[0-9A-Fa-f]{0,6}"), hex));
-        hex->setToolTip("The exact color as #RRGGBB — type it and press Enter");
+        hex->setToolTip("The exact color as #RRGGBB: type it and press Enter");
         auto* swatch = new ColorSwatch(shown());
         swatch->setObjectName(name);
         auto* reset = new Button("Theme", "undo", Button::Ghost, true);
@@ -1289,7 +1296,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     for (const FloaterKind& k : fm.kinds()) {
         auto* open = new Button("Open", "plus", Button::Secondary, true);
         open->setObjectName("openFloater-" + k.id);
-        open->setToolTip(QStringLiteral("Open a %1 floater — each press opens another").arg(k.title));
+        open->setToolTip(QStringLiteral("Open a %1 floater. Each press opens another").arg(k.title));
         const QString kid = k.id;
         connect(open, &QAbstractButton::clicked, this, [kid] { FloaterManager::instance().open(kid); });
         floaters->add(new SettingRow(k.title, k.description, open));
@@ -1303,7 +1310,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     });
     auto* captureRow = new SettingRow("Hide from screen recordings",
                                       CaptureExclusion::supported()
-                                          ? QStringLiteral("Every floating viewer — open ones and new ones — stays on your screen but out of "
+                                          ? QStringLiteral("Every floating viewer (open ones and new ones) stays on your screen but out of "
                                                            "screenshots, recordings and streams. Each can still be changed on its own (⋯ menu); "
                                                            "a shield shows on the ones hidden, and if Windows refuses for one, it says so.")
                                           : CaptureExclusion::unsupportedReason(), hideNew);
@@ -1346,7 +1353,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         bh->addWidget(hide);
         bh->addWidget(show);
         floaters->add(new SettingRow("All floaters at once", "Hide all keeps them open, out of sight. Show all brings the hidden ones "
-                                     "back — or, when none are open, the ones Close all closed last.", both));
+                                     "back, or, when none are open, the ones Close all closed last.", both));
     }
     auto* closeAll = new Button("Close all", "x", Button::Ghost, true);
     closeAll->setObjectName("closeAllFloaters");
@@ -1440,7 +1447,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     nh->addWidget(fromFile);
     nh->addWidget(backupNow);
     auto* nowRow = new SettingRow("Back up now",
-        "Sheets with their details, collections, custom themes, playback history and settings — key bindings, profiles and "
+        "Sheets with their details, collections, custom themes, playback history and settings: key bindings, profiles and "
         "your dashboard included. Sheet version history isn't included.", now);
     bc->body()->addWidget(nowRow);
     auto* listHost = new QWidget;
@@ -1468,7 +1475,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         Autoplayer::instance().stop();
         QString err, safety;
         if (!Backups::instance().restore(path, &err, &safety)) { notifyError(err); return; }
-        toast("Backup restored — restarting", "archive");
+        toast("Backup restored: restarting", "archive");
         QTimer::singleShot(600, [] { emit Bus::instance().requestRestart(); });
     };
     connect(fromFile, &QAbstractButton::clicked, this, [this, restore] {
@@ -1600,7 +1607,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         mv->setSpacing(6);
         mv->addWidget(makeLabel("MIDI devices", 13, QFont::Medium, "1"));
         mv->addWidget(makeLabel("A MIDI output gets every note shhh plays, and no keys are pressed while one is connected. With Bridge MIDI "
-                                "to QWERTY, a MIDI keyboard presses QWERTY keys. The same devices as the Autoplayer's Session box › MIDI — a "
+                                "to QWERTY, a MIDI keyboard presses QWERTY keys. The same devices as the Autoplayer's Session box › MIDI; a "
                                 "change here shows there at once, and the other way around.", 12, QFont::Normal, "3", true));
         mv->addSpacing(6);
         mv->addWidget(new MidiPanel("settings"));
@@ -1612,8 +1619,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     m_anchors.insert("layouts", layouts);
     auto* lc = static_cast<Card*>(layoutsCard);
     auto* lIntro = new QHBoxLayout;
-    lIntro->addWidget(makeLabel("A layout keeps how the window and its panels are arranged — size and place, the sidebar, the floating viewer, "
-                                "dashboard sections, the Visual Viewer's panels — to switch between at once (the layout button at the top, "
+    lIntro->addWidget(makeLabel("A layout keeps how the window and its panels are arranged (size and place, the sidebar, the floating viewer, "
+                                "dashboard sections, the Visual Viewer's panels) to switch between at once (the layout button at the top, "
                                 "or the command palette).", 12, QFont::Normal, "3", true), 1);
     auto* saveLayout = new Button("Save current…", "plus", Button::Secondary, true);
     saveLayout->setObjectName("saveLayout");
@@ -1634,7 +1641,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     record->setObjectName("historyEnabled");
     connect(record, &QAbstractButton::toggled, this, [](bool on) {
         Preferences::instance().setHistoryEnabled(on);
-        toast(on ? "New sessions are recorded again" : "New sessions won't be recorded — your history is kept", "history");
+        toast(on ? "New sessions are recorded again" : "New sessions won't be recorded; your history is kept", "history");
     });
     historyGroup->add(new SettingRow("Record playing sessions",
                                      "Each time you play, the session (sheet, time, notes, settings) is added to Playback History, which "
@@ -1659,7 +1666,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         if (doomed > 0) toast(QStringLiteral("%1 older session%2 deleted").arg(doomed).arg(doomed == 1 ? "" : "s"), "trash");
     });
     historyGroup->add(new SettingRow("Keep sessions for",
-                                     "Sessions older than this are deleted automatically — when shhh starts, after each session and "
+                                     "Sessions older than this are deleted automatically, when shhh starts, after each session and "
                                      "every hour. For good: nothing is deleted.", keepFor));
     auto* openHistory = new Button("Open history", "arrow-up-right", Button::Secondary, true);
     openHistory->setObjectName("openPlaybackHistory");
@@ -1692,6 +1699,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         const auto& p = Preferences::instance();
         tray->setCheckedSilently(p.closeToTray());
         askExit->setCheckedSilently(p.confirmExit());
+        askSwitch->setCheckedSilently(p.confirmSwitch());
         consume->setCheckedSilently(p.consumeTrigger());
         loop->setCheckedSilently(p.loop());
         autoSave->setCheckedSilently(p.autoSave());
@@ -1838,7 +1846,7 @@ void SettingsPage::rebuildSheetConfig() {
         m_sheetKeep->setText(own ? QStringLiteral("Update with the current settings") : QStringLiteral("Keep with this sheet"));
         m_sheetForget->setEnabled(own);
     }
-    QStringList names{"Nothing — whatever is set", "The configuration at the time"};
+    QStringList names{"Nothing: whatever is set", "The configuration at the time"};
     m_defaultsKeys = {QString(), QStringLiteral("current")};
     for (const PlaybackPreset& p : PresetStore::instance().all()) {
         names << QStringLiteral("Preset: %1").arg(p.name);
@@ -1865,7 +1873,7 @@ void SettingsPage::rebuildRepeaterKeys() {
             if (on && !chosen.contains(vk)) chosen << vk;
             if (!on) chosen.removeAll(vk);
             if (chosen.isEmpty()) {
-                notifyInfo("At least one trigger key repeats — turn the Key Repeater off to stop all of them");
+                notifyInfo("At least one trigger key repeats: turn the Key Repeater off to stop all of them");
                 QTimer::singleShot(0, [] { emit Preferences::instance().changed(); });
                 return;
             }
@@ -1937,7 +1945,7 @@ void SettingsPage::rebuildPresets() {
             connect(use, &QAbstractButton::clicked, this, [id = p.id, name = p.name] {
                 const QStringList missing = PresetStore::instance().apply(id);
                 if (missing.isEmpty()) toast(QStringLiteral("Preset: %1").arg(name), "check");
-                else notifyInfo(QStringLiteral("Preset %1 applied, except %2 (deleted) — the current one was kept").arg(name, missing.join(", ")));
+                else notifyInfo(QStringLiteral("Preset %1 applied, except %2 (deleted): the current one was kept").arg(name, missing.join(", ")));
             });
             auto* file = new IconButton("folder", "Category: file this preset in a folder", 28, 14);
             file->setObjectName("presetFolder-" + p.id);

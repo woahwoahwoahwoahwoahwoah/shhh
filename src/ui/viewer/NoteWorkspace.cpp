@@ -1,4 +1,5 @@
 #include "NoteWorkspace.h"
+#include "ui/Pacer.h"
 #include "ui/components/SheetPitch.h"
 #include "ui/pages/Pages.h"
 #include "core/Autoplayer.h"
@@ -246,9 +247,9 @@ struct NoteWorkspace::Impl {
         redoBtn->setVisible(editing);
         if (toolBar) toolBar->setVisible(editing);
         if (pitchBtn) pitchBtn->setVisible(editing);
-        modeNote->setText(!editing ? QStringLiteral("Viewing — click a note to play from it. Turn on Edit to change notes.")
-                          : usingDraft() ? QStringLiteral("Editing a working copy — Save keeps your changes, Save as makes a new sheet.")
-                                         : QStringLiteral("Editing — Auto-save is on: changes are saved to the sheet as you make them."));
+        modeNote->setText(!editing ? QStringLiteral("Viewing: click a note to play from it. Turn on Edit to change notes.")
+                          : usingDraft() ? QStringLiteral("Editing a working copy: Save keeps your changes, Save as makes a new sheet.")
+                                         : QStringLiteral("Editing with Auto-save on: changes are saved to the sheet as you make them."));
         refreshSaveBar();
     }
     void buildNote();
@@ -332,10 +333,10 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         h->setSpacing(2);
         struct Def { RollView::Tool tool; const char* icon; const char* name; const char* tip; };
         const Def defs[] = {
-            {RollView::Tool::Add, "plus", "toolAdd", "Add — click among the notes to put a note there, on the row you click (Esc: back to selecting)"},
+            {RollView::Tool::Add, "plus", "toolAdd", "Add: click among the notes to put a note there, on the row you click (Esc: back to selecting)"},
             {RollView::Tool::Cut, "scissors", "toolCut",
-             "Cut — click a note to take it out, or one of the selected notes to take them all; Ctrl+V pastes them after the selection"},
-            {RollView::Tool::Delete, "trash", "toolDelete", "Delete — click a note to remove it, or one of the selected notes to remove them all"},
+             "Cut: click a note to take it out, or one of the selected notes to take them all; Ctrl+V pastes them after the selection"},
+            {RollView::Tool::Delete, "trash", "toolDelete", "Delete: click a note to remove it, or one of the selected notes to remove them all"},
         };
         for (const Def& def : defs) {
             auto* b = new IconButton(def.icon, def.tip, 28, 15);
@@ -353,7 +354,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(ap.mode()));
     d->mode->setObjectName("workspaceMode");
     d->mode->setToolTip("Automatic: shhh plays the sheet · Manual: you press a key for every note (each has its own note settings) · "
-                        "Natural: you play the sheet yourself and shhh follows — the notes turn as you play them");
+                        "Natural: you play the sheet yourself and shhh follows: the notes turn as you play them");
     connect(d->mode, &SegmentedControl::changed, this, [](int i) {
         Autoplayer::instance().setMode(Preferences::modeAt(i));
     });
@@ -697,7 +698,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         d->refreshTransport();
     });
     connect(&ap, &Autoplayer::stateChanged, this, [this] { d->refreshTransport(); });
-    connect(&ap, &Autoplayer::progressChanged, this, [this] { if (isVisible()) d->refreshTransport(); });
+    Pacer::onNotes(this, [this] { if (isVisible()) d->refreshTransport(); });
     connect(&ap, &Autoplayer::loopChanged, this, [this] { d->rebuildMarks.start(); });
     d->builtLevel = int(Preferences::instance().detailLevel());
     connect(&Preferences::instance(), &Preferences::changed, this, [this] {
@@ -1161,7 +1162,7 @@ void NoteWorkspace::Impl::askSpeedCurve() {
     v->setContentsMargins(22, 20, 22, 18);
     v->setSpacing(10);
     v->addWidget(makeLabel("Speed curve", 16, QFont::DemiBold));
-    v->addWidget(makeLabel("The selected notes go from one speed to another — speeding up, or slowing down to the end.",
+    v->addWidget(makeLabel("The selected notes go from one speed to another, speeding up, or slowing down to the end.",
                            12, QFont::Normal, "3", true));
     auto spin = [](int value) {
         auto* s = new QSpinBox;
@@ -1288,7 +1289,7 @@ void NoteWorkspace::Impl::buildNote() {
     noteBox->addLayout(head);
     const DelayProfile& prof = profile();
     if (editing) {
-        QStringList names = {"None — Configuration only"};
+        QStringList names = {"None: Configuration only"};
         QStringList ids = {QString()};
         for (const DelayProfile& p : DelayStore::instance().all()) { names << p.name; ids << p.id; }
         if (!prof.id.isEmpty() && !ids.contains(prof.id)) { names << prof.name; ids << prof.id; }
@@ -1316,7 +1317,7 @@ void NoteWorkspace::Impl::buildNote() {
             const QString id = profile().id;
             const DelayProfile* p = DelayStore::instance().find(id);
             m.add("New profile for this sheet", "plus", {}, [this] {
-                assign(DelayStore::instance().create(QStringLiteral("%1 — %2").arg(doc->name(), modeName())));
+                assign(DelayStore::instance().create(QStringLiteral("%1 (%2)").arg(doc->name(), modeName())));
             });
             if (p) {
                 m.add("Rename…", "pen", {}, [this, id] {
@@ -1342,7 +1343,7 @@ void NoteWorkspace::Impl::buildNote() {
                 if (nid.isEmpty()) { notifyError(err); return; }
                 assign(nid);
                 const DelayProfile* np = DelayStore::instance().find(nid);
-                toast(QStringLiteral("Imported — %1 of %2 note settings match this sheet")
+                toast(QStringLiteral("Imported: %1 of %2 note settings match this sheet")
                           .arg(DelayStore::matching(*np, doc->noteIds())).arg(np->notes.size()), "upload");
             });
             if (p) {
@@ -1428,7 +1429,7 @@ void NoteWorkspace::Impl::buildNote() {
     if (sel.size() == 1) {
         auto* text = new QLineEdit(doc->state().text.mid(ev.start, ev.length));
         text->setObjectName("noteText");
-        text->setToolTip("This note's notation — a key, a [chord] or a {run}. Press Enter to change it.");
+        text->setToolTip("This note's notation: a key, a [chord] or a {run}. Press Enter to change it.");
         QObject::connect(text, &QLineEdit::returnPressed, q, [this, text] { q->replaceNote(text->text()); });
         auto* line = new QHBoxLayout;
         line->addWidget(makeLabel("Notation", 12, QFont::Medium, "2"), 1);
@@ -1454,18 +1455,18 @@ void NoteWorkspace::Impl::buildNote() {
     edits->setSpacing(4);
     auto* ins = new Button("Insert…", "plus", Button::Ghost, true);
     ins->setObjectName("insertNotes");
-    ins->setToolTip("Insert notes after the selection  (Insert) — or press Ctrl+Q to put one note where the pointer is");
+    ins->setToolTip("Insert notes after the selection  (Insert), or press Ctrl+Q to put one note where the pointer is");
     QObject::connect(ins, &QAbstractButton::clicked, q, [this] {
         const auto text = Library::askText(q, "Insert notes", "Notes, e.g. a  [tu]  {asd}", {}, "Insert");
         if (text && !text->trimmed().isEmpty()) q->insertNotes(*text);
     });
     auto* del = new Button(sel.size() > 1 ? QStringLiteral("Delete %1").arg(sel.size()) : QStringLiteral("Delete"), "trash", Button::Ghost, true);
     del->setObjectName("deleteNotes");
-    del->setToolTip("Delete the selected notes from the sheet  (Del) — Undo brings them back");
+    del->setToolTip("Delete the selected notes from the sheet  (Del). Undo brings them back");
     QObject::connect(del, &QAbstractButton::clicked, q, [this] { q->deleteSelection(); });
     auto* cut = new Button("Cut", "scissors", Button::Ghost, true);
     cut->setObjectName("cutNotes");
-    cut->setToolTip("Cut the selected notes out of the sheet  (Ctrl+X) — Paste notes (Ctrl+V) puts them back after the selection");
+    cut->setToolTip("Cut the selected notes out of the sheet  (Ctrl+X). Paste notes (Ctrl+V) puts them back after the selection");
     QObject::connect(cut, &QAbstractButton::clicked, q, [this] { q->cutSelection(); });
     edits->addWidget(ins);
     edits->addWidget(cut);
@@ -1540,7 +1541,7 @@ void NoteWorkspace::Impl::buildNote() {
         auto* line = new QHBoxLayout;
         line->setSpacing(4);
         auto* l = makeLabel(own ? QStringLiteral("● ") + label : label, 12, own ? QFont::DemiBold : QFont::Medium, own ? "1" : "2");
-        l->setToolTip(own ? tip + QStringLiteral("\nSet for this note.") : tip + QStringLiteral("\nInherited — not set for this note."));
+        l->setToolTip(own ? tip + QStringLiteral("\nSet for this note.") : tip + QStringLiteral("\nInherited: not set for this note."));
         if (own) l->setProperty("own", true);
         w->setToolTip(tip);
         line->addWidget(l, 1);
@@ -1642,7 +1643,7 @@ void NoteWorkspace::Impl::buildNote() {
         velocity->setAlignment(Qt::AlignRight);
         velocity->setKeyboardTracking(false);
         field("Velocity", velocity,
-              "How hard the note plays on a MIDI output: 1 is the softest, 127 the hardest. It comes before everything else — the "
+              "How hard the note plays on a MIDI output: 1 is the softest, 127 the hardest. It comes before everything else: the "
               "Session box's velocity and a MIDI sheet's own. Default: as those decide.",
               shown.velocity >= 1, [](NoteOverride& o) { o.velocity = -1; });
         QObject::connect(velocity, &QSpinBox::valueChanged, q, [setter](int v) {
@@ -1885,7 +1886,7 @@ bool NoteWorkspace::moveSelection(int deltaMs, int semitones) {
             if (!blocks.isEmpty() && blocks.last().second == i - 1) blocks.last().second = i;
             else blocks.push_back({i, i});
         }
-        if (blocks.isEmpty() && semitones == 0) { notifyInfo("The first note always starts the sheet — move the notes after it instead"); return false; }
+        if (blocks.isEmpty() && semitones == 0) { notifyInfo("The first note always starts the sheet: move the notes after it instead"); return false; }
         int lo = INT_MIN, hi = INT_MAX;
         for (const auto& b : blocks) {
             lo = std::max(lo, -pl.notes[b.first].gapMs);
@@ -1944,7 +1945,7 @@ bool NoteWorkspace::shiftSheet(int semitones) {
     if (!d->structural(r, QStringLiteral("transpose sheet"), -1, 0)) return false;
     if (!sel.isEmpty()) d->roll->setSelection(QSet<int>(sel.begin(), sel.end()), primary, false);
     QString extra;
-    if (folded) extra = QStringLiteral(" — %1 key%2 moved by octaves to stay on the keyboard").arg(folded).arg(folded == 1 ? "" : "s");
+    if (folded) extra = QStringLiteral(", %1 key%2 moved by octaves to stay on the keyboard").arg(folded).arg(folded == 1 ? "" : "s");
     if (merged) extra += QStringLiteral(" (%1 now the same key as another in its chord, played once)").arg(merged);
     toast(QStringLiteral("The whole sheet %1%2").arg(what, extra), "sound");
     return true;
@@ -1968,7 +1969,7 @@ bool NoteWorkspace::deleteSelection() {
     const NoteEdit::Result r = NoteEdit::remove(d->doc->state().text, Preferences::instance().pitchShift(), QVector<int>(sel.begin(), sel.end()));
     const int next = std::min(sel.first(), total - int(sel.size()) - 1);
     if (!d->structural(r, sel.size() == 1 ? QStringLiteral("delete note") : QStringLiteral("delete notes"), next, 1)) return false;
-    toast(QStringLiteral("Deleted %1 note%2 — Ctrl+Z brings %3 back").arg(sel.size()).arg(sel.size() == 1 ? "" : "s", sel.size() == 1 ? "it" : "them"), "trash");
+    toast(QStringLiteral("Deleted %1 note%2. Ctrl+Z brings %3 back").arg(sel.size()).arg(sel.size() == 1 ? "" : "s", sel.size() == 1 ? "it" : "them"), "trash");
     return true;
 }
 
@@ -1990,7 +1991,7 @@ bool NoteWorkspace::cutSelection() {
     d->noteClipboard = notes;
     d->pasteIsNotes = true;
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(notes);
-    toast(QStringLiteral("Cut %1 note%2 — Ctrl+V puts %3 after the selected note, Ctrl+Z brings %3 back")
+    toast(QStringLiteral("Cut %1 note%2. Ctrl+V puts %3 after the selected note, Ctrl+Z brings %3 back")
               .arg(sel.size()).arg(sel.size() == 1 ? "" : "s", sel.size() == 1 ? "it" : "them"), "scissors");
     d->rebuildNote.start();
     return true;
@@ -2048,7 +2049,7 @@ bool NoteWorkspace::insertNoteAtCursor(const QPointF* at) {
     if (key.isNull()) return false;
     const NoteEdit::Result r = NoteEdit::insert(d->doc->state().text, shift, after, QString(key));
     if (!d->structural(r, "insert a note", r.firstNew, r.added)) return false;
-    toast(QStringLiteral("Inserted %1 (%2) after note %3 — Ctrl+Z takes it out").arg(key).arg(Notation::noteName(pitch)).arg(after + 1), "plus");
+    toast(QStringLiteral("Inserted %1 (%2) after note %3. Ctrl+Z takes it out").arg(key).arg(Notation::noteName(pitch)).arg(after + 1), "plus");
     return true;
 }
 
@@ -2238,7 +2239,7 @@ bool NoteWorkspace::closerTogether(int percent) {
             p.notes.insert(pl.notes[i].id, o);
         }
     }, pct < 100 ? "closer together" : "further apart");
-    if (done) toast(QStringLiteral("%1 notes %2 — Automatic playback").arg(sel.size()).arg(pct < 100 ? "closer together" : "further apart"), "clock");
+    if (done) toast(QStringLiteral("%1 notes %2 in Automatic playback").arg(sel.size()).arg(pct < 100 ? "closer together" : "further apart"), "clock");
     return done;
 }
 

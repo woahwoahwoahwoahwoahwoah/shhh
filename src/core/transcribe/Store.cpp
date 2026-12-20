@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
+#include <utility>
 
 namespace Transcribe {
 
@@ -270,14 +271,23 @@ void TranscriptionStore::put(const Record& r) {
     save();
 }
 
+void TranscriptionStore::dropFiles(const QString& id) {
+    if (!id.isEmpty() && !id.contains(QLatin1Char('/')) && !id.contains(QLatin1Char('\\')) && id != QLatin1String("..")) removeFolder(folderOf(id));
+}
+
 bool TranscriptionStore::remove(const QString& id) {
-    const int before = int(m_records.size());
-    m_records.removeIf([&](const Record& r) { return r.id == id; });
-    if (m_records.size() == before) return false;
-    if (!id.isEmpty() && !id.contains(QLatin1Char('/')) && !id.contains(QLatin1Char('\\')) && id != QLatin1String(".."))
-        removeFolder(folderOf(id));
+    if (!m_records.removeIf([&](const Record& r) { return r.id == id; })) return false;
+    dropFiles(id);
     save();
     return true;
+}
+
+int TranscriptionStore::clear() {
+    const QVector<Record> gone = std::exchange(m_records, {});
+    if (gone.isEmpty()) return 0;
+    for (const Record& r : gone) dropFiles(r.id);
+    save();
+    return int(gone.size());
 }
 
 bool TranscriptionStore::saveScore(const QString& id, const Score& score) {

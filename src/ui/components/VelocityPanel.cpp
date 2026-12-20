@@ -26,7 +26,7 @@ VelocityCurve::VelocityCurve(bool editable, QWidget* parent) : QWidget(parent), 
     setCursor(editable ? Qt::CrossCursor : Qt::PointingHandCursor);
     setMouseTracking(editable);
     setToolTip(editable ? QStringLiteral("Drag a point to move it · double-click to add one · right-click a point to remove it")
-                        : QStringLiteral("Velocity through the sheet — click to edit the curve"));
+                        : QStringLiteral("Velocity through the sheet: click to edit the curve"));
 }
 
 void VelocityCurve::setPoints(const QVector<Point>& points) {
@@ -251,12 +251,17 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(8);
     m_shown = Velocity::current();
-    auto field = [&](int value, const char* objectName, const QString& tip) {
-        auto* f = new NumberField(1, 127, value);
+    auto field = [&](int max, int value, int byDefault, const char* objectName, const QString& tip) {
+        auto* f = new SliderField(1, max, value, byDefault, {}, 16);
         f->setObjectName(name(objectName));
-        f->setToolTip(tip);
+        f->setTip(tip);
         return f;
     };
+    auto wide = [](QGridLayout* g) {
+        g->setColumnStretch(0, 0);
+        g->setColumnStretch(1, 1);
+    };
+    const Velocity::Settings byDefault;
     const bool more = part == Part::Full;
     {
         QStringList names;
@@ -288,11 +293,12 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
         };
         {
             QGridLayout* g = page();
-            m_fallback = field(m_shown.constant, "velocityFallback",
+            wide(g);
+            m_fallback = field(127, m_shown.constant, byDefault.constant, "velocityFallback",
                                QStringLiteral("How hard notes play that have no velocity in the sheet: a typed sheet, Note Assist"));
             g->addWidget(fieldName(QStringLiteral("Without its own")), 0, 0);
             g->addWidget(m_fallback, 0, 1);
-            connect(m_fallback, &NumberField::valueChanged, this, [this](int value) {
+            connect(m_fallback, &SliderField::valueChanged, this, [this](int value) {
                 Velocity::Settings s = m_shown;
                 s.constant = value;
                 save(s);
@@ -318,20 +324,25 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
         }
         {
             QGridLayout* g = page();
-            m_min = field(m_shown.randomMin, "velocityMin", QStringLiteral("The softest a note plays"));
-            m_max = field(m_shown.randomMax, "velocityMax", QStringLiteral("The hardest a note plays"));
+            wide(g);
+            m_min = field(127, m_shown.randomMin, byDefault.randomMin, "velocityMin", QStringLiteral("The softest a note plays"));
+            m_max = field(127, m_shown.randomMax, byDefault.randomMax, "velocityMax", QStringLiteral("The hardest a note plays"));
             g->addWidget(fieldName(QStringLiteral("Lowest")), 0, 0);
             g->addWidget(m_min, 0, 1);
             g->addWidget(fieldName(QStringLiteral("Highest")), 1, 0);
             g->addWidget(m_max, 1, 1);
-            auto changed = [this] {
+            connect(m_min, &SliderField::valueChanged, this, [this](int n) {
                 Velocity::Settings s = m_shown;
-                s.randomMin = std::min(m_min->value(), m_max->value());
-                s.randomMax = std::max(m_min->value(), m_max->value());
+                s.randomMin = n;
+                s.randomMax = std::max(n, s.randomMax);
                 save(s);
-            };
-            connect(m_min, &NumberField::valueChanged, this, changed);
-            connect(m_max, &NumberField::valueChanged, this, changed);
+            });
+            connect(m_max, &SliderField::valueChanged, this, [this](int n) {
+                Velocity::Settings s = m_shown;
+                s.randomMax = n;
+                s.randomMin = std::min(n, s.randomMin);
+                save(s);
+            });
         }
         {
             QGridLayout* g = page();
@@ -340,8 +351,9 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
             m_shape->setObjectName(name("velocityShape"));
             m_shape->setDescriptions({QStringLiteral("From soft to loud through the sheet"), QStringLiteral("From loud to soft"),
                                       QStringLiteral("Up to the middle of the sheet and back"), QStringLiteral("Up and down, again and again")});
-            m_from = field(m_shown.from, "velocityFrom", QStringLiteral("Where the shape starts (and, for Swell and Wave, where it comes back to)"));
-            m_to = field(m_shown.to, "velocityTo", QStringLiteral("Where the shape goes to"));
+            wide(g);
+            m_from = field(127, m_shown.from, byDefault.from, "velocityFrom", QStringLiteral("Where the shape starts (and, for Swell and Wave, where it comes back to)"));
+            m_to = field(127, m_shown.to, byDefault.to, "velocityTo", QStringLiteral("Where the shape goes to"));
             g->addWidget(fieldName(QStringLiteral("Shape")), 0, 0);
             g->addWidget(m_shape, 0, 1);
             g->addWidget(fieldName(QStringLiteral("From")), 1, 0);
@@ -356,8 +368,8 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
                 save(s);
             };
             connect(m_shape, &Dropdown::changed, this, changed);
-            connect(m_from, &NumberField::valueChanged, this, changed);
-            connect(m_to, &NumberField::valueChanged, this, changed);
+            connect(m_from, &SliderField::valueChanged, this, changed);
+            connect(m_to, &SliderField::valueChanged, this, changed);
         }
         {
             QGridLayout* g = page();
@@ -400,20 +412,25 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
         }
         {
             QGridLayout* g = page();
-            m_speedMin = field(m_shown.speedMin, "velocitySpeedMin", QStringLiteral("How hard notes play when they come slowly"));
-            m_speedMax = field(m_shown.speedMax, "velocitySpeedMax", QStringLiteral("How hard notes play when they come fast"));
+            wide(g);
+            m_speedMin = field(127, m_shown.speedMin, byDefault.speedMin, "velocitySpeedMin", QStringLiteral("How hard notes play when they come slowly"));
+            m_speedMax = field(127, m_shown.speedMax, byDefault.speedMax, "velocitySpeedMax", QStringLiteral("How hard notes play when they come fast"));
             g->addWidget(fieldName(QStringLiteral("Softest")), 0, 0);
             g->addWidget(m_speedMin, 0, 1);
             g->addWidget(fieldName(QStringLiteral("Hardest")), 1, 0);
             g->addWidget(m_speedMax, 1, 1);
-            auto changed = [this] {
+            connect(m_speedMin, &SliderField::valueChanged, this, [this](int n) {
                 Velocity::Settings s = m_shown;
-                s.speedMin = std::min(m_speedMin->value(), m_speedMax->value());
-                s.speedMax = std::max(m_speedMin->value(), m_speedMax->value());
+                s.speedMin = n;
+                s.speedMax = std::max(n, s.speedMax);
                 save(s);
-            };
-            connect(m_speedMin, &NumberField::valueChanged, this, changed);
-            connect(m_speedMax, &NumberField::valueChanged, this, changed);
+            });
+            connect(m_speedMax, &SliderField::valueChanged, this, [this](int n) {
+                Velocity::Settings s = m_shown;
+                s.speedMax = n;
+                s.speedMin = std::min(n, s.speedMin);
+                save(s);
+            });
         }
         v->addWidget(m_pages);
     }
@@ -436,13 +453,13 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
         page();
         {
             QGridLayout* g = page();
-            m_step = new NumberField(1, 126, m_shown.randomStep);
-            m_step->setObjectName(name("velocityStep"));
-            m_step->setToolTip(QStringLiteral("The most a note's velocity differs from the note before it: small, and it wanders gently; "
-                                              "large, and notes can be far apart"));
+            wide(g);
+            m_step = field(126, m_shown.randomStep, byDefault.randomStep, "velocityStep",
+                           QStringLiteral("The most a note's velocity differs from the note before it: small, and it wanders gently; "
+                                          "large, and notes can be far apart"));
             g->addWidget(fieldName(QStringLiteral("Most change per note")), 0, 0);
             g->addWidget(m_step, 0, 1);
-            connect(m_step, &NumberField::valueChanged, this, [this](int n) {
+            connect(m_step, &SliderField::valueChanged, this, [this](int n) {
                 Velocity::Settings s = m_shown;
                 s.randomStep = n;
                 save(s);

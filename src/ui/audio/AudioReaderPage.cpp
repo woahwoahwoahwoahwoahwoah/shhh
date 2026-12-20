@@ -57,7 +57,7 @@ QWidget* AudioReaderPage::buildStart() {
         auto* t = label(QStringLiteral("Drop a recording here"), 17, QFont::DemiBold);
         t->setAlignment(Qt::AlignCenter);
         z->addWidget(t);
-        auto* s = label(QStringLiteral("Piano music works best — a recording, or a video's soundtrack. Every note is heard: chords, "
+        auto* s = label(QStringLiteral("Piano music works best: a recording, or a video's soundtrack. Every note is heard: chords, "
                                        "overlapping notes, when each starts and how long it lasts, and the beat. Then check what was "
                                        "heard against the recording, correct it, and make MIDI and a shhh sheet."),
                         12, QFont::Normal, "2", true);

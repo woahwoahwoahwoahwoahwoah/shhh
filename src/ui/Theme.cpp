@@ -273,7 +273,7 @@ const QVector<ThemeToken>& Theme::tokens() {
         {"danger", "Danger", "Status colors", &Palette::danger, "Errors and destructive actions such as Delete.", true},
         {"info", "Info", "Status colors", &Palette::info, "Information and scheduled states.", true},
         {"pianoKeys", "Sounding piano keys", "Piano", &Palette::pianoKeys,
-         "The light on a piano key while it sounds — the Visual Viewer's piano and the Piano floater. Settings can override it."},
+         "The light on a piano key while it sounds, on the Visual Viewer's piano and the Piano floater. Settings can override it."},
     };
     return t;
 }
@@ -466,7 +466,7 @@ std::optional<ThemeFile> Theme::fromFile(const QByteArray& data, QString* error)
     if (o.value("format").toString() != QLatin1String(kFileFormat)) return fail(QStringLiteral("It isn't a shhh theme file"));
     const int version = o.value("version").toInt(0);
     if (version < 1) return fail(QStringLiteral("The theme file has no version"));
-    if (version > kFileVersion) return fail(QStringLiteral("It was made by a newer shhh (theme format %1) — update shhh to import it").arg(version));
+    if (version > kFileVersion) return fail(QStringLiteral("It was made by a newer shhh (theme format %1): update shhh to import it").arg(version));
     if (o.value("name").toString().simplified().isEmpty()) return fail(QStringLiteral("The theme has no name"));
     if (o.contains("dark") && !o.value("dark").isBool()) return fail(QStringLiteral("“dark” must be true or false"));
     const QJsonObject colors = o.value("colors").toObject();

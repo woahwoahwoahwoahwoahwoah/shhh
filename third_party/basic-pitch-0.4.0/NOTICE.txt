@@ -1,18 +1,18 @@
-Audio Reader — the note model and runtime used by shhh's Transcribe › Audio Reader
+Audio Reader: the note model and runtime used by shhh's Transcribe › Audio Reader
 =================================================================================
 
 shhh's Audio Reader turns recordings into notes on this computer. This folder holds what it
 uses for that, unchanged from where it was published, each under its own license. shhh's own
 code is not part of these and only loads them when you read a recording.
 
-basic-pitch.onnx — the note model
+basic-pitch.onnx: the note model
   What it is  Basic Pitch, a neural network for polyphonic note transcription (ICASSP 2022
               model: notes, note starts and pitch contours from audio). Here as published in
               ONNX form ("nmp.onnx"), renamed.
-  Authors     Spotify AB — R. M. Bittner, J. J. Bosch, D. Rubinstein, G. Meseguer-Brocal,
+  Authors     Spotify AB: R. M. Bittner, J. J. Bosch, D. Rubinstein, G. Meseguer-Brocal,
               S. Ewert: "A Lightweight Instrument-Agnostic Model for Polyphonic Note
               Transcription and Multipitch Estimation", ICASSP 2022
-  License     Apache License 2.0 — the full text is in LICENSE-basic-pitch.txt
+  License     Apache License 2.0; the full text is in LICENSE-basic-pitch.txt
   Source      https://github.com/spotify/basic-pitch/tree/v0.4.0
               (basic_pitch/saved_models/icassp_2022/nmp.onnx,
                SHA-256 2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec)
@@ -21,11 +21,11 @@ basic-pitch.onnx — the note model
               Turning those into notes (which start, where they end, how sure each one is),
               finding the beat and everything after that is shhh's own code.
 
-onnxruntime.dll — the runtime that runs the model
+onnxruntime.dll: the runtime that runs the model
   What it is  ONNX Runtime 1.32.0 for Windows x64 (CPU), Microsoft's engine for running
               neural networks.
   Authors     Microsoft Corporation and contributors
-  License     MIT License — the full text is in LICENSE-onnxruntime.txt; the notices of the
+  License     MIT License; the full text is in LICENSE-onnxruntime.txt; the notices of the
               software it includes are in ThirdPartyNotices-onnxruntime.txt
   Source      https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0
               (onnxruntime-win-x64-1.32.0.zip, lib\onnxruntime.dll)

@@ -11,7 +11,7 @@
 #include <QTextStream>
 
 static void testLibraryCorpus(const QString& dir, const QString& outPath) {
-    section("Sheet Library — real Trello cards");
+    section("Sheet Library: real Trello cards");
     QFile out(outPath);
     CHECK(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QHash<QString, int> counts;
@@ -151,7 +151,7 @@ struct FakeTrello {
             return out;
         }
         if (offline) {
-            out.error = QStringLiteral("No connection to %1 — check the internet connection").arg(r.host);
+            out.error = QStringLiteral("No connection to %1: check the internet connection").arg(r.host);
             return out;
         }
         if (throttle > 0) {
@@ -568,8 +568,6 @@ static void testSheetLibraryCore(const QString& tmp) {
         CHECK(waitUntil([&] { return done; }, 5000));
         CHECK(!pathGot.isEmpty() && errorGot.isEmpty() && QImage(pathGot).width() == 120);
         CHECK_EQ(lib.cachedImage("https://trello.com/1/cards/a2/attachments/1/download/sheet.png"), pathGot);
-        const QString pdf = lib.imagePdf(pathGot, &err);
-        CHECK(!pdf.isEmpty() && Transcribe::PdfFile::looksLikePdf(pdf, nullptr));
         done = false;
         lib.fetchImage("https://trello.com/1/cards/a2/attachments/1/previews/3/download/sheet.webp", &owner, [&](const QString& p, const QString& e) {
             pathGot = p;
@@ -753,10 +751,14 @@ static void testSheetLibraryUi(const QString& tmp) {
     for (const QString& id : page.visibleIds()) CHECK_EQ(int(lib.find(id)->category), 1);
     page.setCategory(-1);
     page.setFormatFilter(int(Format::Image));
-    CHECK(page.visibleIds().contains("AAAAAAAA/a2") && page.findChild<Dropdown*>("libraryFormat")->current() == "No sheet");
-    for (const QString& id : page.visibleIds()) CHECK(lib.find(id)->format == Format::Image || lib.find(id)->format == Format::Info);
+    CHECK(page.visibleIds().contains("AAAAAAAA/a2") && page.findChild<Dropdown*>("libraryFormat")->current() == "MIDI");
+    CHECK(page.findChild<Dropdown*>("libraryFormat")->options() == QStringList({"Any format", "QWERTY", "MIDI"}));
+    for (const QString& id : page.visibleIds()) CHECK(lib.find(id)->midi);
     page.setFormatFilter(int(Format::Problem));
-    CHECK(page.visibleIds().contains("AAAAAAAA/a4") && !page.visibleIds().contains("AAAAAAAA/a1"));
+    CHECK(page.findChild<Dropdown*>("libraryFormat")->current() == "QWERTY");
+    CHECK(page.visibleIds().contains("AAAAAAAA/a4") && page.visibleIds().contains("AAAAAAAA/a1") && !page.visibleIds().contains("AAAAAAAA/a2"));
+    for (const QString& id : page.visibleIds()) CHECK(lib.find(id)->format == Format::Text || lib.find(id)->format == Format::Problem);
+    for (auto* t : page.findChildren<Tag*>()) CHECK(!t->text().contains("mistake") && t->text() != "No sheet" && t->text() != "Ready to play");
     page.setFormatFilter(-1);
     page.setTab(LibraryPage::FavoritesTab);
     CHECK(page.visibleIds() == lib.favorites());
@@ -839,7 +841,8 @@ static void testSheetLibraryUi(const QString& tmp) {
     answerModal([](QWidget* m) {
         if (m->objectName() != "libraryPreview") return false;
         auto* image = m->findChild<QLabel*>("previewImage");
-        const bool ok = image && m->findChild<QWidget*>("previewTranscribe") && m->findChild<QWidget*>("previewOpenImage") && !m->findChild<QWidget*>("previewPlay")
+        waitUntil([&] { return (image = m->findChild<QLabel*>("previewImage")) != nullptr; }, 5000);
+        const bool ok = image && !m->findChild<QWidget*>("previewTranscribe") && !m->findChild<QWidget*>("previewOpenImage") && !m->findChild<QWidget*>("previewPlay")
                         && m->findChild<QWidget*>("previewImportMidi");
         g_failed += !ok;
         g_passed += ok;
@@ -903,6 +906,122 @@ static void testSheetLibraryUi(const QString& tmp) {
     wait(60);
     CHECK_EQ(tabs->width(), wideTabs);
     page.hide();
+}
+
+static void testSheetLibraryFloater() {
+    section("The Sheet Library floater: searched, starred and played over the game");
+    auto& lib = SheetLibrary::instance();
+    auto& ap = Autoplayer::instance();
+    useFake(&sharedFake());
+    ap.stop();
+    const QStringList favoritesBefore = lib.favorites();
+    for (const QString& id : favoritesBefore) lib.setFavorite(id, false);
+    auto& floaters = FloaterManager::instance();
+    CHECK(floaters.kind("library") && floaters.kind("library")->title == "Sheet Library" && floaters.kind("library")->resizable);
+    FloaterWindow* w = floaters.open("library");
+    CHECK(w != nullptr);
+    if (!w) return;
+    wait(120);
+    auto* search = w->findChild<QLineEdit*>("floaterLibrarySearch");
+    auto* view = w->findChild<SegmentedControl*>("floaterLibraryView");
+    auto* count = w->findChild<QLabel*>("floaterLibraryCount");
+    auto rows = [w] {
+        QStringList ids;
+        for (QAbstractButton* b : w->findChildren<QAbstractButton*>())
+            if (b->objectName().startsWith("floaterLibrary-") && b->isVisible()) ids << b->objectName().mid(15);
+        return ids;
+    };
+    auto row = [w](const QString& id) { return w->findChild<QAbstractButton*>("floaterLibrary-" + id); };
+    CHECK(search && view && count);
+    if (!search || !view || !count) { w->close(); return; }
+    CHECK(rows().size() == lib.shownCount() && count->text().startsWith(QString::number(lib.shownCount())));
+    shootWidget(w, "library_floater");
+    search->setText("unravel");
+    CHECK(waitUntil([&] { return rows().size() == 2; }, 2000) && rows().first() == "AAAAAAAA/a1");
+    search->setText("no such sheet anywhere");
+    CHECK(waitUntil([&] { return rows().isEmpty(); }, 2000));
+    auto* none = w->findChild<QLabel*>("floaterLibraryEmpty");
+    CHECK(none && none->text().contains("no such sheet anywhere") && !count->isVisible());
+    search->clear();
+    CHECK(waitUntil([&] { return rows().size() == lib.shownCount(); }, 2000));
+    if (auto* star = w->findChild<QAbstractButton*>("floaterLibraryStar-AAAAAAAA/a1")) star->click();
+    CHECK(lib.isFavorite("AAAAAAAA/a1"));
+    view->setIndex(1);
+    wait(60);
+    CHECK(rows() == QStringList{"AAAAAAAA/a1"});
+    if (auto* play = row("AAAAAAAA/a1")) play->click();
+    wait(80);
+    const QString mine = lib.mySheetFor("AAAAAAAA/a1");
+    CHECK(!mine.isEmpty() && ap.sheetId() == mine && lib.recent().value(0) == "AAAAAAAA/a1");
+    view->setIndex(2);
+    wait(60);
+    CHECK(rows().value(0) == "AAAAAAAA/a1");
+    view->setIndex(0);
+    wait(60);
+    QString asked;
+    const auto c = QObject::connect(&Bus::instance(), &Bus::openLibraryCard, [&](const QString& id) { asked = id; });
+    const QString loaded = ap.sheetId();
+    {
+        FakeTrello& fake = sharedFake();
+        useFake(&fake);
+        const QString text = "t [tu] y o p", file = "trello.com/1/cards/a2/attachments/2/download/megalovania.mid";
+        {
+            QMutexLocker l(&fake.lock);
+            fake.files.insert(file, Midi::write(Notation::parse(text), planFor(text, HumanizerStore::builtinManual().first(), HumanizerStore::builtinAuto().first()),
+                                                "Megalovania", 30));
+        }
+        const auto before = SheetStore::instance().all().size();
+        if (auto* midi = row("AAAAAAAA/a2")) midi->click();
+        CHECK(waitUntil([&] { return ap.sheetId() != loaded; }, 5000));
+        const QString made = lib.mySheetFor("AAAAAAAA/a2");
+        const SheetEntry* e = SheetStore::instance().find(made);
+        CHECK(asked.isEmpty() && !made.isEmpty() && ap.sheetId() == made && ap.total() == 5 && lib.recent().value(0) == "AAAAAAAA/a2");
+        CHECK(e && e->name.startsWith("Megalovania") && e->author == "Alpha Arranger" && !e->timing.isEmpty() && e->description.contains("megalovania.mid"));
+        if (auto* play = row("AAAAAAAA/a1")) play->click();
+        CHECK(ap.sheetId() == loaded);
+        if (auto* midi = row("AAAAAAAA/a2")) midi->click();
+        CHECK(ap.sheetId() == made && SheetStore::instance().all().size() == before + 1 && asked.isEmpty());
+        answerModal([](QWidget* m) {
+            if (m->objectName() != "libraryPreview") return false;
+            auto* roll = m->findChild<RollView*>("previewRoll");
+            auto* info = m->findChild<QLabel*>("previewMidiInfo");
+            CHECK(roll && info && waitUntil([&] { return roll->isVisible(); }, 5000));
+            if (roll && info) {
+                CHECK(roll->document()->plan().notes.size() == 5 && !roll->playbackShown() && info->text().startsWith("6 notes"));
+                CHECK(m->findChild<QWidget*>("previewImportMidi") && !m->findChild<QWidget*>("previewImage") && !m->findChild<QWidget*>("previewOpenImage") &&
+                      !m->findChild<QWidget*>("previewTranscribe"));
+                wait(80);
+                auto* area = m->findChild<QScrollArea*>("previewScroll");
+                CHECK(area && roll->mapTo(area, QPoint(0, 0)).y() >= 0 && roll->mapTo(area, QPoint(0, roll->height())).y() <= area->height());
+                shootWidget(m, "065_midi_preview");
+            }
+            static_cast<QDialog*>(m)->reject();
+            return true;
+        });
+        LibraryPage previewer;
+        previewer.preview("AAAAAAAA/a2");
+        ap.unload();
+        SheetStore::instance().remove(made);
+        {
+            QMutexLocker l(&fake.lock);
+            fake.files.remove(file);
+        }
+        QDir(QDir(lib.folder()).filePath("midi")).removeRecursively();
+        noNetwork();
+        if (auto* play = row("AAAAAAAA/a1")) play->click();
+        CHECK(ap.sheetId() == loaded);
+    }
+    if (auto* fix = row("AAAAAAAA/a4")) fix->click();
+    CHECK(asked == "AAAAAAAA/a4" && ap.sheetId() == loaded);
+    QObject::disconnect(c);
+    w->resize(220, 260);
+    wait(60);
+    for (const QString& id : rows()) CHECK(row(id)->mapTo(w, QPoint(row(id)->width(), 0)).x() <= w->width());
+    w->close();
+    ap.unload();
+    SheetStore::instance().remove(mine);
+    lib.setFavorite("AAAAAAAA/a1", false);
+    for (int i = int(favoritesBefore.size()) - 1; i >= 0; --i) lib.setFavorite(favoritesBefore[i], true);
 }
 
 static void testSheetLibrarySources(const QString& tmp) {

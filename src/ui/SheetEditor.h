@@ -1,7 +1,9 @@
 #pragma once
 #include "core/Notation.h"
+#include "core/OctaveMarks.h"
 
 #include <QPlainTextEdit>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QSyntaxHighlighter>
 #include <functional>
@@ -84,6 +86,8 @@ private:
     SheetHighlighter* m_highlighter;
     QList<QTextEdit::ExtraSelection> m_issues;
     int m_spanStart = -1, m_spanLength = 0;
+    OctaveMarks::Context m_marksContext;
+    QElapsedTimer m_playedAt;
     std::function<std::pair<int, int>(int)> m_spanAt;
     int m_editPress = -1;
     QPoint m_editPressAt;

@@ -299,7 +299,7 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     themesHead->addStretch();
     auto* import = new Button("Import…", "upload", Button::Ghost, true);
     import->setObjectName("importTheme");
-    import->setToolTip("Add themes from .shhhtheme files — you can also drop them here");
+    import->setToolTip("Add themes from .shhhtheme files; you can also drop them here");
     connect(import, &QAbstractButton::clicked, this, [this] { importThemeFiles(); });
     themesHead->addWidget(import);
     auto* create = new Button("Create theme", "plus", Button::Secondary, true);
@@ -336,7 +336,7 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     connect(m_editor, &ThemeEditor::renameRequested, this, [this](const QString& id) { renameTheme(id); });
     connect(m_editor, &ThemeEditor::exportRequested, this, [this](const QString& id) {
         if (m_editor->dirty())
-            notifyInfo("Exporting the saved theme — save first to include your latest changes", "download");
+            notifyInfo("Exporting the saved theme. Save first to include your latest changes", "download");
         exportTheme(id);
     });
     connect(m_editor, &ThemeEditor::deleteRequested, this, [this](const QString& id) { deleteTheme(id); });
@@ -462,7 +462,7 @@ bool ThemesPage::deleteTheme(const QString& id, bool ask) {
     if (!p || !p->custom()) return false;
     const QString name = p->name;
     if (ask && !Library::confirm(this, "Delete theme", QStringLiteral("Delete the theme “%1”?").arg(name),
-                                 QStringLiteral("This can't be undone — export it first to keep a copy.%1")
+                                 QStringLiteral("This can't be undone. Export it first to keep a copy.%1")
                                      .arg(Theme::instance().currentId() == id ? QStringLiteral(" It's the theme in use: shhh switches to Midnight.") : QString()),
                                  "Delete"))
         return false;
@@ -505,7 +505,7 @@ QString ThemesPage::duplicateTheme(const QString& id) {
     const QString copy = Theme::instance().duplicate(id);
     if (copy.isEmpty()) { notifyError("Couldn't duplicate the theme"); return {}; }
     SyntaxColors::instance().setOverridesFor(copy, SyntaxColors::instance().overridesFor(id));
-    toast(QStringLiteral("“%1” created — a copy you can change").arg(Theme::instance().find(copy)->name), "copy");
+    toast(QStringLiteral("“%1” created: a copy you can change").arg(Theme::instance().find(copy)->name), "copy");
     if (creatorOpen()) closeCreator();
     editTheme(copy);
     return copy;
@@ -565,7 +565,7 @@ QStringList ThemesPage::importThemeFiles(const QStringList& chosen) {
         SyntaxColors::instance().setOverridesFor(id, theme->noteColors);
         imported << id;
     }
-    if (imported.size() == 1) toast(QStringLiteral("Imported “%1” — pick it below to use it").arg(Theme::instance().find(imported.first())->name), "upload");
+    if (imported.size() == 1) toast(QStringLiteral("Imported “%1”. Pick it below to use it").arg(Theme::instance().find(imported.first())->name), "upload");
     else if (imported.size() > 1) toast(QStringLiteral("Imported %1 themes").arg(imported.size()), "upload");
     return imported;
 }
@@ -596,6 +596,6 @@ void ThemesPage::dropEvent(QDropEvent* e) {
 void ThemesPage::hideEvent(QHideEvent* e) {
     QWidget::hideEvent(e);
     if (editorDirty() && window() && window()->isVisible())
-        notifyInfo(QStringLiteral("“%1” has unsaved changes — they stay in the theme editor (Settings › Themes & Appearance)")
+        notifyInfo(QStringLiteral("“%1” has unsaved changes. They stay in the theme editor (Settings › Themes & Appearance)")
                        .arg(m_editor->draft().name), "appearance");
 }

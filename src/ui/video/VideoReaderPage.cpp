@@ -198,7 +198,7 @@ QWidget* VideoReaderPage::buildStart() {
         m_choose->setObjectName("videoChoose");
         connect(m_choose, &QAbstractButton::clicked, this, &VideoReaderPage::chooseFile);
         z->addWidget(m_choose, 0, Qt::AlignHCenter);
-        auto* formats = label(QStringLiteral("MP4, MOV, MKV, WebM, AVI, WMV — whatever Windows can play"), 11, QFont::Normal, "3", true);
+        auto* formats = label(QStringLiteral("MP4, MOV, MKV, WebM, AVI, WMV: whatever Windows can play"), 11, QFont::Normal, "3", true);
         formats->setAlignment(Qt::AlignCenter);
         z->addSpacing(4);
         z->addWidget(formats);

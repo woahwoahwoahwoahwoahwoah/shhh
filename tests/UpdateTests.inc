@@ -56,7 +56,7 @@ static void testPlaybackThread() {
     const QString id = SheetStore::instance().create("Thread test", text.trimmed(), &err);
     ap.setMode(Autoplayer::Mode::Automatic);
     CHECK(ap.loadSheet(id, &err) && ap.total() == 40);
-    auto reset = [&] { sender.sent.clear(); sender.sentTo.clear(); sender.sentAt.clear(); };
+    auto reset = [&] { sender.sent.clear(); sender.sentAt.clear(); };
 
     reset();
     CHECK(ap.start(&err));
@@ -449,7 +449,7 @@ static int misfits(Page* page, const QString& where) {
 }
 
 static void testResizing() {
-    section("resizing: every page in windows of every size, with and without the navigation bar — nothing cut off");
+    section("resizing: every page in windows of every size, with and without the navigation bar: nothing cut off");
     QString err;
     const QString sid = SheetStore::instance().create("Resizing check", "t y u i o p [qe] t\nq w e r t y u i o p", &err);
     CHECK(Autoplayer::instance().loadSheet(sid, &err));
@@ -559,7 +559,7 @@ static QVector<QPair<qint64, QString>> keyTimes(const Midi::Conversion& conv, in
 }
 
 static void testBrackets() {
-    section("brackets: [ ] and { } each on or off, in every importer — the notes, their order and their times the same");
+    section("brackets: [ ] and { } each on or off, in every importer: the notes, their order and their times the same");
     Midi::File f;
     f.division = 500;
     f.tempos = {{0, 500000}};

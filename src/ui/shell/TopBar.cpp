@@ -133,7 +133,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     auto syncPin = [this] {
         const bool on = Preferences::instance().alwaysOnTop();
         if (m_pin->isChecked() != on) { const QSignalBlocker b(m_pin); m_pin->setChecked(on); }
-        m_pin->setToolTip(on ? "On top of other windows — click to stop" : "Keep shhh on top of other windows");
+        m_pin->setToolTip(on ? "On top of other windows. Click to stop" : "Keep shhh on top of other windows");
     };
     connect(&Preferences::instance(), &Preferences::changed, this, syncPin);
     syncPin();

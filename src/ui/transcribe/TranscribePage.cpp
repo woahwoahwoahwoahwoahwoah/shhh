@@ -228,8 +228,8 @@ QWidget* TranscribePage::buildStart() {
         auto* t = label(QStringLiteral("Drop a PDF of piano sheet music here"), 17, QFont::DemiBold);
         t->setAlignment(Qt::AlignCenter);
         z->addWidget(t);
-        auto* s = label(QStringLiteral("Printed or scanned, one page or many. The music is read note by note — both hands, chords, "
-                                       "accidentals, rhythm and tempo — into MIDI you can check, correct and turn into a shhh sheet."),
+        auto* s = label(QStringLiteral("Printed or scanned, one page or many. The music is read note by note (both hands, chords, "
+                                       "accidentals, rhythm and tempo) into MIDI you can check, correct and turn into a shhh sheet."),
                         12, QFont::Normal, "2", true);
         s->setAlignment(Qt::AlignCenter);
         s->setMaximumWidth(620);
@@ -266,6 +266,19 @@ QWidget* TranscribePage::buildStart() {
         if (!importDataFrom(path, &err)) notifyError(err);
     });
     m_historyPanel->addHeaderWidget(import);
+    m_historyClear = new Button(QStringLiteral("Clear"), "trash", Button::Ghost, true);
+    m_historyClear->setObjectName("transcriptionsClear");
+    m_historyClear->setToolTip(QStringLiteral("Delete every transcription in this list"));
+    connect(m_historyClear, &QAbstractButton::clicked, this, [this] {
+        const int n = int(TranscriptionStore::instance().all().size());
+        if (!Library::confirm(this, QStringLiteral("Clear transcriptions"), n == 1 ? QStringLiteral("Delete the transcription in this list?") : QStringLiteral("Delete all %1 transcriptions?").arg(n),
+                              QStringLiteral("Their notes, corrections and MIDI go, and this can't be undone. The PDFs and any sheets made from them stay."), QStringLiteral("Clear")))
+            return;
+        if (!m_recordId.isEmpty()) closeReview();
+        TranscriptionStore::instance().clear();
+        toast(QStringLiteral("Transcriptions cleared"), "trash");
+    });
+    m_historyPanel->addHeaderWidget(m_historyClear);
     m_historyList = new QVBoxLayout;
     m_historyList->setSpacing(2);
     m_historyPanel->body()->addLayout(m_historyList);
@@ -292,7 +305,7 @@ QWidget* TranscribePage::buildSettings() {
         rec->body()->addWidget(new ControlRow(QStringLiteral("Reading detail"), QStringLiteral("How finely pages are drawn for the recognizer"), detail,
             Help{QStringLiteral("The resolution each page is drawn at before its music is read."),
                  QStringLiteral("Standard: 300 dots per inch, right for most printed music."),
-                 QStringLiteral("Fine: 400 dots per inch, for small print — slower, and no better (sometimes worse) for ordinary print."),
+                 QStringLiteral("Fine: 400 dots per inch, for small print; slower, and no better (sometimes worse) for ordinary print."),
                  QStringLiteral("Auto measures the staff lines and picks the resolution for you.")}));
         const int scansIndex = int(m_settings.scans);
         auto* scans = new Dropdown({"When needed", "Always", "Never"}, QStringList{"When needed", "Always", "Never"}.value(scansIndex));
@@ -338,7 +351,7 @@ QWidget* TranscribePage::buildSettings() {
         rec->body()->addWidget(new ControlRow(QStringLiteral("Review sensitivity"), QStringLiteral("How unsure a reading must be before it's marked for you to check"), sens,
             Help{QStringLiteral("Every note gets a confidence from how clearly it was seen and whether its measure adds up."),
                  QStringLiteral("Relaxed: only notes the recognizer clearly struggled with are marked."),
-                 QStringLiteral("Strict: anything less than clear is marked — more to look at, less missed."), {}}));
+                 QStringLiteral("Strict: anything less than clear is marked: more to look at, less missed."), {}}));
     }
     v->addWidget(rec);
 
@@ -365,7 +378,7 @@ QWidget* TranscribePage::buildSettings() {
         connect(hands, &SegmentedControl::changed, this, [this, save, split](int i) { m_settings.handsBySplit = i == 1; split->setEnabled(i == 1); save(); });
         connect(split, &Dropdown::changed, this, [this, save, split] { m_settings.splitMidi = 48 + split->currentIndex(); save(); });
         mus->body()->addWidget(new ControlRow(QStringLiteral("Hands"), QStringLiteral("Which notes the right and the left hand play"), hands,
-            Help{QStringLiteral("By staff: the upper staff is the right hand, the lower the left — as printed."),
+            Help{QStringLiteral("By staff: the upper staff is the right hand, the lower the left, as printed."),
                  {}, QStringLiteral("By pitch: notes from the split point up are the right hand, below it the left, whatever staff they're on."),
                  QStringLiteral("By pitch helps when one hand crosses onto the other staff.")}));
         mus->body()->addWidget(new ControlRow(QStringLiteral("Split point"), QStringLiteral("Where the hands divide, when they're divided by pitch"), split,
@@ -374,7 +387,7 @@ QWidget* TranscribePage::buildSettings() {
         auto* chords = new SegmentedControl({"Every note", "Top note"}, m_settings.topNoteOnly ? 1 : 0);
         connect(chords, &SegmentedControl::changed, this, [this, save](int i) { m_settings.topNoteOnly = i == 1; save(); });
         mus->body()->addWidget(new ControlRow(QStringLiteral("Chords"), QStringLiteral("Keep every note of a chord, or only its top note (a melody)"), chords,
-            Help{QStringLiteral("Notes struck together on a staff are a chord."), {}, QStringLiteral("Top note: only the highest note of each chord is kept — the melody, for simpler playing."),
+            Help{QStringLiteral("Notes struck together on a staff are a chord."), {}, QStringLiteral("Top note: only the highest note of each chord is kept: the melody, for simpler playing."),
                  QStringLiteral("Every note keeps the music as written.")}));
         auto* acc = new Toggle(m_settings.accidentalsLastMeasure);
         connect(acc, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.accidentalsLastMeasure = on; save(); });
@@ -394,12 +407,12 @@ QWidget* TranscribePage::buildSettings() {
         mus->body()->addWidget(new ControlRow(QStringLiteral("Tempo when none is given"), QStringLiteral("Quarter notes per minute, where the page has no tempo mark"), bpm,
             Help{QStringLiteral("The speed used where nothing on the page says how fast to play (bpm: quarter notes per minute)."),
                  QStringLiteral("Lower: slower."), QStringLiteral("Higher: faster."),
-                 QStringLiteral("Also used where a printed mark couldn't be read — check the tempo while reviewing.")}));
+                 QStringLiteral("Also used where a printed mark couldn't be read: check the tempo while reviewing.")}));
         auto* sig = new Toggle(m_settings.useTimeSignatures);
         connect(sig, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.useTimeSignatures = on; save(); });
         mus->body()->addWidget(new ControlRow(QStringLiteral("Check measures by time signature"), QStringLiteral("A measure that doesn't add up to its time signature is marked to check"), sig,
             Help{QStringLiteral("Each measure should hold what its time signature says (3/4: three quarter notes)."),
-                 QStringLiteral("Off: every measure is checked as 4/4 — for music with no time signature."), {}, {}}));
+                 QStringLiteral("Off: every measure is checked as 4/4, for music with no time signature."), {}, {}}));
         auto* repeats = new Toggle(m_settings.repeats);
         connect(repeats, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.repeats = on; save(); });
         mus->body()->addWidget(new ControlRow(QStringLiteral("Play repeats"), QStringLiteral("Repeat signs and 1st/2nd endings are played as written"), repeats,
@@ -419,7 +432,7 @@ QWidget* TranscribePage::buildSettings() {
         auto* saveMidi = new Toggle(m_settings.saveMidi);
         connect(saveMidi, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.saveMidi = on; save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Save a MIDI file"), QStringLiteral("Each transcription also as a .mid file, named after the piece"), saveMidi,
-            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the transcription — export it from there when you want it."), {}, {}}));
+            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the transcription; export it from there when you want it."), {}, {}}));
         auto* folderRow = new QWidget;
         auto* fh = new QHBoxLayout(folderRow);
         fh->setContentsMargins(0, 0, 0, 0);
@@ -507,6 +520,7 @@ void TranscribePage::rebuildHistory() {
     Library::clearLayout(m_historyList);
     const auto& all = TranscriptionStore::instance().all();
     m_historyPanel->setVisible(true);
+    m_historyClear->setVisible(!all.isEmpty());
     if (all.isEmpty()) {
         auto* empty = label(QStringLiteral("Nothing transcribed yet. Transcriptions you make are kept here, to open again, "
                                            "export or turn into sheets. The PDFs themselves aren't copied."), 12, QFont::Normal, "3", true);
@@ -673,7 +687,7 @@ QWidget* TranscribePage::buildProgress() {
 
 bool TranscribePage::startPdf(const QString& path, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
-    if (m_job && m_job->running()) return fail(QStringLiteral("A PDF is being read already — wait for it, or cancel it"));
+    if (m_job && m_job->running()) return fail(QStringLiteral("A PDF is being read already: wait for it, or cancel it"));
     if (!QFileInfo(path).isFile()) return fail(QStringLiteral("%1 isn't there").arg(QFileInfo(path).fileName()));
     QString why;
     if (Engine::locate(&why).isEmpty()) return fail(why);
@@ -789,11 +803,11 @@ QWidget* TranscribePage::buildReview() {
         tags->add(m_deleteDoubtful);
         m_listen = new Button(QStringLiteral("Listen"), "play");
         m_listen->setObjectName("transcribeListen");
-        m_listen->setToolTip(QStringLiteral("Hear it through Windows' MIDI synthesizer — from the selected note, if one is selected"));
+        m_listen->setToolTip(QStringLiteral("Hear it through Windows' MIDI synthesizer, from the selected note, if one is selected"));
         connect(m_listen, &QAbstractButton::clicked, this, [this] { listen(!listening()); });
         m_reread = new Button(QStringLiteral("Read again"), "refresh");
         m_reread->setToolTip(QStringLiteral("Apply the Musical interpretation settings (hands, chords, tempo…) to what was recognized, "
-                                            "without recognizing the pages again. Your corrections are replaced — Undo brings them back."));
+                                            "without recognizing the pages again. Your corrections are replaced. Undo brings them back."));
         connect(m_reread, &QAbstractButton::clicked, this, [this] {
             QString err;
             if (!reread(&err)) notifyError(err);
@@ -1530,7 +1544,7 @@ void TranscribePage::refreshReview() {
     int deletable = 0;
     for (const Note& n : m_score.notes) deletable += n.confidence == Confidence::Low && !n.edited && !n.added;
     m_deleteDoubtful->setVisible(deletable > 0);
-    m_deleteDoubtful->setToolTip(QStringLiteral("Delete the %1 doubtful note%2 you haven't checked (outlined in red) — Undo brings them back")
+    m_deleteDoubtful->setToolTip(QStringLiteral("Delete the %1 doubtful note%2 you haven't checked (outlined in red). Undo brings them back")
                                      .arg(deletable).arg(deletable == 1 ? "" : "s"));
     m_toCheck->setText(medium + low ? QStringLiteral("%1 note%2 to check").arg(medium + low).arg(medium + low == 1 ? "" : "s")
                                     : QStringLiteral("Every note was read clearly"));

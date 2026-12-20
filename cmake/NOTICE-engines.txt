@@ -1,14 +1,14 @@
 The engines compiled into shhh, and what they come from
 =======================================================
 
-The Shhh Audio Engine (Audio Reader, Synthesia Video Reader) — ShhhAudioEngine
+The Shhh Audio Engine (Audio Reader, Synthesia Video Reader): ShhhAudioEngine
   What it is  ShhhAudioEngine's own source, compiled into shhh.exe, and the network it runs
               (2.0.safetensors with its settings, 2.0.conf), in this folder.
   Based on    Transkun by Yujia Yan: a neural network for piano transcription.
-  License     MIT License, Copyright (c) 2021 Yujia Yan — the full text is in LICENSE.txt
-  Also        JSON for Modern C++ by Niels Lohmann, MIT License — in json-LICENSE.txt
+  License     MIT License, Copyright (c) 2021 Yujia Yan; the full text is in LICENSE.txt
+  Also        JSON for Modern C++ by Niels Lohmann, MIT License, in json-LICENSE.txt
 
-Synthesia Video Reader's engine — ShhhVideoEngine
+Synthesia Video Reader's engine: ShhhVideoEngine
   What it is  ShhhVideoEngine's own source, compiled into shhh.exe (there is no file of its own
               here).
   Based on    the original video2midi project by svsd_val.

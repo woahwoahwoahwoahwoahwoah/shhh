@@ -199,8 +199,8 @@ bool DesktopNotices::captureHidingSupported() { return CaptureExclusion::support
 
 QString DesktopNotices::captureNote() {
     if (!captureHidingSupported()) return CaptureExclusion::unsupportedReason();
-    return QStringLiteral("Hidden using Windows' capture exclusion: apps that record or stream through Windows — OBS, Discord, Teams, "
-                          "the Snipping Tool, Xbox Game Bar — show what's behind them. A capture card, a camera pointed at the screen "
+    return QStringLiteral("Hidden using Windows' capture exclusion: apps that record or stream through Windows (OBS, Discord, Teams, "
+                          "the Snipping Tool, Xbox Game Bar) show what's behind them. A capture card, a camera pointed at the screen "
                           "or a remote desktop session still show them, and so may other tools that capture differently.");
 }
 

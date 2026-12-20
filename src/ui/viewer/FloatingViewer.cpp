@@ -1,4 +1,5 @@
 #include "FloatingViewer.h"
+#include "ui/Pacer.h"
 #include "ActivityTimeline.h"
 #include "Floaters.h"
 #include "RollView.h"
@@ -84,7 +85,7 @@ public:
         setMouseTracking(true);
         setMinimumHeight(big ? 40 : 30);
         auto& ap = Autoplayer::instance();
-        connect(&ap, &Autoplayer::progressChanged, this, qOverload<>(&QWidget::update));
+        Pacer::onNotes(this, [this] { update(); });
         connect(&ap, &Autoplayer::sheetChanged, this, qOverload<>(&QWidget::update));
         connect(&ap, &Autoplayer::stateChanged, this, qOverload<>(&QWidget::update));
         connect(&ap, &Autoplayer::statusChanged, this, qOverload<>(&QWidget::update));
@@ -177,7 +178,7 @@ protected:
         int hit = -1;
         for (const auto& [r, i] : m_hits) if (r.contains(e->position())) hit = i;
         setCursor(hit >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
-        if (hit >= 0) QToolTip::showText(e->globalPosition().toPoint(), QStringLiteral("Note %1 — click to play from here").arg(hit + 1), this);
+        if (hit >= 0) QToolTip::showText(e->globalPosition().toPoint(), QStringLiteral("Note %1: click to play from here").arg(hit + 1), this);
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
         for (const auto& [r, i] : m_hits) if (r.contains(e->position())) { Autoplayer::instance().seek(i); return; }
@@ -192,7 +193,7 @@ class ThinProgress : public QWidget {
 public:
     ThinProgress() {
         setFixedHeight(4);
-        connect(&Autoplayer::instance(), &Autoplayer::progressChanged, this, qOverload<>(&QWidget::update));
+        Pacer::onNotes(this, [this] { update(); });
     }
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -211,7 +212,7 @@ FloatingViewer::FloatingViewer(const QString& instanceId, int number, QWidget* p
     : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint), m_id(instanceId), m_number(std::max(1, number)) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
-    setWindowTitle(QStringLiteral("shhh — %1").arg(title()));
+    setWindowTitle(QStringLiteral("shhh - %1").arg(title()));
     setObjectName("floatingViewer");
     setProperty("shhhFloater", true);
     FloaterPopups::install();
@@ -261,7 +262,7 @@ FloatingViewer::FloatingViewer(const QString& instanceId, int number, QWidget* p
     });
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, &FloatingViewer::refresh);
-    connect(&ap, &Autoplayer::progressChanged, this, &FloatingViewer::refresh);
+    Pacer::onNotes(this, [this] { refresh(); });
     connect(&ap, &Autoplayer::sheetChanged, this, &FloatingViewer::refresh);
     connect(&ap, &Autoplayer::modeChanged, this, &FloatingViewer::rebuildBody);
     connect(&ap, &Autoplayer::countdownChanged, this, &FloatingViewer::refresh);

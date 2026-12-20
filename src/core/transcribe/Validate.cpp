@@ -47,7 +47,7 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
         s.notes = kept;
     }
     if (sum.duplicatesRemoved)
-        s.issues << Issue{-1, 0, Confidence::Medium, QStringLiteral("%1 note%2 read twice in the same place — each kept once")
+        s.issues << Issue{-1, 0, Confidence::Medium, QStringLiteral("%1 note%2 read twice in the same place, each kept once")
                                                          .arg(sum.duplicatesRemoved).arg(sum.duplicatesRemoved == 1 ? "" : "s")};
 
     for (Note& n : s.notes) {
@@ -60,8 +60,8 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
             else if (n.engineScore < o.highAt) worsen(n, Confidence::Medium, QStringLiteral("The note head wasn't clear (%1% sure)").arg(pct));
         }
         if (n.midi < 21 || n.midi > 108) worsen(n, Confidence::Low, QStringLiteral("%1 is outside the piano's keys").arg(n.name()));
-        else if (n.staff == 1 && n.midi < 43) worsen(n, Confidence::Medium, QStringLiteral("Unusually low for the upper staff — check the clef or an octave sign"));
-        else if (n.staff == 2 && n.midi > 77) worsen(n, Confidence::Medium, QStringLiteral("Unusually high for the lower staff — check the clef or an octave sign"));
+        else if (n.staff == 1 && n.midi < 43) worsen(n, Confidence::Medium, QStringLiteral("Unusually low for the upper staff: check the clef or an octave sign"));
+        else if (n.staff == 2 && n.midi > 77) worsen(n, Confidence::Medium, QStringLiteral("Unusually high for the lower staff: check the clef or an octave sign"));
         if (!n.grace && n.duration < Frac(1, 16)) worsen(n, Confidence::Medium, QStringLiteral("Shorter than a 64th note"));
     }
 
@@ -74,12 +74,12 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
     for (int m = 0; m <= last; ++m) {
         const Measure& meas = s.measures[m];
         if (meas.unplacedHeads > 0)
-            s.issues << Issue{m, 0, Confidence::Low, QStringLiteral("Measure %1: %2 note head%3 seen on the page couldn't be fitted into its rhythm, so they're missing — add them here")
+            s.issues << Issue{m, 0, Confidence::Low, QStringLiteral("Measure %1: %2 note head%3 seen on the page couldn't be fitted into its rhythm, so they're missing: add them here")
                                                          .arg(meas.number).arg(meas.unplacedHeads).arg(meas.unplacedHeads == 1 ? "" : "s")};
         const bool pickup = meas.implicit || m == 0 || m == last;
         if (meas.expected < meas.length) {
             ++sum.measuresLong;
-            const QString why = QStringLiteral("Measure %1 holds %2 beats where %3/%4 has %5 — a duration may be misread")
+            const QString why = QStringLiteral("Measure %1 holds %2 beats where %3/%4 has %5: a duration may be misread")
                                     .arg(meas.number, beatsText(meas.length, meas.beatType)).arg(meas.beats).arg(meas.beatType).arg(meas.beats);
             s.issues << Issue{m, 0, Confidence::Low, why};
             for (Note& n : s.notes) if (n.measure == m) worsen(n, Confidence::Low, why);
@@ -108,7 +108,7 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
                     covered = std::max(covered, sp.second);
                 }
                 if (gapAt.num >= 0 && !(meas.implicit || (m == 0 && gapAt.num == 0))) {
-                    const QString why = QStringLiteral("Measure %1: the %2 has nothing for %3 beat%4 from beat %5 — a note, chord or rest may be missing")
+                    const QString why = QStringLiteral("Measure %1: the %2 has nothing for %3 beat%4 from beat %5: a note, chord or rest may be missing")
                                             .arg(meas.number, staffWord(st), beatsText(gapLen, meas.beatType))
                                             .arg(gapLen * Frac(meas.beatType, 4) == Frac(1) ? "" : "s")
                                             .arg(beatsText(gapAt + Frac(4, meas.beatType), meas.beatType));
@@ -119,7 +119,7 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
             }
             if (pickup || !(fill < meas.expected)) continue;
             ++sum.measuresShort;
-            const QString why = QStringLiteral("Measure %1: the %2 has %3 of %4 beats — a note or rest may be missing")
+            const QString why = QStringLiteral("Measure %1: the %2 has %3 of %4 beats: a note or rest may be missing")
                                     .arg(meas.number, staffWord(st), beatsText(fill, meas.beatType)).arg(meas.beats);
             s.issues << Issue{m, st, Confidence::Medium, why};
             for (Note& n : s.notes) if (n.measure == m && n.staff == st) worsen(n, Confidence::Medium, why);
@@ -134,7 +134,7 @@ ValidationSummary validate(Score* score, const ValidateOptions& o) {
             Note& n = s.notes[i];
             if (n.edited || n.added || n.accidental != kNoAccidental) continue;
             if (probe.notes[i].alter != n.alter)
-                worsen(n, Confidence::Medium, QStringLiteral("Its ♯/♭ doesn't follow the key signature and the measure's accidentals — one may be misread"));
+                worsen(n, Confidence::Medium, QStringLiteral("Its ♯/♭ doesn't follow the key signature and the measure's accidentals: one may be misread"));
         }
     }
 

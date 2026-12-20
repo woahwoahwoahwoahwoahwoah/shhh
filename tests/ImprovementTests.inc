@@ -36,9 +36,8 @@ static void testAutoResume() {
     ap.setMode(Autoplayer::Mode::Automatic);
     prefs.setTargetMode(Preferences::TargetMode::Window);
     prefs.setTarget("absent-piano.exe", "Absent Piano");
-    prefs.setBackgroundTarget(true);
     bool back = false;
-    ap.testBackgroundWindow = [&back] { return back ? quintptr(0x5150) : quintptr(0); };
+    ap.testTargetFocused = [&back] { return back; };
     const int grace = ap.resumeGraceMs;
     ap.resumeGraceMs = 100;
     QStringList notices;
@@ -99,8 +98,7 @@ static void testAutoResume() {
 
     QObject::disconnect(conn);
     ap.resumeGraceMs = grace;
-    ap.testBackgroundWindow = nullptr;
-    prefs.setBackgroundTarget(false);
+    ap.testTargetFocused = nullptr;
     prefs.setTargetMode(Preferences::TargetMode::SystemWide);
     prefs.setTarget({}, {});
     SheetStore::instance().remove(id);
@@ -325,6 +323,7 @@ static void testImprovementUi(const QString& tmp) {
         auto* view = window.findChild<QWidget*>("autoplayerViewMode");
         auto* viewGroup = window.findChild<QWidget*>("autoplayerViewGroup");
         auto* edit = window.findChild<QWidget*>("autoplayerEditSheet");
+        auto* star = window.findChild<QWidget*>("autoplayerStar");
         auto* copy = player ? player->findChild<QWidget*>("copySheet") : nullptr;
         CHECK(modeGroup && tools && gear && view && viewGroup && edit && copy && gear->isVisible() && view->isVisible());
         if (modeGroup && tools && gear && view && viewGroup && edit && copy) {
@@ -337,7 +336,52 @@ static void testImprovementUi(const QString& tmp) {
                 CHECK(b && tools->isAncestorOf(b));
             }
             CHECK(!tools->isAncestorOf(edit) && std::abs(rectIn(edit).center().y() - rectIn(copy).center().y()) <= 4
-                  && rectIn(copy).left() > rectIn(edit).right() && rectIn(copy).left() - rectIn(edit).right() <= 16);
+                  && star && rectIn(star).left() > rectIn(edit).right() && rectIn(star).left() - rectIn(edit).right() <= 16
+                  && rectIn(copy).left() > rectIn(star).right() && rectIn(copy).left() - rectIn(star).right() <= 16);
+            auto* timeline = window.findChild<QWidget*>("timeline");
+            CHECK(timeline && std::abs(rectIn(copy).right() - rectIn(timeline).right()) <= 2);
+            auto* card = window.findChild<QWidget*>("playerBox");
+            CHECK(card != nullptr);
+            if (!card) return;
+            auto topIn = [&](QWidget* w) { return w->mapTo(card, QPoint(0, 0)).y(); };
+            const int naturalTop = topIn(tools), besideTop = topIn(viewGroup);
+            CHECK(std::abs(rectIn(tools).center().y() - rectIn(viewGroup).center().y()) <= 2);
+            for (const auto mode : {Autoplayer::Mode::Automatic, Autoplayer::Mode::Manual, Autoplayer::Mode::Natural}) {
+                ap.setMode(mode);
+                wait(60);
+                CHECK(topIn(tools) == naturalTop && topIn(viewGroup) == besideTop);
+            }
+            ap.setMode(Autoplayer::Mode::Automatic);
+            auto* tick = window.findChild<QWidget*>("autoScheduling");
+            auto* timer = window.findChild<QWidget*>("schedule");
+            wait(60);
+            CHECK(tick && timer && timer->isVisible());
+            if (tick && timer) {
+                const QRect idle = rectIn(timer);
+                for (const int seconds : {9, 45, 600, 3599}) {
+                    CHECK(ap.scheduleStart(seconds));
+                    wait(40);
+                    CHECK(rectIn(timer) == idle && std::abs(idle.center().y() - rectIn(tick).center().y()) <= 2 && idle.left() > rectIn(tick).right());
+                    if (seconds == 3599) {
+                        player->ensureWidgetVisible(timer);
+                        wait(60);
+                        shootWidget(&window, QStringLiteral("autoplayer_scheduled_%1").arg(width));
+                        player->verticalScrollBar()->setValue(0);
+                    }
+                    ap.cancelSchedule();
+                }
+            }
+            auto* stateRow = window.findChild<QWidget*>("autoplayerStateRow");
+            CHECK(stateRow != nullptr);
+            if (stateRow) {
+                const auto parts = stateRow->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+                for (QWidget* a : parts)
+                    for (QWidget* b : parts)
+                        if (a != b && a->isVisible() && b->isVisible()) CHECK(!a->geometry().intersects(b->geometry()));
+                for (QWidget* a : parts) if (a->isVisible()) CHECK(stateRow->rect().contains(a->geometry()));
+            }
+            ap.setMode(Autoplayer::Mode::Natural);
+            wait(60);
         }
         CHECK(player && player->widget()->width() <= player->viewport()->width());
     }
@@ -611,7 +655,7 @@ static void testImprovementUi(const QString& tmp) {
                 std::printf("  FAILINFO tip %d,%d %dx%d in window %d,%d %dx%d\n", tip->x(), tip->y(), tip->width(), tip->height(),
                             window.frameGeometry().x(), window.frameGeometry().y(), window.frameGeometry().width(), window.frameGeometry().height());
         } else {
-            std::printf("  (no tooltip shown: the window isn't in front — skipped)\n");
+            std::printf("  (no tooltip shown: the window isn't in front, skipped)\n");
         }
         QToolTip::hideText();
     }
@@ -796,7 +840,7 @@ static QStringList clippedText(QWidget* root) {
 
 static void testClippingAudit(const QString& tmp) {
     Q_UNUSED(tmp);
-    section("Not fullscreen: every page at 1000 × 700 — nothing off the side, no text cut short");
+    section("Not fullscreen: every page at 1000 × 700: nothing off the side, no text cut short");
     QString err;
     const QString sid = SheetStore::instance().create("Clipping check", "t y u i o p [qe] t\nq w e r t y u i o p", &err);
     CHECK(Autoplayer::instance().loadSheet(sid, &err));

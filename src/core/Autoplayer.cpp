@@ -168,10 +168,8 @@ void Autoplayer::publish() {
     l.mode = m_mode;
     l.systemWide = p.targetMode() == Preferences::TargetMode::SystemWide;
     l.exe = p.targetExe();
-    l.title = p.targetTitle();
-    l.background = playsInBackground();
-    l.testWindow = testBackgroundWindow;
-    l.instant = p.instantPress();
+    l.testFocused = testTargetFocused;
+    l.instant = instantPress();
     l.fullKeyboard = fullKeyboard();
     l.smartTranspose = p.smartTranspose();
     const MidiDevices* const midiNow = MidiDevices::made();
@@ -251,26 +249,14 @@ void Autoplayer::played(const Played& r) {
         m_run = Run::None;
         if (r.kind == Played::Ended) return;
         const bool resumes = Preferences::instance().autoResume();
-        if (!r.error.isEmpty()) interrupt(QStringLiteral("Paused — %1").arg(r.error));
-        else interrupt(Windows::foregroundIsSelf() ? (resumes ? QStringLiteral("Paused — switch to your piano game")
-                                                              : QStringLiteral("Paused — switch to your piano game and press Resume"))
-                                                   : QStringLiteral("Paused — %1 isn't the focused window").arg(Preferences::instance().targetExe()));
+        interrupt(Windows::foregroundIsSelf() ? (resumes ? QStringLiteral("Paused: switch to your piano game")
+                                                              : QStringLiteral("Paused: switch to your piano game and press Resume"))
+                                                   : QStringLiteral("Paused: %1 isn't the focused window").arg(Preferences::instance().targetExe()));
         return;
     }
     m_tailUs = std::max(m_tailUs, r.tailUs);
-    if (r.background && !m_bgAnnounced) {
-        m_bgAnnounced = true;
-        emit notice(QStringLiteral("Playing in the background into %1 — if it doesn't respond, it doesn't accept background keys: keep it in front")
-                        .arg(Preferences::instance().targetExe()));
-    }
     signalNote(r.index, r.extraMs, r.lengthMs);
     if (r.kind == Played::Same || session != m_session) return;
-    if (!r.error.isEmpty()) {
-        m_run = Run::None;
-        pause();
-        emit notice(QStringLiteral("Paused — %1: %2").arg(Preferences::instance().targetExe(), r.error));
-        return;
-    }
     noteInterval(r.atUs);
     m_lastPlayed = r.index;
     m_position = r.index + 1;
@@ -353,7 +339,7 @@ Autoplayer::Autoplayer() : m_engine(std::make_unique<Engine>(this)) {
     m_resumeWatch.setInterval(150);
     connect(&m_resumeWatch, &QTimer::timeout, this, [this] {
         if (m_state != State::Paused || !m_interrupted) { m_resumeWatch.stop(); m_backSince.invalidate(); return; }
-        if (!Preferences::instance().autoResume() || !targetReachable()) { m_backSince.invalidate(); return; }
+        if (!Preferences::instance().autoResume() || !targetFocused()) { m_backSince.invalidate(); return; }
         if (!m_backSince.isValid()) { m_backSince.start(); return; }
         if (m_backSince.elapsed() < resumeGraceMs) return;
         m_resumeWatch.stop();
@@ -361,7 +347,7 @@ Autoplayer::Autoplayer() : m_engine(std::make_unique<Engine>(this)) {
         QString err;
         const QString target = Preferences::instance().targetMode() == Preferences::TargetMode::SystemWide
                                    ? QStringLiteral("your game") : Preferences::instance().targetExe();
-        if (resume(&err)) emit notice(QStringLiteral("Resumed — %1 is back in front").arg(target));
+        if (resume(&err)) emit notice(QStringLiteral("Resumed: %1 is back in front").arg(target));
         else emit notice(QStringLiteral("Couldn't resume: %1").arg(err));
     });
     m_countdownTimer.setInterval(1000);
@@ -528,24 +514,12 @@ void Autoplayer::startFromKey(quint32 vk) {
 }
 
 bool Autoplayer::targetFocused() const {
+    if (testTargetFocused) return testTargetFocused();
     if (Windows::foregroundIsSelf() && !allowSelfTarget) return false;
     if (midiFree()) return true;
     const Preferences& p = Preferences::instance();
     if (p.targetMode() == Preferences::TargetMode::SystemWide) return true;
     return !p.targetExe().isEmpty() && Windows::foregroundExe().compare(p.targetExe(), Qt::CaseInsensitive) == 0;
-}
-
-bool Autoplayer::playsInBackground() const {
-    const Preferences& p = Preferences::instance();
-    return m_mode == Mode::Automatic && p.targetMode() == Preferences::TargetMode::Window && p.backgroundTarget()
-        && !p.targetExe().isEmpty();
-}
-
-bool Autoplayer::targetReachable() const {
-    if (midiFree() || targetFocused()) return true;
-    if (!playsInBackground()) return false;
-    const Preferences& p = Preferences::instance();
-    return (testBackgroundWindow ? testBackgroundWindow() : Windows::findTarget(p.targetExe(), p.targetTitle())) != 0;
 }
 
 void Autoplayer::interrupt(const QString& why) {
@@ -565,7 +539,6 @@ void Autoplayer::setState(State s) {
         m_interrupted = false;
         m_resumeWatch.stop();
     }
-    if (s != State::Active) KeySender::instance().setBackgroundWindow(0);
     if (m_state == State::Active) accumulate();
     m_state = s;
     if (s == State::Active) m_activeClock.start();
@@ -582,7 +555,7 @@ void Autoplayer::setMode(Mode m) {
     m_mode = m;
     if (scheduled() && !schedulingAllowed()) {
         cancelSchedule();
-        emit notice(QStringLiteral("Scheduled start cancelled — %1 starts when you press Start").arg(Preferences::modeName(m)));
+        emit notice(QStringLiteral("Scheduled start cancelled. %1 starts when you press Start").arg(Preferences::modeName(m)));
     }
     clearAttempt();
     resetStatuses(0, total() - 1);
@@ -734,6 +707,7 @@ void Autoplayer::usePlan(const Timing::Plan& plan) {
     m_original = Preferences::instance().originalTiming();
     m_keyLengths = Preferences::instance().chordKeyLengths();
     m_plan = plan;
+    m_writtenBpm = -1;
     m_engine->made.reset();
     if (m_run == Run::Automatic) {
         const qint64 now = PlaybackThread::nowUs();
@@ -901,9 +875,7 @@ bool Autoplayer::begin(QString* error, bool countdown, int leadMs) {
     m_tailUs = 0;
     m_run = Run::None;
     m_finishing = false;
-    m_bgAnnounced = false;
     PlaybackThread::instance().post([this] {
-        m_engine->bgWindow = 0;
         m_engine->down.clear();
         QMutexLocker lock(&m_engine->mutex);
         m_engine->stats = TimingStats{};
@@ -939,13 +911,15 @@ bool Autoplayer::schedulingAllowed() const {
 }
 
 double Autoplayer::writtenBpm() const {
+    if (m_writtenBpm >= 0) return m_writtenBpm;
+    m_writtenBpm = 0;
     QVector<int> gaps;
     for (int i = 1; i < m_plan.notes.size(); ++i)
         if (m_plan.notes[i].baseGapMs > 0) gaps << m_plan.notes[i].baseGapMs;
     if (gaps.isEmpty()) return 0;
-    std::sort(gaps.begin(), gaps.end());
-    const double beat = gaps[gaps.size() / 2];
-    return beat > 0 ? 60000.0 / beat : 0;
+    std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
+    m_writtenBpm = 60000.0 / gaps[gaps.size() / 2];
+    return m_writtenBpm;
 }
 
 int Autoplayer::bpm() const {
@@ -976,13 +950,13 @@ void Autoplayer::beginAutomatic(bool countdown, int leadMs) {
 
 bool Autoplayer::scheduleStart(int seconds, QString* error) {
     if (inSession()) {
-        if (error) *error = QStringLiteral("Already playing — stop first to schedule a start");
+        if (error) *error = QStringLiteral("Already playing. Stop first to schedule a start");
         return false;
     }
     if (!schedulingAllowed()) {
-        if (error) *error = m_mode == Mode::Natural ? QStringLiteral("Natural playback isn't scheduled — press Start, then play the sheet yourself")
-                          : m_mode == Mode::Manual ? QStringLiteral("Scheduling is for Automatic playback — Manual starts when you press Start")
-                                                   : QStringLiteral("Scheduling is off — tick Scheduling beside the Autoplayer's controls to turn it on");
+        if (error) *error = m_mode == Mode::Natural ? QStringLiteral("Natural playback isn't scheduled: press Start, then play the sheet yourself")
+                          : m_mode == Mode::Manual ? QStringLiteral("Scheduling is for Automatic playback. Manual starts when you press Start")
+                                                   : QStringLiteral("Scheduling is off: tick Scheduling beside the Autoplayer's controls to turn it on");
         return false;
     }
     if (seconds <= 0) {
@@ -1099,7 +1073,7 @@ void Autoplayer::advanceFromQueue() {
         QString err;
         if (!loadSheet(id, &err)) continue;
         if (begin(&err, false, kQueueGapMs)) {
-            emit notice(QStringLiteral("“%1” finished — now “%2”").arg(finished, m_sheetName));
+            emit notice(QStringLiteral("“%1” finished, now “%2”").arg(finished, m_sheetName));
             return;
         }
         emit notice(QStringLiteral("Skipped “%1” in the queue: %2").arg(m_sheetName, err));
@@ -1142,7 +1116,7 @@ void Autoplayer::pause() {
         m_interrupted = false;
         m_resumeWatch.stop();
         emit stateChanged(m_state);
-        emit notice(QStringLiteral("Staying paused — press Resume to play on"));
+        emit notice(QStringLiteral("Staying paused: press Resume to play on"));
         return;
     }
     if (m_state != State::Active) return;
@@ -1332,12 +1306,13 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
     }
     if (repeat || m_held.contains(vk)) return;
     m_held.insert(vk);
-    if (!targetFocused()) {
+    const bool pausesMidi = pauseKey && midiFree() && !(typingHere && typingHere());
+    if (!targetFocused() && !pausesMidi) {
         if (!trigger || m_state != State::Active || m_mode != Mode::Manual) return;
         if (Windows::foregroundIsSelf() && typingHere && typingHere()) return;
         emit notice(Windows::foregroundIsSelf()
                         ? QStringLiteral("Switch to your piano game, then press %1").arg(Keys::name(vk))
-                        : QStringLiteral("Ignored — %1 isn't the focused window").arg(p.targetExe()));
+                        : QStringLiteral("Ignored: %1 isn't the focused window").arg(p.targetExe()));
         return;
     }
     if (pauseKey && m_mode == Mode::Automatic && p.holdToRun()) {
@@ -1354,7 +1329,7 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
     if (pauseKey && m_mode == Mode::Manual && p.manualHoldToPlay()) {
         if (m_state == State::Paused && !resume()) return;
         if (m_state != State::Active) return;
-        if (m_position >= total()) { emit notice(QStringLiteral("Played to the end — Restart to play it again")); return; }
+        if (m_position >= total()) { emit notice(QStringLiteral("Played to the end. Restart to play it again")); return; }
         startHoldPlay(vk);
         return;
     }
@@ -1367,7 +1342,7 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
             return;
         }
         if (m_state == State::Active) { pause(); emit notice(QStringLiteral("Paused at note %1").arg(m_position + 1)); }
-        else if (resume()) emit notice(m_armed ? QStringLiteral("Ready — press %1 again to start").arg(Keys::name(vk))
+        else if (resume()) emit notice(m_armed ? QStringLiteral("Ready: press %1 again to start").arg(Keys::name(vk))
                                                : QStringLiteral("Playing again from note %1").arg(m_position + 1));
         return;
     }
@@ -1390,7 +1365,7 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
     if (m_mode == Mode::Automatic) {
         if (trigger) {
             stop();
-            emit notice(QStringLiteral("Stopped — %1 ends Automatic playback").arg(Keys::name(vk)));
+            emit notice(QStringLiteral("Stopped: %1 ends Automatic playback").arg(Keys::name(vk)));
         }
         return;
     }
@@ -1446,13 +1421,13 @@ void Autoplayer::keyReleased(quint32 vk) {
         const bool last = m_finishing;
         pause();
         if (!last && m_state == State::Paused)
-            emit notice(QStringLiteral("Stopped at note %1 — hold %2 to carry on").arg(m_position + 1).arg(Keys::name(vk)));
+            emit notice(QStringLiteral("Stopped at note %1: hold %2 to carry on").arg(m_position + 1).arg(Keys::name(vk)));
     }
     if (vk == m_holdKey) stopRepeat();
     if (vk == m_holdPlayKey && m_holdPlayKey) {
         stopHoldPlay();
         if (m_state == State::Active && m_mode == Mode::Manual && m_position < total())
-            emit notice(QStringLiteral("Stopped at note %1 — hold %2 to play on").arg(m_position + 1).arg(Keys::name(vk)));
+            emit notice(QStringLiteral("Stopped at note %1: hold %2 to play on").arg(m_position + 1).arg(Keys::name(vk)));
     }
     releaseNote(vk);
 }
@@ -1563,7 +1538,7 @@ void Autoplayer::finishSheet() {
     setState(State::Finished);
     emit sheetCompleted();
     if (!queue().isEmpty()) {
-        if (!queueAdvances()) emit notice(QStringLiteral("Finished — the queue waits (%1 up next): press Next to go on").arg(queue().size()));
+        if (!queueAdvances()) emit notice(QStringLiteral("Finished. The queue waits (%1 up next): press Next to go on").arg(queue().size()));
         else QTimer::singleShot(0, this, [this] { if (m_state == State::Finished) advanceFromQueue(); });
     }
 }
@@ -1576,7 +1551,6 @@ void Autoplayer::perform(int index, int extraDelayMs, quint32 holdVk) {
     const bool keyHeld = holdVk && m_held.contains(holdVk);
     PlaybackThread::instance().run([&] {
         if (keyHeld) m_engine->down.insert(holdVk);
-        KeySender::instance().setBackgroundWindow(0);
         m_tailUs = std::max(m_tailUs, m_engine->play(take, PlaybackThread::nowUs(), extraDelayMs, holdVk));
     });
     KeySender::instance().flush();
@@ -1737,7 +1711,7 @@ void Autoplayer::playInPlaceOf(const QString& keys, quint32 vk) {
     const Preferences& prefs = Preferences::instance();
     auto& sender = KeySender::instance();
     const auto it = m_heldBack.constFind(vk);
-    if (prefs.instantPress()) { sender.press(keys, kInstantMs); return; }
+    if (instantPress()) { sender.press(keys, kInstantMs); return; }
     if (it != m_heldBack.constEnd() && it->heldMs < 0) {
         if (const auto old = m_replayed.constFind(vk); old != m_replayed.constEnd()) sender.releaseHeld(old.value());
         quint64 gen = 0;
@@ -1751,7 +1725,7 @@ void Autoplayer::playWith(const QString& keys, const QVector<NaturalInput::Press
     if (keys.isEmpty()) return;
     const Preferences& prefs = Preferences::instance();
     auto& sender = KeySender::instance();
-    if (!prefs.instantPress())
+    if (!instantPress())
         for (const NaturalInput::Press& press : attempt) {
             if (!m_grouper.isDown(press.vk)) continue;
             quint64 gen = 0;
@@ -1766,7 +1740,7 @@ void Autoplayer::playWith(const QString& keys, const QVector<NaturalInput::Press
             }
             return;
         }
-    sender.press(keys, prefs.instantPress() ? kInstantMs : prefs.holdMs());
+    sender.press(keys, instantPress() ? kInstantMs : prefs.holdMs());
 }
 
 void Autoplayer::settleHeldBack(const QVector<NaturalInput::Press>& keys, bool assisted) {
@@ -1818,7 +1792,7 @@ void Autoplayer::anyKeyAttempt(const QVector<NaturalInput::Press>& keys) {
     if (h.count < need && p.anyKeys().needAll) {
         h.kind = Heard::Ignored;
         setHeard(h);
-        emit notice(QStringLiteral("%1 of %2 keys — press %2 together to play %3").arg(h.count).arg(need).arg(h.expected));
+        emit notice(QStringLiteral("%1 of %2 keys: press %2 together to play %3").arg(h.count).arg(need).arg(h.expected));
         return;
     }
     h.kind = Heard::Played;
@@ -2136,7 +2110,7 @@ bool Autoplayer::skip(QString* error) {
     if (m_mode != Mode::Natural) return fail(QStringLiteral("Skipping is for Natural playback"));
     if (m_state != State::Active) return fail(QStringLiteral("Start first, then skip the notes you want to pass over"));
     if (!Preferences::instance().naturalMode().allowSkip)
-        return fail(QStringLiteral("Skipping is off — turn it on in Note Configuration › Natural"));
+        return fail(QStringLiteral("Skipping is off: turn it on in Note Configuration › Natural"));
     if (m_position >= total()) return fail({});
     m_grouper.reset();
     m_groupTimer.stop();

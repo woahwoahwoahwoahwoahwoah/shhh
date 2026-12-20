@@ -78,7 +78,7 @@ void MidiTracksPanel::sync() {
         auto* on = new CheckBox(name, !muted.contains(t.index));
         on->setObjectName(QStringLiteral("midiTrackOn-%1").arg(t.index));
         on->setDetail(QStringLiteral("%1 note%2").arg(t.keys).arg(t.keys == 1 ? "" : "s"));
-        on->setToolTip(QStringLiteral("Play “%1”, or leave its notes out — of playing and of every view of the sheet. Nothing is imported again.").arg(name));
+        on->setToolTip(QStringLiteral("Play “%1”, or leave its notes out, of playing and of every view of the sheet. Nothing is imported again.").arg(name));
         auto* row = on;
         const QString sheetId = id;
         const int index = t.index;

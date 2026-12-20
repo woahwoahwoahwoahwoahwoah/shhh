@@ -27,7 +27,6 @@ struct Result {
 Result extract(const QString& description);
 void count(const QString& sheet, int* notes, int* errors);
 Format formatOf(const Result& r, bool hasImageAttachment);
-QString formatName(Format f);
 
 QString cleanText(const QString& s);
 QString cleanTitle(const QString& name, const Result& r);

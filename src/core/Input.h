@@ -22,8 +22,6 @@ WindowInfo foreground();
 QString foregroundExe();
 QString processName(quint32 pid);
 bool foregroundIsSelf();
-quintptr findTarget(const QString& exe, const QString& title, quintptr prefer = 0);
-bool isWindow(quintptr handle);
 }
 
 class KeyListener : public QObject {
@@ -71,13 +69,9 @@ public:
     void releaseAll();
     void flush() { deliver(); }
     int keysDown() const { return m_count; }
-    void setBackgroundWindow(quintptr window) { m_window = window; }
-    quintptr backgroundWindow() const { return m_window; }
-    QString lastError() const;
     static constexpr int kHeldLimitMs = 120000;
     std::atomic<bool> simulate{false};
     QStringList sent;
-    QList<quintptr> sentTo;
     QList<qint64> sentAt;
 
 signals:
@@ -87,7 +81,7 @@ signals:
 private:
     KeySender() = default;
     ~KeySender() override;
-    struct Event { enum Kind { Down, Up, Sent } kind; QString keys; qint64 atUs; quintptr to; };
+    struct Event { enum Kind { Down, Up, Sent } kind; QString keys; qint64 atUs; };
     void report(Event::Kind kind, const QString& keys);
     void deliver();
     QMutex m_mutex;
@@ -104,16 +98,10 @@ private:
     void counted() { m_count = int(m_down.size() + m_simDown.size()); }
     void release(quint16 scan, quint64 generation);
     QHash<quint16, quint64> m_down;
-    QHash<quint16, quintptr> m_downIn;
-    QHash<quint16, quint8> m_downVk;
     QHash<quint16, QChar> m_downChar;
     QHash<QChar, quint64> m_simDown;
     quint64 m_generation = 0;
-    std::atomic<quintptr> m_window{0};
     std::atomic<int> m_count{0};
-    QString m_lastError;
-    int postPress(const QString& keys, int holdMs, quint64* generation, const QVector<int>& each,
-                  const QVector<int>& notes, const QVector<int>& velocities);
     static int waitFor(int key, int holdMs, const QVector<int>& each);
     void liftKey(quint16 scan);
 };

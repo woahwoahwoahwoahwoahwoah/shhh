@@ -18,8 +18,6 @@ struct Autoplayer::Played {
     qint64 tailUs = 0;
     quint32 vk = 0;
     int extraMs = 0, lengthMs = 0;
-    bool background = false;
-    QString error;
 };
 
 struct Autoplayer::Engine {
@@ -40,9 +38,9 @@ struct Autoplayer::Engine {
     struct Live {
         bool session = false, active = false;
         Mode mode = Mode::Automatic;
-        bool systemWide = true, background = false;
-        QString exe, title;
-        std::function<quintptr()> testWindow;
+        bool systemWide = true;
+        QString exe;
+        std::function<bool()> testFocused;
         bool consumeTrigger = false, holdToRun = false, instant = false, anyKeys = false, ignoreWrong = false;
         Vks trigger, pause, restart, previous, bound, listened;
         Vks fast;
@@ -83,8 +81,6 @@ struct Autoplayer::Engine {
     Program prog;
     bool running = false, fast = false;
     qint64 remainingUs = 0;
-    quintptr bgWindow = 0;
-    QString routeError;
     QSet<quint32> down, back;
     struct Held {
         quint64 generation = 0;
@@ -107,6 +103,7 @@ struct Autoplayer::Engine {
     void tell(const Played& p) { tell([&] { played << p; }); }
 
     bool focused() const {
+        if (live.testFocused) return live.testFocused();
         if (Windows::foregroundIsSelf() && !ap->allowSelfTarget) return false;
         if (live.systemWide) return true;
         return !live.exe.isEmpty() && Windows::foregroundExe().compare(live.exe, Qt::CaseInsensitive) == 0;
@@ -115,20 +112,7 @@ struct Autoplayer::Engine {
         if (live.midiFree) return !byKey || !Windows::foregroundIsSelf() || ap->allowSelfTarget;
         return focused();
     }
-    bool route() {
-        routeError.clear();
-        sender.setBackgroundWindow(0);
-        if (live.midiFree || focused()) return true;
-        if (!live.background) return false;
-        const quintptr w = live.testWindow ? live.testWindow() : Windows::findTarget(live.exe, live.title, bgWindow);
-        if (!w) {
-            routeError = QStringLiteral("%1 isn't open").arg(live.exe);
-            return false;
-        }
-        bgWindow = w;
-        sender.setBackgroundWindow(w);
-        return true;
-    }
+    bool route() const { return live.midiFree || focused(); }
 
     void strike(const Stroke& k, int hold, quint32 holdVk, int strikes, bool keepMin) {
         const QString& keys = k.keys;
@@ -202,11 +186,9 @@ struct Autoplayer::Engine {
         if (!(automatic ? route() : reach(true))) {
             running = false;
             p.kind = Played::Blocked;
-            if (automatic) p.error = routeError;
             tell(p);
             return;
         }
-        if (!automatic) sender.setBackgroundWindow(0);
         const qint64 late = now - prog.dueUs;
         {
             QMutexLocker lock(&mutex);
@@ -224,13 +206,8 @@ struct Autoplayer::Engine {
         p.lengthMs = take.lengthMs;
         p.atUs = prog.dueUs;
         p.tailUs = play(take, prog.dueUs, p.extraMs, 0);
-        if (automatic && sender.backgroundWindow()) {
-            p.background = true;
-            p.error = sender.lastError();
-        }
         bool jumped = false;
-        if (!p.error.isEmpty()) running = false;
-        else if (!same && !step(&jumped)) running = false;
+        if (!same && !step(&jumped)) running = false;
         if (running) {
             int gap = prog.everyMs > 0 ? prog.everyMs : notes->at(prog.index).gapMs;
             if (jumped && gap <= 0) gap = prog.baseDelayMs;
@@ -375,7 +352,6 @@ struct Autoplayer::Engine {
             return;
         }
         if (!fast || !live.fast[vk] || prog.index >= prog.notes->size() || !reach(true)) return;
-        sender.setBackgroundWindow(0);
         const auto notes = prog.notes;
         const Take& take = notes->at(prog.index).manual;
         Played p;

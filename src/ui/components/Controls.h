@@ -9,6 +9,7 @@
 #include <QVector>
 #include <functional>
 
+class Pacer;
 class QPainter;
 class QSpinBox;
 
@@ -187,6 +188,7 @@ public:
     void setValue(int v, bool notify = true);
     void setDefaultValue(int v) { m_default = v; m_hasDefault = true; update(); }
     void setRangeLabels(const QString& low, const QString& high);
+    void setSnap(int every) { m_snap = std::max(1, every); }
     QSize sizeHint() const override { return {200, height()}; }
 signals:
     void valueChanged(int value);
@@ -207,6 +209,7 @@ private:
     double trackY() const;
     int m_min, m_max, m_value, m_tick;
     int m_default = 0;
+    int m_snap = 1;
     bool m_hasDefault = false;
     bool m_hover = false, m_drag = false;
     QString m_low, m_high;
@@ -255,6 +258,29 @@ private:
     void emitIfNew(int v);
     Slider* m_slider;
     NumberField* m_field;
+    int m_last;
+};
+
+class SliderField : public QWidget {
+    Q_OBJECT
+public:
+    SliderField(int min, int max, int value, int defaultValue, const QString& suffix = {}, int tickEvery = 1, QWidget* parent = nullptr);
+    int value() const;
+    void setValue(int v, bool notify = false);
+    void setDecimals(int decimals);
+    void setTip(const QString& tip);
+    void setStepButtons(int step, const QString& less, const QString& more);
+    Slider* slider() const { return m_slider; }
+    QSpinBox* spin() const { return m_spin; }
+signals:
+    void valueChanged(int value);
+private:
+    void display(int v);
+    void tell(int v);
+    void fitSpin();
+    Slider* m_slider;
+    QSpinBox* m_spin;
+    Pacer* m_pace;
     int m_last;
 };
 

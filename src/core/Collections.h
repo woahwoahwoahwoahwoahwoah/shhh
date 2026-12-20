@@ -19,6 +19,8 @@ public:
     static constexpr const char* kFavorites = "smart:favorites";
     static constexpr const char* kRecentImports = "smart:imported";
     static constexpr int kRecentImportDays = 14;
+    QDateTime recentImportsSince() const;
+    int clearRecentImports();
 
     QVector<Collection> all() const;
     const QVector<Collection>& userCollections() const { return m_items; }

@@ -31,6 +31,7 @@ public:
     bool automatic() const { return m_mode == Mode::Automatic; }
     bool natural() const { return m_mode == Mode::Natural; }
     bool fullKeyboard() const;
+    bool instantPress() const { return m_mode == Mode::Manual && Preferences::instance().instantPress(); }
     void setMode(Mode m);
     int countdown() const { return m_countdown; }
     bool armed() const { return m_armed; }
@@ -116,14 +117,13 @@ public:
     bool midiFree() const;
     void startFromKey(quint32 vk);
     static constexpr int kStartKeyGapMs = 250;
-    bool playsInBackground() const;
     bool heldBack(quint32 vk) const { return m_heldBack.contains(vk) || m_replayed.contains(vk); }
     std::atomic<bool> allowSelfTarget{false};
     struct TimingStats { int notes = 0; double worstMs = 0, averageMs = 0; };
     TimingStats timingStats() const;
     bool interrupted() const { return m_interrupted; }
     int resumeGraceMs = 400;
-    std::function<quintptr()> testBackgroundWindow;
+    std::function<bool()> testTargetFocused;
     std::function<bool()> typingHere;
 
     enum class NoteStatus : quint8 { Pending, Correct, Wrong, Assisted, Skipped };
@@ -233,9 +233,7 @@ private:
     void stopRepeat();
     bool listensToKeys() const;
     bool notePress(quint32 vk, quint32 mods, qint64 at);
-    bool targetReachable() const;
     void interrupt(const QString& why);
-    bool m_bgAnnounced = false;
     void armGroupTimer();
     void attempt(const QVector<NaturalInput::Press>& keys);
     void anyKeyAttempt(const QVector<NaturalInput::Press>& keys);
@@ -255,6 +253,7 @@ private:
     Timing::SourceTiming m_source;
     QVector<int> m_sourceIndex;
     Timing::Plan m_plan;
+    mutable double m_writtenBpm = -1;
     quint64 m_seed = 1;
     int m_shift = 0;
     int m_dropped = 0, m_folded = 0;

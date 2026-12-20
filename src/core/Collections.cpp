@@ -71,15 +71,30 @@ bool CollectionStore::save() {
     return f.commit();
 }
 
+namespace { constexpr const char* kImportsCleared = "collections/importsClearedAt"; }
+
+QDateTime CollectionStore::recentImportsSince() const {
+    const QDateTime window = QDateTime::currentDateTime().addDays(-kRecentImportDays);
+    const QDateTime cleared = QDateTime::fromString(Paths::settings().value(kImportsCleared).toString(), Qt::ISODateWithMs);
+    return cleared.isValid() ? std::max(window, cleared) : window;
+}
+
+int CollectionStore::clearRecentImports() {
+    const int cleared = int(find(kRecentImports).sheetIds.size());
+    Paths::settings().setValue(kImportsCleared, QDateTime::currentDateTime().toString(Qt::ISODateWithMs));
+    emit changed();
+    return cleared;
+}
+
 QVector<Collection> CollectionStore::all() const {
     QVector<Collection> out;
     const auto& sheets = SheetStore::instance().all();
     Collection fav{kFavorites, QStringLiteral("Favorites"), {}, {}, true};
     Collection imported{kRecentImports, QStringLiteral("Recently imported"), {}, {}, true};
-    const QDateTime cutoff = QDateTime::currentDateTime().addDays(-kRecentImportDays);
+    const QDateTime since = recentImportsSince();
     for (const SheetEntry& s : sheets) {
         if (s.favorite) fav.sheetIds << s.id;
-        if (s.imported.isValid() && s.imported >= cutoff) imported.sheetIds << s.id;
+        if (s.imported.isValid() && s.imported > since) imported.sheetIds << s.id;
     }
     out << fav << imported << m_items;
     return out;

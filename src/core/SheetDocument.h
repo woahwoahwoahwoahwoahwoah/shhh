@@ -58,6 +58,7 @@ public:
     bool outOfDate() const;
     void load();
     void loadSheet(const QString& sheetId, const QString& text);
+    void show(const QString& name, const QString& text, const QJsonObject& timing);
     void setText(const QString& text);
     void setSheetId(const QString& sheetId);
     bool save(QString* error = nullptr);

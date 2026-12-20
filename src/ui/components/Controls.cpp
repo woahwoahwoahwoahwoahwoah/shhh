@@ -2,6 +2,7 @@
 #include "Feedback.h"
 #include "ui/Glass.h"
 #include "ui/Icons.h"
+#include "ui/Pacer.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -812,7 +813,8 @@ double Slider::xFor(int v) const {
 int Slider::valueAt(double x) const {
     const double left = 9, right = width() - 9;
     const double t = std::clamp((x - left) / std::max(1.0, right - left), 0.0, 1.0);
-    return m_min + qRound(t * (m_max - m_min));
+    const int v = m_min + qRound(t * (m_max - m_min));
+    return m_snap > 1 ? std::clamp(qRound(double(v) / m_snap) * m_snap, m_min, m_max) : v;
 }
 
 void Slider::mousePressEvent(QMouseEvent* e) {
@@ -959,7 +961,7 @@ NumberField::NumberField(int min, int max, int value, const QString& suffix, int
     connect(m_down, &QAbstractButton::clicked, this, [this] { stepBy(-1); });
     connect(m_up, &QAbstractButton::clicked, this, [this] { stepBy(1); });
     connect(m_spin, &QSpinBox::valueChanged, this, [this](int v) { syncButtons(); emit valueChanged(v); });
-    setToolTip(QStringLiteral("From %1 to %2%3 — type a value, or use − and +").arg(min).arg(max).arg(suffix));
+    setToolTip(QStringLiteral("From %1 to %2%3: type a value, or use − and +").arg(min).arg(max).arg(suffix));
     syncButtons();
 }
 
@@ -985,7 +987,7 @@ void NumberField::setSpecialValueText(const QString& text) { m_spin->setSpecialV
 void NumberField::setDecimals(int decimals) {
     static_cast<NumberSpin*>(m_spin)->setDecimals(decimals);
     const double one = std::pow(10.0, decimals);
-    setToolTip(QStringLiteral("From %1 to %2%3 — type a value, or use − and +").arg(locale().toString(m_spin->minimum() / one), locale().toString(m_spin->maximum() / one), m_spin->suffix()));
+    setToolTip(QStringLiteral("From %1 to %2%3: type a value, or use − and +").arg(locale().toString(m_spin->minimum() / one), locale().toString(m_spin->maximum() / one), m_spin->suffix()));
 }
 
 void NumberField::stepBy(int steps) {
@@ -1063,6 +1065,97 @@ void ValueControl::emitIfNew(int v) {
     if (v == m_last) return;
     m_last = v;
     emit valueChanged(v);
+}
+
+SliderField::SliderField(int min, int max, int value, int defaultValue, const QString& suffix, int tickEvery, QWidget* parent)
+    : QWidget(parent), m_last(std::clamp(value, min, max)) {
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(10);
+    m_slider = new Slider(min, max, m_last, tickEvery);
+    m_slider->setMinimumWidth(84);
+    m_slider->setDefaultValue(std::clamp(defaultValue, min, max));
+    m_spin = new NumberSpin;
+    m_spin->setRange(min, max);
+    m_spin->setValue(m_last);
+    m_spin->setSuffix(suffix);
+    m_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_spin->setCorrectionMode(QAbstractSpinBox::CorrectToNearestValue);
+    m_spin->setKeyboardTracking(false);
+    m_spin->setAlignment(Qt::AlignCenter);
+    m_spin->setFont(uiFont(13, QFont::Medium));
+    fitSpin();
+    h->addWidget(m_slider, 1);
+    h->addWidget(m_spin);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_pace = new Pacer(this, [this] { tell(m_slider->value()); }, 60);
+    connect(m_slider, &Slider::valueChanged, this, [this](int v) {
+        display(v);
+        m_pace->ask();
+    });
+    connect(m_slider, &Slider::committed, m_pace, &Pacer::settle);
+    connect(m_spin, &QSpinBox::valueChanged, this, [this](int v) {
+        m_slider->setValue(v, false);
+        tell(v);
+    });
+}
+
+int SliderField::value() const { return m_spin->value(); }
+
+void SliderField::setValue(int v, bool notify) {
+    v = std::clamp(v, m_spin->minimum(), m_spin->maximum());
+    if (!notify && v == m_last) return;
+    m_slider->setValue(v, false);
+    display(v);
+    if (notify) tell(v);
+    else m_last = v;
+}
+
+void SliderField::setDecimals(int decimals) {
+    static_cast<NumberSpin*>(m_spin)->setDecimals(decimals);
+    fitSpin();
+}
+
+void SliderField::setTip(const QString& tip) {
+    for (QWidget* w : {static_cast<QWidget*>(this), static_cast<QWidget*>(m_slider), static_cast<QWidget*>(m_spin)}) w->setToolTip(tip);
+}
+
+void SliderField::setStepButtons(int step, const QString& less, const QString& more) {
+    auto* row = static_cast<QHBoxLayout*>(layout());
+    auto* down = new IconButton("minus", less, 28, 14);
+    auto* up = new IconButton("plus", more, 28, 14);
+    connect(down, &QAbstractButton::clicked, this, [this, step] { m_spin->setValue(m_spin->value() - step); });
+    connect(up, &QAbstractButton::clicked, this, [this, step] { m_spin->setValue(m_spin->value() + step); });
+    row->insertWidget(0, down);
+    row->insertWidget(2, up);
+    row->setSpacing(6);
+    m_spin->setSingleStep(step);
+}
+
+void SliderField::display(int v) {
+    const bool b = m_spin->blockSignals(true);
+    m_spin->setValue(v);
+    m_spin->blockSignals(b);
+}
+
+void SliderField::tell(int v) {
+    if (v == m_last) return;
+    m_last = v;
+    emit valueChanged(v);
+}
+
+void SliderField::fitSpin() {
+    const QFontMetrics fm(m_spin->font());
+    const int shown = m_spin->value();
+    int wide = 0;
+    const bool b = m_spin->blockSignals(true);
+    for (int v : {m_spin->minimum(), m_spin->maximum()}) {
+        m_spin->setValue(v);
+        wide = std::max(wide, fm.horizontalAdvance(m_spin->text()));
+    }
+    m_spin->setValue(shown);
+    m_spin->blockSignals(b);
+    m_spin->setFixedWidth(std::max(52, wide + 26));
 }
 
 namespace {

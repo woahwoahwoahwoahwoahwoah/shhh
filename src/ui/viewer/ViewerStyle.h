@@ -61,7 +61,7 @@ struct ViewerStyle {
         return {"Shaded keys with depth: each one sinks and fills with light as it plays.",
                 "Clean, flat keys in solid colors, lit as a whole.",
                 "Glossy keys you can see the light through, with a shine along the top.",
-                "Dark keys drawn in lines of light — glowing brightest as they play.",
+                "Dark keys drawn in lines of light, glowing brightest as they play.",
                 "Just the outlines of the keys; the sounding ones fill with light."};
     }
     static QStringList keyHoldNames() { return {"For the note's length", "While the key is down"}; }

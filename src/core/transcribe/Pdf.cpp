@@ -131,7 +131,7 @@ bool PdfFile::openHere(const QString& path, QString* error) {
     IStream* file = nullptr;
     const std::wstring wide = path.toStdWString();
     if (FAILED(SHCreateStreamOnFileEx(wide.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, nullptr, &file)))
-        return fail(QStringLiteral("%1 couldn't be opened — it may be in use or no longer there").arg(path.mid(path.lastIndexOf(QLatin1Char('/')) + 1)));
+        return fail(QStringLiteral("%1 couldn't be opened: it may be in use or no longer there").arg(path.mid(path.lastIndexOf(QLatin1Char('/')) + 1)));
     IRandomAccessStream* stream = nullptr;
     HRESULT hr = CreateRandomAccessStreamOverStream(file, BSOS_DEFAULT, __uuidof(IRandomAccessStream), reinterpret_cast<void**>(&stream));
     file->Release();
@@ -150,7 +150,7 @@ bool PdfFile::openHere(const QString& path, QString* error) {
     stream->Release();
     if (FAILED(hr) || !d->doc) {
         if (hr == HRESULT(0x8007052B)) return fail(QStringLiteral("This PDF is protected by a password. Open it in a PDF viewer, save a copy without the password, then import that"));
-        return fail(QStringLiteral("This PDF couldn't be opened — it may be damaged (error %1)").arg(quint32(hr), 8, 16, QLatin1Char('0')));
+        return fail(QStringLiteral("This PDF couldn't be opened: it may be damaged (error %1)").arg(quint32(hr), 8, 16, QLatin1Char('0')));
     }
     UINT32 count = 0;
     d->doc->get_PageCount(&count);

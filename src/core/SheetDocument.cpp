@@ -226,7 +226,7 @@ bool SheetDocument::editable(QString* why) const {
     const auto& ap = Autoplayer::instance();
     if (ap.text().trimmed().isEmpty()) return fail(QStringLiteral("Load a sheet first"));
     if (ap.hasDraft() || !SheetStore::instance().find(ap.sheetId()))
-        return fail(QStringLiteral("Save the sheet to your library to edit its notes here — or open it in the Sheet Editor"));
+        return fail(QStringLiteral("Save the sheet to your library to edit its notes here, or open it in the Sheet Editor"));
     return true;
 }
 
@@ -239,7 +239,7 @@ bool SheetDocument::writeToLibrary(const QString& sheetId, const QString& name, 
     auto keep = [&](DelayProfile p, bool automatic) -> QString {
         if (p.id.isEmpty() && p.notes.isEmpty() && p.groups.isEmpty()) return {};
         if (p.id.isEmpty() || !DelayStore::instance().find(p.id)) {
-            const QString nid = DelayStore::instance().create(QStringLiteral("%1 — %2").arg(name, automatic ? "Automatic" : "Manual"));
+            const QString nid = DelayStore::instance().create(QStringLiteral("%1 (%2)").arg(name, automatic ? "Automatic" : "Manual"));
             p.name = DelayStore::instance().find(nid)->name;
             p.id = nid;
         }
@@ -365,6 +365,18 @@ void SheetDocument::loadSheet(const QString& sheetId, const QString& text) {
     emit reloaded();
 }
 
+void SheetDocument::show(const QString& name, const QString& text, const QJsonObject& timing) {
+    if (m_live) return;
+    loadSheet({}, {});
+    m_name = name;
+    m_state.text = text;
+    m_state.timing = timing;
+    m_origin = m_state;
+    m_loadedText = text;
+    rebuild();
+    emit reloaded();
+}
+
 void SheetDocument::setText(const QString& text) {
     if (m_live || text == m_state.text) return;
     m_state.text = text;
@@ -384,7 +396,7 @@ void SheetDocument::setSheetId(const QString& sheetId) {
 bool SheetDocument::save(QString* error) {
     if (m_live) return true;
     if (m_sheetId.isEmpty() || !SheetStore::instance().find(m_sheetId)) {
-        if (error) *error = QStringLiteral("This sheet isn't in your library — use Save as");
+        if (error) *error = QStringLiteral("This sheet isn't in your library: use Save as");
         return false;
     }
     if (!writeToLibrary(m_sheetId, m_name, m_state, nullptr, error)) return false;

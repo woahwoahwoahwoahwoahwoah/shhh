@@ -8,6 +8,7 @@
 
 class QLabel;
 class QSizeGrip;
+class QHBoxLayout;
 class QVBoxLayout;
 class IconView;
 
@@ -52,6 +53,7 @@ public:
     std::function<bool()> canClose;
     void saveState() const;
     QVBoxLayout* body() const { return m_body; }
+    void addTitleWidget(QWidget* w);
 
 signals:
     void closed(const QString& instanceId);
@@ -83,6 +85,7 @@ private:
     QString m_captureNote;
     double m_opacity = 1.0;
     QWidget* m_grip = nullptr;
+    QHBoxLayout* m_titleRow = nullptr;
     QLabel* m_titleLabel = nullptr;
     IconView* m_captureMark = nullptr;
     QVBoxLayout* m_body = nullptr;

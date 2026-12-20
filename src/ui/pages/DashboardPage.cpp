@@ -40,7 +40,7 @@ class EditShield : public QWidget {
 public:
     explicit EditShield(QWidget* parent) : QWidget(parent) {
         setCursor(Qt::ArrowCursor);
-        setToolTip("Arranging the dashboard — sections work again when you press Done");
+        setToolTip("Arranging the dashboard. Sections work again when you press Done");
         m_fade = new Tween(this, [this](double v) { m_shown = v; update(); }, 200);
         m_flashTween = new Tween(this, [this](double v) { m_flash = v; update(); }, 700);
         m_fade->to(0.0, 1.0);
@@ -480,7 +480,7 @@ QWidget* DashboardPage::build(const QString& key) {
             const auto most = history.mostPlayed(1);
             stats->addWidget(new Stat(QString::number(sessions.size()), "Sessions"));
             stats->addWidget(new Stat(PlaybackHistory::formatDuration(history.totalActiveMs()), "Listening time"));
-            stats->addWidget(new Stat(most.isEmpty() ? "—" : QString::number(most.first().second) + "×", "Most played",
+            stats->addWidget(new Stat(most.isEmpty() ? "–" : QString::number(most.first().second) + "×", "Most played",
                                       most.isEmpty() ? QString() : most.first().first), 1);
             card->body()->addLayout(stats);
             card->body()->addSpacing(16);
@@ -542,7 +542,7 @@ QWidget* DashboardPage::build(const QString& key) {
         }
         QWidget* content = grid;
         if (picks.isEmpty())
-            content = emptyNote(lib.entries().size() > 40 ? QStringLiteral("You've added every suggestion — star sheets in the Sheet Library to see them here.")
+            content = emptyNote(lib.entries().size() > 40 ? QStringLiteral("You've added every suggestion: star sheets in the Sheet Library to see them here.")
                                                          : QStringLiteral("Open the Sheet Library to get sheets from the community's Trello boards."));
         auto* all = new Button("Sheet Library", "arrow-up-right", Button::Ghost, true);
         connect(all, &QAbstractButton::clicked, [] { navigateTo("library"); });

@@ -1,4 +1,5 @@
 #include "SessionFloaters.h"
+#include "ui/Pacer.h"
 #include "Floaters.h"
 #include "core/Autoplayer.h"
 #include "ui/library/LibraryWidgets.h"
@@ -204,7 +205,7 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     list->setToolTip(QStringLiteral("Recordings: listen, open, make sheets, delete"));
     auto* saveSheet = new Button(QStringLiteral("Save sheet"), "sheets", Button::Primary, true);
     saveSheet->setObjectName("recorderSaveSheet");
-    saveSheet->setToolTip(QStringLiteral("Make the latest recording a sheet — you name it"));
+    saveSheet->setToolTip(QStringLiteral("Make the latest recording a sheet, under a name you choose"));
     saveSheet->hide();
     auto* pendingName = new ElidedLabel;
     pendingName->setObjectName("recorderUnsaved");
@@ -277,7 +278,7 @@ CurrentSheetView::CurrentSheetView(QWidget* parent) : QWidget(parent) {
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::sheetChanged, this, &CurrentSheetView::rebuild);
     connect(&ap, &Autoplayer::planChanged, this, &CurrentSheetView::rebuild);
-    connect(&ap, &Autoplayer::progressChanged, this, [this] {
+    Pacer::onNotes(this, [this] {
         update();
         const QRectF r = noteRect(Autoplayer::instance().position());
         if (!r.isNull()) emit currentMoved(r.toAlignedRect());
@@ -290,8 +291,11 @@ CurrentSheetView::CurrentSheetView(QWidget* parent) : QWidget(parent) {
 }
 
 void CurrentSheetView::rebuildMarks() {
+    const OctaveMarks::Context octave = OctaveMarks::Context::current();
+    if (octave == m_octave && m_prefix.size() == m_text.size() + 1) return;
+    m_octave = octave;
     QHash<int, int> next;
-    for (const auto& [at, offset] : OctaveMarks::inText(Autoplayer::instance().sheet(), m_text, OctaveMarks::Context::current())) next.insert(at, offset);
+    for (const auto& [at, offset] : OctaveMarks::inText(Autoplayer::instance().sheet(), m_text, octave)) next.insert(at, offset);
     if (next == m_marks && m_prefix.size() == m_text.size() + 1) return;
     m_marks = next;
     const QFontMetrics fm(sheetFont(14));
@@ -642,7 +646,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     editToggle->setObjectName("currentSheetEdit");
     editToggle->setCheckable(true);
     editToggle->setFocusPolicy(Qt::NoFocus);
-    editToggle->setToolTip(QStringLiteral("Edit mode: change the sheet's notes here — Save writes them into the loaded sheet"));
+    editToggle->setToolTip(QStringLiteral("Edit mode: change the sheet's notes here; Save writes them into the loaded sheet"));
     head->addWidget(editToggle);
     body->addLayout(head);
     auto* progress = new QWidget;
@@ -779,7 +783,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         const bool elsewhere = es->on && (es->draft ? !ap.hasDraft() : ap.sheetId() != es->sheetId);
         editState->setText(d ? QStringLiteral("Unsaved changes") : QStringLiteral("No changes"));
         editState->setTone(d ? Tag::Warning : Tag::Neutral);
-        editState->setToolTip(elsewhere ? QStringLiteral("Another sheet is loaded now — Save still writes into “%1”").arg(es->name)
+        editState->setToolTip(elsewhere ? QStringLiteral("Another sheet is loaded now. Save still writes into “%1”").arg(es->name)
                                         : QStringLiteral("Editing “%1”").arg(es->name));
         save->setEnabled(d);
         discard->setEnabled(d);
@@ -788,7 +792,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     auto saveEdits = [w, es, editor, updateEdit, recoveryKey]() -> bool {
         const QString text = editor->toPlainText();
         if (text.trimmed().isEmpty()) {
-            notifyInfo(QStringLiteral("A sheet needs notes — add some, or Discard to go back"));
+            notifyInfo(QStringLiteral("A sheet needs notes: add some, or Discard to go back"));
             return false;
         }
         auto& ap = Autoplayer::instance();
@@ -800,7 +804,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
             const SheetEntry* e = store.find(es->sheetId);
             if (!e) { notifyError(QStringLiteral("“%1” isn't in your library anymore").arg(es->name)); return false; }
             if (store.editor(es->sheetId)) {
-                notifyInfo(QStringLiteral("“%1” is open in an editor — save it there, or close that editor first").arg(e->name));
+                notifyInfo(QStringLiteral("“%1” is open in an editor: save it there, or close that editor first").arg(e->name));
                 return false;
             }
             if (e->text != es->base
@@ -847,7 +851,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
                                : QStringLiteral("Interactive mode: notes can be selected and played from. Click the pointer button to go back to viewing."));
         modeTag->setVisible(on || view->interactive());
         editToggle->setToolTip(on ? QStringLiteral("Edit mode is on: click to go back to viewing (unsaved edits are asked about first)")
-                                  : QStringLiteral("Edit mode: change the sheet's notes here — Save writes them into the loaded sheet"));
+                                  : QStringLiteral("Edit mode: change the sheet's notes here; Save writes them into the loaded sheet"));
         w->setTakesKeyboard(on);
         if (!on) {
             editor->setProperty("dirty", false);
@@ -868,7 +872,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
         if (on) {
             if (Autoplayer::instance().text().trimmed().isEmpty()) {
                 editToggle->setChecked(false);
-                notifyInfo(QStringLiteral("Load a sheet first — then edit it here"));
+                notifyInfo(QStringLiteral("Load a sheet first, then edit it here"));
                 return;
             }
             takeSheet();
@@ -992,7 +996,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     };
     auto& ap = Autoplayer::instance();
     QObject::connect(&ap, &Autoplayer::sheetChanged, w, sync);
-    QObject::connect(&ap, &Autoplayer::progressChanged, w, sync);
+    Pacer::onNotes(w, sync);
     QObject::connect(&ap, &Autoplayer::stateChanged, w, sync);
     sync();
 }

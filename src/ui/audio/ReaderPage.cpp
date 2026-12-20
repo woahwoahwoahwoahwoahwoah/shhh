@@ -339,6 +339,7 @@ void ReaderPage::rebuildHistory() {
     if (!m_historyList) return;
     Library::clearLayout(m_historyList);
     const auto& all = m_kind.store.all();
+    m_historyClear->setVisible(!all.isEmpty());
     if (all.isEmpty()) {
         m_historyList->addWidget(label(say(QStringLiteral("Nothing read yet. Recordings you read are kept here to open again, export or "
                                                       "turn into sheets. The recordings themselves aren't copied.")), 12, QFont::Normal, "3", true));
@@ -1784,7 +1785,7 @@ void ReaderPage::refreshHeader() {
     int deletable = 0;
     for (const Note& n : m_t.notes) deletable += unsure(n) && n.confidence == Confidence::Low;
     m_deleteDoubtful->setVisible(deletable > 0);
-    m_deleteDoubtful->setToolTip(QStringLiteral("Delete the %1 doubtful note%2 you haven't checked (red) — Undo brings them back")
+    m_deleteDoubtful->setToolTip(QStringLiteral("Delete the %1 doubtful note%2 you haven't checked (red). Undo brings them back")
                                      .arg(deletable).arg(deletable == 1 ? "" : "s"));
     const Beats& b = m_t.beats;
     if (b.source == QLatin1String("you")) {
@@ -1975,6 +1976,19 @@ void ReaderPage::updateSheetPreview() {
 QWidget* ReaderPage::buildHistory() {
     m_historyPanel = new ::Panel("history", say(QStringLiteral("Recordings read")), QStringLiteral("Open one to check it, export it or make it a sheet"));
     m_historyPanel->setObjectName(named("History"));
+    m_historyClear = new Button(QStringLiteral("Clear"), "trash", Button::Ghost, true);
+    m_historyClear->setObjectName(named("Clear"));
+    m_historyClear->setToolTip(say(QStringLiteral("Delete every recording's reading in this list")));
+    connect(m_historyClear, &QAbstractButton::clicked, this, [this] {
+        const int n = int(m_kind.store.all().size());
+        if (!Library::confirm(this, say(QStringLiteral("Clear recordings read")), n == 1 ? QStringLiteral("Delete the reading in this list?") : QStringLiteral("Delete all %1 readings?").arg(n),
+                              say(QStringLiteral("Their notes, corrections and MIDI go, and this can't be undone. The recordings and any sheets made from them stay.")), QStringLiteral("Clear")))
+            return;
+        if (!m_recordId.isEmpty()) closeReview();
+        m_kind.store.clear();
+        toast(say(QStringLiteral("Recordings read cleared")), "trash");
+    });
+    m_historyPanel->addHeaderWidget(m_historyClear);
     m_historyList = new QVBoxLayout;
     m_historyList->setSpacing(2);
     m_historyPanel->body()->addLayout(m_historyList);
@@ -1996,7 +2010,7 @@ QWidget* ReaderPage::unsureRow() {
 }
 
 QString ReaderPage::busy() const {
-    return m_job && m_job->running() ? say(QStringLiteral("A recording is being read already — wait for it, or cancel it")) : QString();
+    return m_job && m_job->running() ? say(QStringLiteral("A recording is being read already: wait for it, or cancel it")) : QString();
 }
 
 void ReaderPage::follow(Reading* job) {

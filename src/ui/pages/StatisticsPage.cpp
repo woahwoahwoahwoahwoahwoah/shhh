@@ -320,7 +320,7 @@ protected:
         if (i != m_hover || bandKey != m_hoverBand) { m_hover = i; m_hoverBand = bandKey; update(); }
         if (i < 0) return;
         QString tip = QStringLiteral("Note %1: %2 after the one before").arg(i + m_first + 1).arg(Analysis::formatMs(m_series[i]));
-        if (band) tip += QStringLiteral("\nUnusual: %1 — click to see these notes").arg(band->why);
+        if (band) tip += QStringLiteral("\nUnusual: %1. Click to see these notes").arg(band->why);
         QToolTip::showText(e->globalPosition().toPoint(), tip, this);
     }
     void mousePressEvent(QMouseEvent* e) override {
@@ -380,7 +380,7 @@ QWidget* section(const QString& title, QWidget* content, const QString& note = {
 }
 }
 
-StatisticsPage::StatisticsPage() : Page("statistics", "Statistics", "How the loaded sheet is played, and how you've used shhh — from the timing plan and your own history.") {
+StatisticsPage::StatisticsPage() : Page("statistics", "Statistics", "How the loaded sheet is played, and how you've used shhh, from the timing plan and your own history.") {
     auto* host = new QWidget;
     m_content = new QVBoxLayout(host);
     m_content->setContentsMargins(0, 0, 0, 0);
@@ -450,7 +450,7 @@ void StatisticsPage::buildAnalysis() {
 
     if (!r.gapSeries.isEmpty())
         m_content->addWidget(section("Delay before each note", new TimingLine(r.gapSeries, r.gaps.median, r.unusual, 1),
-            QStringLiteral("The dashed line is the usual delay (%1). Tinted stretches stray far from what's around them — click one to see "
+            QStringLiteral("The dashed line is the usual delay (%1). Tinted stretches stray far from what's around them. Click one to see "
                            "those notes in the Visual Viewer.").arg(Analysis::formatMs(r.gaps.median))));
 
     auto* row = new ResponsiveRow(860, 16);

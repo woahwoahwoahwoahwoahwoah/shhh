@@ -131,6 +131,7 @@ private:
     QLabel* m_engineText = nullptr;
     QLabel* m_engineLine = nullptr;
     ::Panel* m_historyPanel = nullptr;
+    Button* m_historyClear = nullptr;
     QVBoxLayout* m_historyList = nullptr;
     QLabel* m_progressTitle = nullptr;
     QLabel* m_progressSub = nullptr;

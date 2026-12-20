@@ -9,7 +9,7 @@
 
 SheetPitchButton::SheetPitchButton(QWidget* parent) : Button(QStringLiteral("Transpose sheet"), "transpose", Button::Ghost, true, parent) {
     setObjectName("sheetPitch");
-    setToolTip(QStringLiteral("Move every note of this sheet up or down — by semitones (Transpose) or octaves (Octave). The chords, runs, "
+    setToolTip(QStringLiteral("Move every note of this sheet up or down, by semitones (Transpose) or octaves (Octave). The chords, runs, "
                               "spacing and lines stay as they are, and each step can be undone."));
     connect(this, &QAbstractButton::clicked, this, &SheetPitchButton::openPanel);
 }
@@ -106,7 +106,7 @@ void SheetPitchButton::openPanel() {
             value->setText(n > 0 ? QStringLiteral("+%1").arg(n) : QString::number(n));
             down->setEnabled(canMove(-step));
             up->setEnabled(canMove(step));
-            const QString off = QStringLiteral("A note would go past the keyboard — or turn on Keep transposed notes in range (Settings › Playback)");
+            const QString off = QStringLiteral("A note would go past the keyboard. Turn on Keep transposed notes in range (Settings › Playback) to allow it");
             down->setToolTip(down->isEnabled() ? QStringLiteral("Every note %1 down").arg(step == 1 ? QStringLiteral("a semitone") : QStringLiteral("an octave")) : off);
             up->setToolTip(up->isEnabled() ? QStringLiteral("Every note %1 up").arg(step == 1 ? QStringLiteral("a semitone") : QStringLiteral("an octave")) : off);
         };

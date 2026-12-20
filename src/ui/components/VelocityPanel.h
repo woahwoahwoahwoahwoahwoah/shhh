@@ -6,6 +6,7 @@
 
 class Dropdown;
 class NumberField;
+class SliderField;
 class QLabel;
 class QStackedWidget;
 class SegmentedControl;
@@ -60,21 +61,21 @@ private:
     Velocity::Settings m_shown;
     Dropdown* m_mode = nullptr;
     QStackedWidget* m_pages = nullptr;
-    NumberField* m_fallback = nullptr;
+    SliderField* m_fallback = nullptr;
     Slider* m_constant = nullptr;
     QLabel* m_constantText = nullptr;
-    NumberField* m_min = nullptr;
-    NumberField* m_max = nullptr;
+    SliderField* m_min = nullptr;
+    SliderField* m_max = nullptr;
     Dropdown* m_shape = nullptr;
-    NumberField* m_from = nullptr;
-    NumberField* m_to = nullptr;
+    SliderField* m_from = nullptr;
+    SliderField* m_to = nullptr;
     VelocityCurve* m_curve = nullptr;
-    NumberField* m_speedMin = nullptr;
-    NumberField* m_speedMax = nullptr;
+    SliderField* m_speedMin = nullptr;
+    SliderField* m_speedMax = nullptr;
     QWidget* m_moreBox = nullptr;
     QLabel* m_moreTitle = nullptr;
     QStackedWidget* m_more = nullptr;
-    NumberField* m_step = nullptr;
+    SliderField* m_step = nullptr;
     NumberField* m_wave = nullptr;
     NumberField* m_every = nullptr;
     Slider* m_sensitivity = nullptr;

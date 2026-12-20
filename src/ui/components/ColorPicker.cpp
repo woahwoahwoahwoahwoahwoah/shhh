@@ -96,7 +96,7 @@ ColorPopover::ColorPopover(const QColor& current, const QColor& fallback, QWidge
     m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression("#?[0-9A-Fa-f]{0,6}"), m_hex));
     m_hex->setFixedWidth(96);
     m_hex->setFont(uiFont(13, QFont::Medium));
-    m_hex->setToolTip("Hex color, e.g. #6EE7A0 — press Enter to apply");
+    m_hex->setToolTip("Hex color, e.g. #6EE7A0. Press Enter to apply");
     connect(m_hex, &QLineEdit::returnPressed, this, [this] {
         QString t = m_hex->text().trimmed();
         if (!t.startsWith('#')) t.prepend('#');

@@ -258,7 +258,9 @@ void SheetEditor::setPlayedUntil(int end) {
     if (!m_playedTween) {
         m_playedTween = new Tween(this, [this](double t) { m_highlighter->setPlayed(m_fadeTo, m_fadeFrom, t); }, 320);
     }
-    if (end > current && isVisible()) {
+    const bool rushed = m_playedAt.isValid() && m_playedAt.elapsed() < 320;
+    m_playedAt.start();
+    if (end > current && isVisible() && !rushed) {
         m_fadeFrom = current;
         m_fadeTo = end;
         m_playedTween->to(0.0, 1.0);
@@ -341,14 +343,18 @@ void SheetEditor::followOctaveMarks(std::function<QVector<QPair<int, int>>()> co
             m_marksTimer->start();
         });
         connect(&Preferences::instance(), &Preferences::changed, m_marksTimer, qOverload<>(&QTimer::start));
-        connect(&MidiDevices::instance(), &MidiDevices::changed, m_marksTimer, qOverload<>(&QTimer::start));
+        connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] {
+            if (OctaveMarks::Context::current() != m_marksContext) m_marksTimer->start();
+        });
         connect(&SheetStore::instance(), &SheetStore::changed, m_marksTimer, qOverload<>(&QTimer::start));
     }
     refreshOctaveMarks();
 }
 
 void SheetEditor::refreshOctaveMarks() {
-    if (m_marksFor) setOctaveMarks(m_marksFor());
+    if (!m_marksFor) return;
+    m_marksContext = OctaveMarks::Context::current();
+    setOctaveMarks(m_marksFor());
 }
 
 void SheetEditor::paintEvent(QPaintEvent* e) {

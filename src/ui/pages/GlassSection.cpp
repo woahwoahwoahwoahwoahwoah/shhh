@@ -334,7 +334,7 @@ void GlassSection::choosePicture() {
     QString err;
     if (!Glass::instance().setPicture(path, &err)) { notifyError(err); return; }
     if (!Glass::instance().active()) {
-        toast(QStringLiteral("Picture chosen — turn Glass on to see it behind shhh"), "image");
+        toast(QStringLiteral("Picture chosen: turn Glass on to see it behind shhh"), "image");
         return;
     }
     toast(QStringLiteral("Background picture set"), "image");
@@ -358,7 +358,7 @@ void GlassSection::sync() {
     const bool picture = !s.picture.isEmpty();
     m_remove->setVisible(picture);
     QString info = g.pictureInfo();
-    if (!g.pictureNote().isEmpty() && !info.contains(g.pictureNote())) info += QStringLiteral(" — ") + g.pictureNote();
+    if (!g.pictureNote().isEmpty() && !info.contains(g.pictureNote())) info += QStringLiteral(": ") + g.pictureNote();
     say(m_pictureInfo, picture ? info : QStringLiteral("PNG, JPEG, WebP or GIF (an animated GIF moves). shhh keeps a copy of its own. "
                                                           "Placement, scale, blur and dimming are for a picture."));
     for (QWidget* row : m_pictureRows) row->setEnabled(picture && s.enabled);

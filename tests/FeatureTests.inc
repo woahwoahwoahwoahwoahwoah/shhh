@@ -1193,7 +1193,7 @@ static void testLayoutFeatures(const QString& tmp) {
             if (tabs) {
                 const char* names[] = {"Playing", "Sound", "MIDI", "Sheet", "Target"};
                 const char* pages[] = {"sessionTabPlaying", "sessionTabSound", "sessionTabMidi", "sessionTabSheet", "sessionTabTarget"};
-                const char* inside[] = {"profile", "speed", "sessionMidiOutput", "preset", "backgroundTarget"};
+                const char* inside[] = {"profile", "speed", "sessionMidiOutput", "preset", "autoResume"};
                 for (int i = 0; i < 5; ++i) {
                     CHECK(tabs->tabText(i) == names[i]);
                     tabs->setIndex(i);
@@ -1243,7 +1243,7 @@ static void testLayoutFeatures(const QString& tmp) {
                 pressKey(tabs, Qt::Key_Right);
                 wait(60);
                 CHECK(tabs->index() == 1);
-                for (const char* name : {"preset", "savePresetHere", "backgroundTarget", "profile", "autoplayerTiming", "pressMode",
+                for (const char* name : {"preset", "savePresetHere", "profile", "autoplayerTiming", "pressMode",
                                          "autoplayerAnyKeys", "speed", "speedReset", "bpm", "transpose", "octave", "autoResume", "holdToRun",
                                          "noDoubles", "keepMidiPlaying", "smartTranspose", "fullKeyboard", "simulateSustain", "sustainCutoff",
                                          "velocityMode", "midiTracks", "sessionMidiBridge", "sessionMidiInput", "sessionMidiOutput"})
@@ -1265,7 +1265,7 @@ static void testDesktopNotices() {
     CHECK(dn.enabled() && Paths::settings().value("notifications/desktop").toBool());
     dn.setStreamable(true);
     QWidget* activeBefore = QApplication::activeWindow();
-    CHECK(dn.show(Bus::Warning, "Paused — the target window isn't in front", "pause", "Autoplayer"));
+    CHECK(dn.show(Bus::Warning, "Paused: the target window isn't in front", "pause", "Autoplayer"));
     wait(350);
     QVector<DesktopNotice*> live = dn.shown();
     CHECK_EQ(int(live.size()), 1);
@@ -1281,7 +1281,7 @@ static void testDesktopNotices() {
         CHECK(area.contains(card) && card.right() > area.center().x() && card.bottom() > area.center().y());
         CHECK(!n->hiddenFromCapture());
         shootWidget(n, "after_notice_streamable");
-        CHECK(dn.show(Bus::Warning, "Paused — the target window isn't in front", "pause", "Autoplayer"));
+        CHECK(dn.show(Bus::Warning, "Paused: the target window isn't in front", "pause", "Autoplayer"));
         CHECK_EQ(int(dn.shown().size()), 1);
         for (int i = 0; i < 4; ++i) dn.show(Bus::Info, QStringLiteral("Queue: next up is sheet %1").arg(i + 1));
         wait(400);
@@ -1337,10 +1337,10 @@ static void testDesktopNotices() {
         wait(100);
         dn.closeAll();
         wait(300);
-        notifyInfo("Stopped — the queue is empty");
+        notifyInfo("Stopped: the queue is empty");
         wait(300);
         live = dn.shown();
-        CHECK(!live.isEmpty() && live.last()->message() == "Stopped — the queue is empty");
+        CHECK(!live.isEmpty() && live.last()->message() == "Stopped: the queue is empty");
         dn.closeAll();
         wait(300);
         bool front = true;

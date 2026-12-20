@@ -151,7 +151,8 @@ Preferences::Preferences() {
     m_autoSave = s.value("editor/autoSave", true).toBool();
     m_loop = s.value("playback/loop", false).toBool();
     m_consume = s.value("keys/consumeTrigger", true).toBool();
-    m_backgroundTarget = s.value("target/background", false).toBool();
+    s.remove("target/background");
+    m_confirmSwitch = s.value("playback/confirmSwitch", true).toBool();
     m_targetExe = s.value("target/exe").toString();
     m_targetTitle = s.value("target/title").toString();
     m_lastSheet = s.value("sheets/last").toString();
@@ -225,7 +226,7 @@ void Preferences::save() {
     s.remove("keys/trigger");
     s.remove("keys/restart");
     s.setValue("keys/consumeTrigger", m_consume);
-    s.setValue("target/background", m_backgroundTarget);
+    s.setValue("playback/confirmSwitch", m_confirmSwitch);
     s.setValue("target/mode", m_mode == TargetMode::Window ? "window" : "system");
     s.setValue("target/exe", m_targetExe);
     s.setValue("target/title", m_targetTitle);
@@ -672,7 +673,7 @@ void Preferences::setAutoSave(bool on) { if (on != m_autoSave) { m_autoSave = on
 void Preferences::setLoop(bool on) { m_loop = on; save(); }
 void Preferences::setConsumeTrigger(bool on) { m_consume = on; save(); }
 void Preferences::setQueueAdvances(bool on) { if (on != m_queueAdvances) { m_queueAdvances = on; save(); } }
-void Preferences::setBackgroundTarget(bool on) { if (on != m_backgroundTarget) { m_backgroundTarget = on; save(); } }
+void Preferences::setConfirmSwitch(bool on) { if (on != m_confirmSwitch) { m_confirmSwitch = on; save(); } }
 void Preferences::setLastSheet(const QString& id) { if (id != m_lastSheet) { m_lastSheet = id; save(); } }
 
 void Preferences::setAlwaysOnTop(bool on) { if (on != m_onTop) { m_onTop = on; save(); } }
@@ -722,7 +723,6 @@ void Preferences::resetPlayback() {
     m_activeProfile = "normal";
     m_loop = false;
     m_consume = true;
-    m_backgroundTarget = false;
     m_transpose = 0;
     m_octave = 0;
     m_mode = TargetMode::SystemWide;

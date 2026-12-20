@@ -1,4 +1,5 @@
 #include "QueuePanel.h"
+#include "ui/Pacer.h"
 #include "Containers.h"
 #include "Controls.h"
 #include "Feedback.h"
@@ -280,7 +281,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     connect(&ap, &Autoplayer::queueChanged, this, [this] { rebuild(); refreshNow(); });
     connect(&ap, &Autoplayer::sheetChanged, this, &QueuePanel::refreshNow);
     connect(&ap, &Autoplayer::stateChanged, this, &QueuePanel::refreshNow);
-    connect(&ap, &Autoplayer::progressChanged, this, &QueuePanel::refreshNow);
+    Pacer::onNotes(this, [this] { refreshNow(); }, 100);
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] { rebuild(); refreshNow(); });
     connect(&Theme::instance(), &Theme::changed, this, [this] { rebuild(); });
     rebuild();

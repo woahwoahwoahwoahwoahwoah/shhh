@@ -269,15 +269,11 @@ void SoundingKeys::recompute() {
     const qint64 now = m_clock.elapsed();
     const double dt = m_tick.isActive() ? std::clamp(double(now - m_lastTick), 0.0, 100.0) : double(kFrameMs);
     m_lastTick = now;
-    constexpr qint64 kKeepMs = 15000;
-    while (!m_history.isEmpty() && m_history.first().up >= 0 && now - std::max(m_history.first().up, m_history.first().sustain) > kKeepMs)
-        m_history.removeFirst();
-    if (m_history.size() > 4000) {
-        int drop = int(m_history.size()) - 4000;
-        for (int i = 0; i < m_history.size() && drop > 0;) {
-            if (m_history[i].up >= 0 && now >= litUntil(m_history[i])) { m_history.remove(i); --drop; }
-            else ++i;
-        }
+    if (m_history.size() > 48 && now - m_lastPrune >= 250) {
+        m_lastPrune = now;
+        const ViewerStyle& style = ViewerStyle::current();
+        const qint64 keepMs = style.pianoMotion == ViewerStyle::Ascending ? qint64(kLookAheadMs * 100.0 / std::max(1, style.fallSpeed)) + 400 : 1000;
+        m_history.removeIf([&](const Press& pr) { return pr.up >= 0 && now - std::max(pr.up, pr.sustain) > keepMs; });
     }
     QHash<int, int> next;
     qint64 nextLetGo = -1;
@@ -343,7 +339,7 @@ double PianoPreview::nowMs() const { return m_playing ? m_fromMs + double(m_cloc
 bool PianoPreview::start(int fromIndex, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
     auto& ap = Autoplayer::instance();
-    if (ap.inSession()) return fail(QStringLiteral("Stop playback first — the pianos are showing it already"));
+    if (ap.inSession()) return fail(QStringLiteral("Stop playback first: the pianos are showing it already"));
     const Timing::Plan& plan = ap.plan();
     const auto& events = ap.sheet().events;
     if (plan.notes.isEmpty() || events.isEmpty()) return fail(QStringLiteral("Load a sheet to preview it"));
@@ -373,7 +369,7 @@ bool PianoPreview::start(int fromIndex, QString* error) {
     if (m_sound) {
         if (!m_out) m_out = new Transcribe::Preview(this);
         QString why;
-        if (!m_out->openOutput(&why) && error) *error = why + QStringLiteral(" — the preview plays without sound");
+        if (!m_out->openOutput(&why) && error) *error = why + QStringLiteral(". The preview plays without sound");
     }
     m_next = 0;
     m_position = from;
@@ -981,16 +977,20 @@ PianoKeyboard::PianoKeyboard(QWidget* parent) : QWidget(parent), m_doc(&SheetDoc
     applyStyle();
     auto& ap = Autoplayer::instance();
     connect(&SoundingKeys::instance(), &SoundingKeys::changed, this, &PianoKeyboard::keysChanged);
-    connect(&ap, &Autoplayer::progressChanged, this, [this] { if (onScreen()) { update(); syncFrames(); } });
+    connect(&ap, &Autoplayer::progressChanged, this, [this] {
+        if (!onScreen()) return;
+        syncFrames();
+        if (!m_frame.isActive()) update();
+    });
     connect(&ap, &Autoplayer::stateChanged, this, [this] { if (onScreen()) { update(); syncFrames(); } });
     connect(&ap, &Autoplayer::planChanged, this, &PianoKeyboard::rangeChanged);
     connect(&ap, &Autoplayer::sheetChanged, this, &PianoKeyboard::rangeChanged);
-    connect(&MidiDevices::instance(), &MidiDevices::changed, this, &PianoKeyboard::rangeChanged);
+    connect(&MidiDevices::instance(), &MidiDevices::changed, this, &PianoKeyboard::marksChanged);
     connect(&Preferences::instance(), &Preferences::changed, this, &PianoKeyboard::rangeChanged);
     setDocument(nullptr);
     auto& preview = PianoPreview::instance();
     connect(&preview, &PianoPreview::changed, this, [this] { if (onScreen()) { update(); syncFrames(); } });
-    connect(&Theme::instance(), &Theme::changed, this, [this] { m_cache.invalidate(); update(); });
+    connect(&Theme::instance(), &Theme::changed, this, &PianoKeyboard::applyStyle);
     connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, qOverload<>(&QWidget::update));
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, &PianoKeyboard::applyStyle);
 }
@@ -1004,8 +1004,14 @@ void PianoKeyboard::setDocument(SheetDocument* doc) {
     rangeChanged();
 }
 
+void PianoKeyboard::marksChanged() {
+    if (OctaveMarks::Context::current() != m_octave) rangeChanged();
+}
+
 void PianoKeyboard::rangeChanged() {
+    m_octave = OctaveMarks::Context::current();
     m_rangeStale = true;
+    m_endStale = true;
     m_cache.invalidate();
     update();
 }
@@ -1041,6 +1047,8 @@ PianoKeys::Lit PianoKeyboard::litKeys() const {
 void PianoKeyboard::applyStyle() {
     const ViewerStyle& s = ViewerStyle::current();
     m_cache.invalidate();
+    const QColor back = s.background.isValid() ? s.background : Theme::p().sheet;
+    setAttribute(Qt::WA_OpaquePaintEvent, back.alpha() == 255 && s.keyboardOpacity >= 100 && keyColors().bed.alpha() == 255);
     if (!m_fill) setFixedHeight(s.keyboardSize + s.fallHeight + (s.noteStrip ? kStripPx : 0));
     update();
 }
@@ -1095,8 +1103,10 @@ PianoLayout PianoKeyboard::layout() const {
         }
         m_rangeLo = lo;
         m_rangeHi = hi;
+        m_layout.width = -1;
     }
-    return PianoLayout::make(m_rangeLo, m_rangeHi, 0, width());
+    if (m_layout.width != width()) m_layout = PianoLayout::make(m_rangeLo, m_rangeHi, 0, width());
+    return m_layout;
 }
 
 QRectF PianoKeyboard::stripRect() const {
@@ -1125,10 +1135,14 @@ double PianoKeyboard::nowMs() const {
 }
 
 double PianoKeyboard::notesEndMs() const {
-    const auto& notes = m_doc->plan().notes;
-    double end = 0;
-    for (int i = 0; i < notes.size(); ++i) end = std::max(end, double(notes[i].startMs + noteDurationMs(i)));
-    return end + 200;
+    if (m_endStale) {
+        m_endStale = false;
+        const auto& notes = m_doc->plan().notes;
+        m_endMs = 0;
+        for (int i = 0; i < notes.size(); ++i) m_endMs = std::max(m_endMs, double(notes[i].startMs + noteDurationMs(i)));
+        m_endMs += 200;
+    }
+    return m_endMs;
 }
 
 int PianoKeyboard::shownPosition() const {
@@ -1179,18 +1193,30 @@ void PianoKeyboard::keysChanged() {
     update(QRectF(0, keys.top() - above, width(), height() - keys.top() + above).toAlignedRect());
 }
 
-QRectF PianoKeyboard::noteRect(int index, int step, int key) const { return barFor(index, step, key).rect; }
+QRectF PianoKeyboard::noteRect(int index, int step, int key) const { return barFor(index, step, key, frame()).rect; }
 
-PianoKeyboard::Bar PianoKeyboard::barFor(int index, int step, int key) const {
+PianoKeyboard::Frame PianoKeyboard::frame() const {
+    Frame f;
+    f.layout = layout();
+    f.hit = keysRect().top();
+    f.scale = pxPerMs();
+    f.now = nowMs();
+    f.position = shownPosition();
+    f.playing = playbackShown();
+    f.octave = OctaveMarks::Context::current();
+    return f;
+}
+
+PianoKeyboard::Bar PianoKeyboard::barFor(int index, int step, int key, const Frame& f) const {
     if (!m_doc || index < 0 || index >= m_doc->plan().notes.size() || index >= m_doc->sheet().events.size()) return {};
     const auto& n = m_doc->plan().notes[index];
     const Notation::Event& e = m_doc->sheet().events[index];
     if (step >= e.steps.size() || key >= e.steps[step].keys.size()) return {};
     const int keyPitch = Notation::pitchOf(e.steps[step].keys[key]);
     if (keyPitch < 0) return {};
-    const int pitch = keyPitch + 12 * OctaveMarks::offset(e.steps[step], key, OctaveMarks::Context::current());
-    const PianoLayout L = layout();
-    const double hit = keysRect().top(), scale = pxPerMs();
+    const int pitch = keyPitch + 12 * OctaveMarks::offset(e.steps[step], key, f.octave);
+    const PianoLayout& L = f.layout;
+    const double hit = f.hit, scale = f.scale;
     const double inset = Notation::isSharp(pitch) ? 1.0 : 2.0;
     auto column = [&](double top, double bottom) {
         return QRectF(L.x(pitch) + inset, top, L.w(pitch) - 2 * inset, bottom - top).intersected(QRectF(0, 0, width(), hit));
@@ -1198,16 +1224,16 @@ PianoKeyboard::Bar PianoKeyboard::barFor(int index, int step, int key) const {
     const double length = std::max(6.0 / scale, double(PianoKeys::keySoundingMs(m_doc->plan(), e, index, step, key)));
     const double offset = n.automatic.stepOffsetMs.value(step) + n.automatic.keyOffsetMs.value(step).value(key);
     double ahead = 0;
-    if (const int pos = shownPosition(); index < pos) {
+    if (const int pos = f.position; index < pos) {
         const SoundingKeys& sk = SoundingKeys::instance();
         const auto started = sk.startedNotes().constFind(index);
         const bool sounds = started != sk.startedNotes().cend() && sk.lastIndex() == pos - 1;
         ahead = sounds ? offset - double(sk.nowMs() - started->at) : -length;
         if (ahead <= -length) {
-            if (!playbackShown() || !sk.heldBy(keyPitch, index)) return {};
+            if (!f.playing || !sk.heldBy(keyPitch, index)) return {};
             return {column(hit - kHeldPx, hit), sounds ? std::clamp((-ahead - length) / kHeldInMs, 0.01, 1.0) : 1.0};
         }
-    } else ahead = n.startMs + offset - nowMs();
+    } else ahead = n.startMs + offset - f.now;
     const double bottom = hit - ahead * scale;
     return {column(bottom - length * scale, bottom), 0};
 }
@@ -1226,6 +1252,7 @@ void PianoKeyboard::paintEvent(QPaintEvent* ev) {
     const PianoKeys::Lit lit = playing ? litKeys() : PianoKeys::Lit{};
 
     const bool keysOnly = ev->rect().top() > 0;
+    if (lane.height() <= 4 && testAttribute(Qt::WA_OpaquePaintEvent)) p.fillRect(lane, keyColors().bed);
     if (lane.height() > 4) {
         const QRectF drawn = keysOnly ? lane.intersected(QRectF(ev->rect())) : lane;
         p.fillRect(drawn, style.background.isValid() ? style.background : t.sheet);
@@ -1285,10 +1312,10 @@ void PianoKeyboard::paintEvent(QPaintEvent* ev) {
                 }
             }
         } else if (!plan.notes.isEmpty()) {
-            const double now = nowMs(), scale = pxPerMs();
-            const double until = now + lane.height() / scale;
+            const Frame f = frame();
+            const double until = f.now + lane.height() / f.scale;
             const double hit = lane.bottom();
-            const int pos = shownPosition();
+            const int pos = f.position;
             QVector<int> inView;
             if (pos > 0) {
                 QSet<int> sounding;
@@ -1308,7 +1335,7 @@ void PianoKeyboard::paintEvent(QPaintEvent* ev) {
                         if (keyPitch < 0) continue;
                         const int pitch = keyPitch + 12 * OctaveMarks::offset(e.steps[s], k, octave);
                         if (!L.contains(pitch)) continue;
-                        const Bar bar = barFor(i, s, k);
+                        const Bar bar = barFor(i, s, k, f);
                         const QRectF& r = bar.rect;
                         if (r.isEmpty() || r.height() < 1 || !r.intersects(drawn)) continue;
                         const bool intoKey = r.bottom() >= hit - 0.5;

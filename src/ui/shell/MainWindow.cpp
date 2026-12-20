@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "PageList.h"
 #include "AboutDialog.h"
 #include "ui/recording/RecordingDialogs.h"
 #include "core/Recorder.h"
@@ -84,7 +85,9 @@ void Workspace::paintEvent(QPaintEvent*) {
 }
 
 QStringList MainWindow::pageOrder() {
-    return {"dashboard", "autoplayer", "viewer", "piano", "humanizer", "library", "sheets", "collections", "midi", "transcribe", "audio", "video", "history", "statistics", "settings"};
+    QStringList keys;
+    for (const PageInfo& p : pageList()) keys << p.key;
+    return keys;
 }
 
 static QStringList digitOrder() {
@@ -110,7 +113,7 @@ MainWindow::MainWindow() {
     setMinimumSize(900, 640);
     Autoplayer::instance().typingHere = [] {
         const QWidget* f = QApplication::focusWidget();
-        return f && (f->inherits("QPlainTextEdit") || f->inherits("QTextEdit") || f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox"));
+        return f && !f->property("readOnly").toBool() && (f->inherits("QPlainTextEdit") || f->inherits("QTextEdit") || f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox"));
     };
     connect(&Recorder::instance(), &Recorder::stateChanged, this, [](Recorder::State s) {
         static Recorder::State before = Recorder::State::Idle;
@@ -190,6 +193,10 @@ MainWindow::MainWindow() {
     connect(&Bus::instance(), &Bus::openPalette, this, [this] { m_palette->open(); });
 
     connect(&Bus::instance(), &Bus::openSheetWindow, this, [this](const QString& id) { openSheetWindow(id); });
+    connect(&Bus::instance(), &Bus::openLibraryCard, this, [this](const QString& id) {
+        go("library");
+        if (auto* l = qobject_cast<LibraryPage*>(m_pages.value("library"))) l->preview(id);
+    });
     connect(&Bus::instance(), &Bus::createSheet, this, [this] {
         go("sheets");
         if (auto* s = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) s->newSheet();
@@ -438,7 +445,7 @@ void MainWindow::setFocusMode(bool on) {
     emit Bus::instance().focusModeChanged(on);
     if (on) {
         const QString key = AppShortcuts::instance().hint("focus");
-        notifyInfo(key.isEmpty() ? QStringLiteral("Focus Mode — press Esc to leave") : QStringLiteral("Focus Mode — press Esc or %1 to leave").arg(key), "focus");
+        notifyInfo(key.isEmpty() ? QStringLiteral("Focus Mode: press Esc to leave") : QStringLiteral("Focus Mode: press Esc or %1 to leave").arg(key), "focus");
     }
 }
 
@@ -557,13 +564,13 @@ QVector<Command> MainWindow::commands() {
     {
         auto& fv = FloatingViewers::instance();
         out << Command{"floater:visual-viewer", "Floaters", "eye", "Open floater: Visual Viewer",
-                       fv.count() ? QStringLiteral("Another one — %1 open").arg(fv.count()) : QStringLiteral("The notes, always on top of your game"),
+                       fv.count() ? QStringLiteral("Another one (%1 open)").arg(fv.count()) : QStringLiteral("The notes, always on top of your game"),
                        "floater float floating window overlay new another visual viewer piano sheet notes pip picture mini keyboard", {},
                        [] { FloatingViewers::instance().openNew(); }};
         for (FloatingViewer* v : fv.viewers()) {
             const QPointer<FloatingViewer> vp = v;
             out << Command{"floater-show:viewer-" + v->instanceId(), "Floaters", "window", QStringLiteral("Show floater: %1").arg(v->title()),
-                           v->isVisible() ? QStringLiteral("Bring it to the front") : QStringLiteral("Hidden — show it again"),
+                           v->isVisible() ? QStringLiteral("Bring it to the front") : QStringLiteral("Hidden: show it again"),
                            "floater bring front show visual viewer", {}, [vp] { if (vp) { vp->showViewer(); vp->raise(); } }};
         }
         if (fv.count())

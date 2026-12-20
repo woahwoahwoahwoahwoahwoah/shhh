@@ -53,7 +53,7 @@ public:
         m_hex->setFont(sheetFont(12));
         m_hex->setAlignment(Qt::AlignCenter);
         m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression("#?[0-9A-Fa-f]{0,6}"), m_hex));
-        m_hex->setToolTip("The exact color as #RRGGBB — type it and press Enter");
+        m_hex->setToolTip("The exact color as #RRGGBB: type it and press Enter");
         QObject::connect(m_hex, &QLineEdit::editingFinished, this, [this] {
             QString t = m_hex->text().trimmed();
             if (!t.startsWith('#')) t.prepend('#');
@@ -322,7 +322,7 @@ void ThemeEditor::build() {
     m_name->setMaxLength(40);
     m_name->setFont(uiFont(17, QFont::DemiBold));
     m_name->setMinimumWidth(180);
-    m_name->setToolTip("The theme's name — every theme has its own");
+    m_name->setToolTip("The theme's name; every theme has its own");
     connect(m_name, &QLineEdit::textEdited, this, [this](const QString& n) { m_draft.name = n; changed("name"); });
     top->addWidget(m_name, 1);
     m_status = new Tag("Saved", Tag::Neutral, true);
@@ -495,7 +495,7 @@ void ThemeEditor::build() {
         connect(m_radius, &ValueControl::valueChanged, this, [this](int v) { setRadius(v / 100.0); });
         m_revertRadius = new IconButton("undo", "Back to the saved roundness", 28, 14);
         connect(m_revertRadius, &QAbstractButton::clicked, this, [this] { revert("radius"); });
-        settingRow(shapeCard->body(), "Corner roundness", "From square-ish (40%) to soft (160%) — every card, button, field and menu.",
+        settingRow(shapeCard->body(), "Corner roundness", "From square-ish (40%) to soft (160%): every card, button, field and menu.",
                    m_radius, m_revertRadius);
         m_edge = new ValueControl(0, 120, 45, 45, "", 0, 120, 5);
         m_edge->setObjectName("themeEdge");
@@ -504,7 +504,7 @@ void ThemeEditor::build() {
         connect(m_edge, &ValueControl::valueChanged, this, [this](int v) { setEdgeLight(v / 1000.0); });
         m_revertEdge = new IconButton("undo", "Back to the saved highlight", 28, 14);
         connect(m_revertEdge, &QAbstractButton::clicked, this, [this] { revert("edgeLight"); });
-        settingRow(shapeCard->body(), "Card edge highlight", "A soft light line along the top of cards and panels — depth on dark themes.",
+        settingRow(shapeCard->body(), "Card edge highlight", "A soft light line along the top of cards and panels: depth on dark themes.",
                    m_edge, m_revertEdge);
         pv->addWidget(shapeCard);
         auto* note = makeLabel("Hover borders and the text on the accent are worked out from your colors, so they always read well. "
@@ -585,7 +585,7 @@ void ThemeEditor::build() {
     m_preview = new Preview;
     m_preview->setObjectName("themePreview");
     previewCard->body()->addWidget(m_preview);
-    previewCard->body()->addWidget(makeLabel("Turn on Live in app (top) to see it on shhh itself — every page, while you edit.",
+    previewCard->body()->addWidget(makeLabel("Turn on Live in app (top) to see it on shhh itself, every page, while you edit.",
                                              11, QFont::Normal, "3", true));
     rv->addWidget(previewCard);
     auto* readCard = new Card(QMargins(16, 14, 16, 14), false, 6);
@@ -757,7 +757,7 @@ void ThemeEditor::sync() {
     say(m_subtitle, isNew() ? QStringLiteral("A new theme of your own, starting from %1. The original isn't changed.")
                                   .arg(m_basedOn.isEmpty() ? QStringLiteral("the theme in use") : QStringLiteral("“%1”").arg(m_basedOn))
                             : QStringLiteral("Your theme. Changes are kept here until you save them%1.")
-                                  .arg(Theme::instance().currentId() == m_editingId ? QStringLiteral(" — it's the theme in use") : QString()));
+                                  .arg(Theme::instance().currentId() == m_editingId ? QStringLiteral("; it's the theme in use") : QString()));
     m_discard->setEnabled(isDirty);
     m_saveButton->setEnabled(isDirty || isNew());
     say(m_saveButton, isNew() ? QStringLiteral("Save theme") : QStringLiteral("Save"));
@@ -874,7 +874,7 @@ bool ThemeEditor::saveAs(const QString& name, QString* error) {
     m_name->setText(name);
     m_draft.name = name;
     if (save(false, error)) {
-        if (!from.isEmpty()) m_subtitle->setText(QStringLiteral("Your theme, saved from “%1” — which stays as it was.").arg(from));
+        if (!from.isEmpty()) m_subtitle->setText(QStringLiteral("Your theme, saved from “%1”, which stays as it was.").arg(from));
         return true;
     }
     m_editingId = keepId;

@@ -1,7 +1,4 @@
 \version "2.26.0"
-% Test score for shhh's Transcribe: tempo marks counting other notes than the quarter — a dotted
-% quarter in 6/8, an eighth in 3/8, a half in cut time — and a tempo word with a number
-% ("Andante ♩ = 76"). The MIDI LilyPond writes alongside is the ground truth.
 \header { title = "Tempo Marks" tagline = ##f }
 \paper { #(set-paper-size "a4") }
 

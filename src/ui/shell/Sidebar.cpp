@@ -1,4 +1,6 @@
 #include "Sidebar.h"
+#include "PageList.h"
+#include "ui/Pacer.h"
 #include "core/Bus.h"
 #include "core/Autoplayer.h"
 #include "core/Keys.h"
@@ -103,7 +105,7 @@ StatusChip::StatusChip(QWidget* parent) : Interactive(parent) {
     connect(this, &QAbstractButton::clicked, [] { navigateTo("autoplayer"); });
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, qOverload<>(&QWidget::update));
-    connect(&ap, &Autoplayer::progressChanged, this, qOverload<>(&QWidget::update));
+    Pacer::onNotes(this, [this] { update(); }, 100);
     connect(&ap, &Autoplayer::sheetChanged, this, qOverload<>(&QWidget::update));
     connect(&ap, &Autoplayer::scheduleChanged, this, qOverload<>(&QWidget::update));
 }
@@ -215,23 +217,13 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     auto* pv = new QVBoxLayout(pages);
     pv->setContentsMargins(0, 0, 0, 0);
     pv->setSpacing(2);
-    pv->addWidget(addHeading("Play"));
-    pv->addWidget(addNav("autoplayer", "Autoplayer", "play"));
-    pv->addWidget(addNav("viewer", "Visual Viewer", "eye"));
-    pv->addWidget(addNav("piano", "Piano Visualizer", "piano"));
-    pv->addWidget(addNav("humanizer", "Note Configuration", "settings"));
-    pv->addWidget(addHeading("Library"));
-    pv->addWidget(addNav("library", "Sheet Library", "grid"));
-    pv->addWidget(addNav("sheets", "Sheets", "sheets"));
-    pv->addWidget(addNav("collections", "Collections", "layers"));
-    pv->addWidget(addHeading("Transcribe"));
-    pv->addWidget(addNav("midi", "MIDI Importer", "sound"));
-    pv->addWidget(addNav("transcribe", "PDF Transcriber", "transcribe"));
-    pv->addWidget(addNav("audio", "Audio Reader", "waveform"));
-    pv->addWidget(addNav("video", "Synthesia Video Reader", "film"));
-    pv->addWidget(addHeading("Insights"));
-    pv->addWidget(addNav("history", "Playback History", "history"));
-    pv->addWidget(addNav("statistics", "Statistics", "chart"));
+    QString heading;
+    for (const PageInfo& p : pageList()) {
+        if (p.group.isEmpty()) continue;
+        if (p.group != heading) pv->addWidget(addHeading(p.group));
+        heading = p.group;
+        pv->addWidget(addNav(p.key, p.title, p.icon));
+    }
     pv->addStretch(1);
     m_scroll->setWidget(pages);
     v->addWidget(m_scroll, 1);

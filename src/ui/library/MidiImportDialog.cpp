@@ -64,6 +64,32 @@ private:
 };
 }
 
+Midi::Options MidiImport::savedOptions(const Midi::File& file) {
+    QSettings& s = Paths::settings();
+    Midi::Options o;
+    o.skipPercussion = s.value("midi/skipPercussion", true).toBool();
+    const int oldWindow = s.value("midi/chordToleranceMs", 30).toInt();
+    o.chordToleranceMs = s.value("midi/chordWindowMs", oldWindow != 30 ? oldWindow : Midi::Options{}.chordToleranceMs).toInt();
+    o.foldOutOfRange = s.value("midi/fold", true).toBool();
+    o.keys = s.value("midi/keys", 61).toInt();
+    if (!Midi::Options::keyChoices().contains(o.keys)) o.keys = 61;
+    o.lineBreakPerBar = s.value("midi/lineBreakPerBar", true).toBool();
+    o.brackets = Midi::Brackets::load(QStringLiteral("midi"));
+    for (const auto& t : file.tracks)
+        if (t.notes > 0 && !(o.skipPercussion && t.percussionOnly())) o.tracks.insert(t.index);
+    return o;
+}
+
+QString MidiImport::makeSheet(const QString& name, const Midi::Conversion& conversion, int keys, QString* error) {
+    auto& store = SheetStore::instance();
+    const QString id = store.create(store.uniqueName(name), conversion.text, error);
+    if (id.isEmpty()) return {};
+    store.setTiming(id, conversion.timing);
+    if (keys == 88) store.setKeys88(id, true);
+    store.markImported(id);
+    return id;
+}
+
 MidiImportView::MidiImportView(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
@@ -97,18 +123,7 @@ bool MidiImportView::load(const QString& path, QString* error) {
     m_file = file;
     m_path = path;
     m_ok = true;
-    QSettings& s = Paths::settings();
-    m_options = Midi::Options{};
-    m_options.skipPercussion = s.value("midi/skipPercussion", true).toBool();
-    const int oldWindow = s.value("midi/chordToleranceMs", 30).toInt();
-    m_options.chordToleranceMs = s.value("midi/chordWindowMs", oldWindow != 30 ? oldWindow : Midi::Options{}.chordToleranceMs).toInt();
-    m_options.foldOutOfRange = s.value("midi/fold", true).toBool();
-    m_options.keys = s.value("midi/keys", 61).toInt();
-    if (!Midi::Options::keyChoices().contains(m_options.keys)) m_options.keys = 61;
-    m_options.lineBreakPerBar = s.value("midi/lineBreakPerBar", true).toBool();
-    m_options.brackets = Midi::Brackets::load(QStringLiteral("midi"));
-    for (const auto& t : m_file.tracks)
-        if (t.notes > 0 && !(m_options.skipPercussion && t.percussionOnly())) m_options.tracks.insert(t.index);
+    m_options = MidiImport::savedOptions(m_file);
     build();
     return true;
 }
@@ -180,7 +195,7 @@ void MidiImportView::build() {
     tolerance->setSuffix(" ms");
     tolerance->setButtonSymbols(QAbstractSpinBox::NoButtons);
     tolerance->setFixedWidth(90);
-    tolerance->setToolTip("Notes that start within this time of each other become one [chord] — each key still plays at its own "
+    tolerance->setToolTip("Notes that start within this time of each other become one [chord]; each key still plays at its own "
                           "time from the file. Keep it small for fast music; a key struck again always starts a new note.");
     connect(tolerance, &QSpinBox::valueChanged, this, [this](int value) { m_options.chordToleranceMs = value; reconvert(); });
     option("Chord window", tolerance);
@@ -322,11 +337,8 @@ QString MidiImportView::importSheet(const QString& wanted) {
     const QString typed = wanted.simplified().isEmpty() && m_name ? m_name->text().simplified() : wanted.simplified();
     const QString name = store.uniqueName(typed.isEmpty() ? QFileInfo(m_path).completeBaseName() : typed);
     QString err;
-    const QString id = store.create(name, m_conversion.text, &err);
+    const QString id = MidiImport::makeSheet(name, m_conversion, m_options.keys, &err);
     if (id.isEmpty()) { notifyError(err); return {}; }
-    store.setTiming(id, m_conversion.timing);
-    if (m_options.keys == 88) store.setKeys88(id, true);
-    store.markImported(id);
     m_importedId = id;
     toast(QStringLiteral("Imported “%1” from MIDI").arg(name), "upload");
     return id;

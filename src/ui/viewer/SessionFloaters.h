@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <functional>
 
+#include "core/OctaveMarks.h"
+
 class FloaterWindow;
 class QVBoxLayout;
 
@@ -59,6 +61,7 @@ private:
     QString m_text;
     QHash<int, int> m_marks;
     QVector<double> m_prefix;
+    OctaveMarks::Context m_octave;
     QVector<int> m_syntax;
     QVector<QPair<int, int>> m_spans;
     mutable QVector<Row> m_rows;

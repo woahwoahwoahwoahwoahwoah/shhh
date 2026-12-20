@@ -1,4 +1,5 @@
 #include "Pages.h"
+#include "ui/Pacer.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Notation.h"
@@ -59,7 +60,7 @@ PianoVisualizerPage::PianoVisualizerPage()
     top->addWidget(m_bpmLabel, 0, Qt::AlignVCenter);
     m_bpm = new NumberField(1, 999, 120, " BPM", 1);
     m_bpm->setObjectName("pianoBpm");
-    m_bpm->setToolTip("The tempo playback goes at — the sheet itself doesn't change (the Autoplayer's speed)");
+    m_bpm->setToolTip("The tempo playback goes at. The sheet itself doesn't change (the Autoplayer's speed)");
     connect(m_bpm, &NumberField::valueChanged, this, [](int v) { Autoplayer::instance().setBpm(v); });
     top->addWidget(m_bpm, 0, Qt::AlignVCenter);
     m_speed = makeLabel({}, 12, QFont::Medium, "3");
@@ -91,7 +92,7 @@ PianoVisualizerPage::PianoVisualizerPage()
     });
     m_preview = new Button("Preview", "eye", Button::Secondary, true);
     m_preview->setObjectName("pianoPreview");
-    m_preview->setToolTip("Play the sheet on the pianos only — nothing reaches your game — at the tempo set here");
+    m_preview->setToolTip("Play the sheet on the pianos only (nothing reaches your game) at the tempo set here");
     connect(m_preview, &QAbstractButton::clicked, this, [] {
         auto& pv = PianoPreview::instance();
         if (pv.playing()) { pv.stop(); return; }
@@ -133,7 +134,11 @@ PianoVisualizerPage::PianoVisualizerPage()
     connect(&ap, &Autoplayer::sheetChanged, this, [this] { refreshTransport(); });
     connect(&ap, &Autoplayer::modeChanged, this, [this] { refreshTransport(); });
     connect(&ap, &Autoplayer::planChanged, this, [this] { refreshTransport(); });
-    connect(&ap, &Autoplayer::progressChanged, this, [this] { if (isVisible()) { refreshTransport(); m_nowTimer->start(); } });
+    Pacer::onNotes(this, [this] {
+        if (!isVisible()) return;
+        refreshTransport();
+        if (!m_nowTimer->isActive()) m_nowTimer->start();
+    }, 66);
     connect(&Preferences::instance(), &Preferences::changed, this, [this] { if (isVisible()) refreshTransport(); });
     connect(&PianoPreview::instance(), &PianoPreview::changed, this, [this] { refreshTransport(); });
     connect(&PianoPreview::instance(), &PianoPreview::positionChanged, this, [this] { if (isVisible()) { refreshTransport(); m_nowTimer->start(); } });
@@ -360,7 +365,7 @@ QWidget* PianoVisualizerPage::buildSettings() {
                                             segments(ViewerStyle::keyHoldNames(), int(vs.keyHold), "pianoKeyHold",
                                                      [](const ViewerStyle& s) { return int(s.keyHold); },
                                                      [](ViewerStyle& s, int i) { s.keyHold = ViewerStyle::KeyHold(std::clamp(i, 0, 1)); }),
-                                            Help{"shhh presses a key only briefly (the playback profile's key hold) — a long note's key is up long before "
+                                            Help{"shhh presses a key only briefly (the playback profile's key hold): a long note's key is up long before "
                                                  "the note is over.", "While the key is down: exactly what reaches the game, a quick flash for most notes.",
                                                  "For the note's length (the default): each key stays down as long as its note lasts in the sheet's timing.", {}}));
         p->body()->addWidget(new ControlRow("Press depth", "How far a key sinks when it's played.",

@@ -1,4 +1,4 @@
-Audiveris 5.11.0 — the music recognizer used by shhh's Piano Sheet (Transcribe)
+Audiveris 5.11.0: the music recognizer used by shhh's Piano Sheet (Transcribe)
 ===============================================================================
 
 shhh reads printed music (PDF pages) with Audiveris, an open-source optical music recognition
@@ -9,13 +9,13 @@ book (.omr) it writes. shhh's own code is not part of Audiveris and is not linke
   Program     Audiveris 5.11.0 (Windows build: Audiveris.exe, its app\ folder and the Java
               runtime in runtime\ that its installer ships)
   Authors     Hervé Bitteur and the Audiveris contributors
-  License     GNU Affero General Public License, version 3 (AGPL-3.0) — the full text is in
+  License     GNU Affero General Public License, version 3 (AGPL-3.0); the full text is in
               LICENSE.txt beside this file
   Source      https://github.com/Audiveris/audiveris/tree/5.11.0
               (the release: https://github.com/Audiveris/audiveris/releases/tag/5.11.0)
 
 Text recognition data
-  tessdata\eng.traineddata — English data for Tesseract OCR, from
+  tessdata\eng.traineddata: English data for Tesseract OCR, from
   https://github.com/tesseract-ocr/tessdata (Apache License 2.0). Audiveris uses it to read
   titles and words printed with the music.
 

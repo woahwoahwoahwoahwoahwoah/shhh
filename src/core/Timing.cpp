@@ -712,7 +712,7 @@ Plan resolve(const Input& in) {
             const int limit = std::min(percent * 300, 2500);
             const int threshold = std::min(int(std::lround(percent * 100 * factor)), limit);
             if (missRolls[i] >= threshold) return;
-            applyMiss(perf, kind, events[i], i, factor >= 1.05 ? QStringLiteral(" — a harder passage, ×%1").arg(factor, 0, 'f', 1) : QString());
+            applyMiss(perf, kind, events[i], i, factor >= 1.05 ? QStringLiteral(", a harder passage, ×%1").arg(factor, 0, 'f', 1) : QString());
         };
         for (int i = 0; i < plan.notes.size(); ++i) {
             if (missRolls.value(i, -1) < 0) continue;

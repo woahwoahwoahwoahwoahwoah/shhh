@@ -75,7 +75,7 @@ QString Engine::locate(QString* why) {
     }
     for (const QString& base : {qEnvironmentVariable("ProgramFiles"), qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/Programs")})
         if (const QString p = exists(base + QStringLiteral("/Audiveris/Audiveris.exe")); !p.isEmpty()) return p;
-    if (why) *why = QStringLiteral("The music recognizer (Audiveris) wasn't found. It ships in the \"audiveris\" folder beside shhh.exe — "
+    if (why) *why = QStringLiteral("The music recognizer (Audiveris) wasn't found. It ships in the \"audiveris\" folder beside shhh.exe: "
                                    "keep that folder with shhh, or choose where Audiveris.exe is in Transcribe's settings.");
     return {};
 }
@@ -84,6 +84,33 @@ QString Engine::tessdataFor(const QString& executable) {
     const QDir exeDir = QFileInfo(executable).absoluteDir();
     for (const QString& candidate : {exeDir.filePath(QStringLiteral("tessdata")), exeDir.filePath(QStringLiteral("../tessdata"))})
         if (QFileInfo(candidate + QStringLiteral("/eng.traineddata")).isFile()) return QDir(candidate).absolutePath();
+    return {};
+}
+
+QStringList Engine::arguments(const QString& input, const QString& outputFolder, const EngineOptions& o, bool readText) {
+    QStringList args{QStringLiteral("-batch"), QStringLiteral("-export"), QStringLiteral("-output"), QDir::toNativeSeparators(outputFolder),
+                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.Versions.releaseCheckFrequency=Never"),
+                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.BookManager.useCompression=false"),
+                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.Main.sheetStepTimeOut=%1").arg(kStepLimitSeconds),
+                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.image.ImageLoading.pdfResolution=%1").arg(std::clamp(o.pdfDpi, 150, 600))};
+    if (!readText) args << QStringLiteral("-constant") << QStringLiteral("org.audiveris.omr.text.tesseract.TesseractOCR.useOCR=false");
+    if (!o.sheets.isEmpty()) {
+        args << QStringLiteral("-sheets");
+        for (int s : o.sheets) args << QString::number(s);
+    }
+    return args << QStringLiteral("--") << QDir::toNativeSeparators(input);
+}
+
+QString Engine::problemIn(const QString& message) {
+    static const QRegularExpression timeout(QStringLiteral("^Timeout (\\d+) seconds for step (\\w+)"));
+    if (const QRegularExpressionMatch t = timeout.match(message); t.hasMatch())
+        return QStringLiteral("this PC ran out of time on one step (%1, over %2 minutes): close other programs, or choose Standard detail, and try again")
+            .arg(t.captured(2)).arg(std::max(1, t.captured(1).toInt() / 60));
+    if (message.contains(QLatin1String("OutOfMemory")) || message.contains(QLatin1String("Java heap space")))
+        return QStringLiteral("this PC ran out of memory: close other programs, or choose Standard detail, and try again");
+    if (message.startsWith(QLatin1String("Too large image"))) return QStringLiteral("a page is too large to read at this detail: choose Standard detail");
+    if (message.contains(QLatin1String("interline"), Qt::CaseInsensitive) || message.contains(QLatin1String("No staves"), Qt::CaseInsensitive))
+        return QStringLiteral("no staff lines it could measure: the print may be too small, faint or blurred");
     return {};
 }
 
@@ -102,17 +129,8 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     m_pages = o.sheets.isEmpty() ? std::max(1, o.pages) : int(o.sheets.size());
     m_sheets = o.sheets;
     m_page = 1;
-    QStringList args{QStringLiteral("-batch"), QStringLiteral("-export"), QStringLiteral("-output"), QDir::toNativeSeparators(outputFolder),
-                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.Versions.releaseCheckFrequency=Never"),
-                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.sheet.BookManager.useCompression=false"),
-                     QStringLiteral("-constant"), QStringLiteral("org.audiveris.omr.image.ImageLoading.pdfResolution=%1").arg(std::clamp(o.pdfDpi, 150, 600))};
     const QString tessdata = tessdataFor(exe);
-    if (tessdata.isEmpty()) args << QStringLiteral("-constant") << QStringLiteral("org.audiveris.omr.text.tesseract.TesseractOCR.useOCR=false");
-    if (!o.sheets.isEmpty()) {
-        args << QStringLiteral("-sheets");
-        for (int s : o.sheets) args << QString::number(s);
-    }
-    args << QStringLiteral("--") << QDir::toNativeSeparators(input);
+    const QStringList args = arguments(input, outputFolder, o, !tessdata.isEmpty());
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const QString home = QDir(Paths::dataDir()).filePath(QStringLiteral("transcribe/engine"));
     QDir().mkpath(home);
@@ -188,12 +206,7 @@ void Engine::onOutput() {
         if (!m.hasMatch()) continue;
         const QString level = m.captured(1), context = m.captured(2), message = m.captured(3).trimmed();
         if (level == QLatin1String("ERROR")) m_lastError = message;
-        if (level == QLatin1String("WARN") && m_pageProblem.isEmpty()) {
-            if (message.startsWith(QLatin1String("Too large image")))
-                m_pageProblem = QStringLiteral("a page is too large to read at this detail — choose Standard detail");
-            else if (message.contains(QLatin1String("interline"), Qt::CaseInsensitive) || message.contains(QLatin1String("No staves"), Qt::CaseInsensitive))
-                m_pageProblem = QStringLiteral("no staff lines it could measure: the print may be too small, faint or blurred");
-        }
+        if ((level == QLatin1String("WARN") || level == QLatin1String("ERROR")) && m_pageProblem.isEmpty()) m_pageProblem = problemIn(message);
         const int step = int(stepNames.indexOf(message));
         if (step < 0) continue;
         const QRegularExpressionMatch sm = sheetNo.match(context);

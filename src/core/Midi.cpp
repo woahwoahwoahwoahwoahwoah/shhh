@@ -392,7 +392,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     if (c.folded) c.warnings << QStringLiteral("%1 note%2 outside %3 moved by octaves to fit").arg(c.folded).arg(c.folded == 1 ? "" : "s").arg(range);
     if (c.dropped) c.warnings << QStringLiteral("%1 note%2 outside %3 left out").arg(c.dropped).arg(c.dropped == 1 ? "" : "s").arg(range);
     if (beyond)
-        c.warnings << QStringLiteral("%1 note%2 beyond the game's 61 keys shown an octave in — MIDI output with 88 Keys on plays %3 where %4")
+        c.warnings << QStringLiteral("%1 note%2 beyond the game's 61 keys shown an octave in; MIDI output with 88 Keys on plays %3 where %4")
                           .arg(beyond).arg(beyond == 1 ? "" : "s").arg(beyond == 1 ? "it" : "them").arg(beyond == 1 ? "it is" : "they are");
     return c;
 }

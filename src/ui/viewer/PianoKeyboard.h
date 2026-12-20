@@ -11,6 +11,8 @@
 #include <QWidget>
 #include <functional>
 
+#include "core/OctaveMarks.h"
+
 class QPainter;
 class RollView;
 class SheetDocument;
@@ -76,7 +78,7 @@ private:
     QElapsedTimer m_clock;
     QTimer m_tick;
     QTimer m_wake;
-    qint64 m_lastTick = 0, m_lastAt = 0;
+    qint64 m_lastTick = 0, m_lastAt = 0, m_lastPrune = 0;
     int m_lastIndex = -1;
     int m_sustainIndex = -1;
     QHash<int, Started> m_started;
@@ -163,10 +165,22 @@ private:
     int noteDurationMs(int index) const;
     double notesEndMs() const;
     struct Bar { QRectF rect; double held = 0; };
-    Bar barFor(int index, int step, int key) const;
+    struct Frame {
+        PianoLayout layout;
+        double now = 0, scale = 1, hit = 0;
+        int position = -1;
+        bool playing = false;
+        OctaveMarks::Context octave;
+    };
+    Frame frame() const;
+    Bar barFor(int index, int step, int key, const Frame& f) const;
+    void marksChanged();
     PianoKeys::Lit litKeys() const;
     void rangeChanged();
-    mutable bool m_rangeStale = true;
+    mutable bool m_rangeStale = true, m_endStale = true;
+    mutable double m_endMs = 0;
+    mutable PianoLayout m_layout;
+    OctaveMarks::Context m_octave;
     mutable int m_rangeLo = 0, m_rangeHi = 60;
     QMetaObject::Connection m_docChanged, m_docReloaded;
     QPointer<SheetDocument> m_doc;

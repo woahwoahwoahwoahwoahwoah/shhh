@@ -121,12 +121,6 @@ Midi::Conversion convertBytes(const QByteArray& bytes, int keys, bool fold = tru
     o.foldOutOfRange = fold;
     return Midi::convert(f, o, QStringLiteral("test.mid"));
 }
-bool waitUntil(const std::function<bool()>& done, int ms) {
-    QElapsedTimer t;
-    t.start();
-    while (!done() && t.elapsed() < ms) wait(15);
-    return done();
-}
 }
 
 static void testMidiDevices(FakeMidi* fake) {
@@ -1099,13 +1093,13 @@ static void testAboutAndOnboarding() {
     {
         QString topicsText;
         for (const Guide::Topic& t : Guide::topics()) topicsText += t.title + QLatin1Char(' ') + t.body + QLatin1Char(' ');
-        for (const char* gone : {"Advanced MIDI", "MIDI to Keys", "MIDI and Keys", "MIDI Only", "Essentials", "Add pack", "Output mode"})
+        for (const char* gone : {"Advanced MIDI", "MIDI to Keys", "MIDI and Keys", "Keep playing when", "Essentials", "Add pack", "Output mode"})
             CHECK(!topicsText.contains(QString::fromLatin1(gone), Qt::CaseInsensitive));
     }
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().first().version == "0.6.0" && Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.6.5" && Guide::changelog().at(1).version == "0.6.0" && Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
     CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
           && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
@@ -1394,13 +1388,14 @@ static void testMidiScreens(FakeMidi* fake) {
     if (tabs) { tabs->setIndex(2); wait(200); }
     auto* mode = window.findChild<Dropdown*>("velocityMode");
     auto* sustain = window.findChild<Toggle*>("simulateSustain");
-    auto* cutoff = window.findChild<NumberField*>("sustainCutoff");
+    auto* cutoff = window.findChild<SliderField*>("sustainCutoff");
     auto* full = window.findChild<Toggle*>("fullKeyboard");
     CHECK(mode && sustain && cutoff && full);
     if (mode && sustain && cutoff && full) {
         CHECK(window.findChild<QWidget*>("sessionTabMidi")->isAncestorOf(mode) && mode->currentIndex() == 0 && mode->options().size() == 6);
         CHECK(mode->current() == "From the sheet" && window.findChild<QWidget*>("velocityFallback") && window.findChild<QWidget*>("velocityFallback")->isVisible());
-        CHECK(window.findChild<QWidget*>("sessionMidiSustainGroup")->isAncestorOf(sustain) && window.findChild<QWidget*>("sessionMidiPlaybackGroup")->isAncestorOf(full));
+        CHECK(window.findChild<QWidget*>("sessionMidiSustainGroup")->isAncestorOf(sustain) && window.findChild<QWidget*>("sessionKeysGroup")->isAncestorOf(full)
+              && !window.findChild<QWidget*>("sessionMidiPlaybackGroup")->isAncestorOf(full));
         bool oldWords = false;
         for (QLabel* l : window.findChild<QWidget*>("sessionTabMidi")->findChildren<QLabel*>())
             oldWords |= l->text().contains("Velocity is how hard") || l->text().contains("Use the sheet's velocities");
@@ -1629,6 +1624,47 @@ static void testSmartTransposeAndMarks(FakeMidi* fake) {
     CHECK(notesOn(fake->messages()) == (QVector<int>{60, 62, 64, 65}) && sender.sent.isEmpty());
     CHECK(waitUntil([&] { return allEnded(fake->messages()); }, 1500));
     ap.stop();
+    {
+        const QString long1 = store.create("Pause while MIDI plays", QStringLiteral("t y u i o p a s ").repeated(40), &err);
+        const auto typingBefore = ap.typingHere;
+        bool typing = false;
+        ap.typingHere = [&typing] { return typing; };
+        auto tap = [](quint32 vk) { natKeyDown(vk, 0); natKeyUp(vk); wait(30); };
+        CHECK(prefs.isBound(Preferences::Action::Pause, VK_OEM_5));
+        CHECK(ap.loadSheet(long1, &err) && ap.start(&err));
+        CHECK(waitUntil([&] { return ap.position() >= 3; }, 4000));
+        tap(VK_OEM_5);
+        CHECK(ap.paused());
+        const int held = ap.position();
+        CHECK(waitUntil([&] { return allEnded(fake->messages()); }, 1500));
+        wait(500);
+        CHECK(ap.paused() && ap.position() == held);
+        tap(VK_OEM_5);
+        CHECK(ap.state() == Autoplayer::State::Active && waitUntil([&] { return ap.position() > held + 1; }, 4000));
+        QPlainTextEdit front;
+        front.setWindowTitle("shhh in front");
+        front.resize(400, 200);
+        front.show();
+        front.raise();
+        front.activateWindow();
+        if (waitUntil([] { return Windows::foregroundIsSelf(); }, 3000)) {
+            CHECK(!ap.targetFocused());
+            tap(VK_OEM_5);
+            CHECK(ap.paused());
+            tap(VK_OEM_5);
+            CHECK(ap.state() == Autoplayer::State::Active);
+            typing = true;
+            tap(VK_OEM_5);
+            CHECK(ap.state() == Autoplayer::State::Active);
+            CHECK(Windows::foregroundIsSelf());
+        } else {
+            std::printf("  SKIPPED: pausing with shhh itself in front (another app kept the focus)\n");
+        }
+        ap.typingHere = typingBefore;
+        ap.stop();
+        ap.unload();
+        store.remove(long1);
+    }
     prefs.setKeepMidiPlaying(false);
     CHECK(!ap.midiFree());
     fake->clear();

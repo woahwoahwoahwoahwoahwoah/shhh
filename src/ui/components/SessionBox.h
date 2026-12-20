@@ -6,12 +6,12 @@
 #include <QStringList>
 
 class Dropdown;
-class NumberField;
 class QLabel;
 class QSpinBox;
 class QStackedWidget;
 class RangeControl;
 class SegmentedControl;
+class SliderField;
 class TabBar;
 class Toggle;
 class Button;
@@ -47,18 +47,20 @@ private:
     TabBar* m_tabs = nullptr;
     QStackedWidget* m_pages = nullptr;
     SegmentedControl* m_pressMode = nullptr;
+    QWidget* m_pressRow = nullptr;
     QLabel* m_holdLabel = nullptr;
     Toggle* m_holdToRun = nullptr;
     QWidget* m_holdRow = nullptr;
     QWidget* m_anyKeysRow = nullptr;
     Toggle* m_anyKeys = nullptr;
     Toggle* m_noDoubles = nullptr;
+    Toggle* m_fullKeyboard = nullptr;
     Dropdown* m_profile = nullptr;
     QStringList m_profileIds;
     QLabel* m_profileNote = nullptr;
     SegmentedControl* m_timingMode = nullptr;
     QLabel* m_humanizerNote = nullptr;
-    QSpinBox* m_speed = nullptr;
+    SliderField* m_speed = nullptr;
     Button* m_speedReset = nullptr;
     QSpinBox* m_bpm = nullptr;
     QLabel* m_bpmLabel = nullptr;
@@ -69,9 +71,8 @@ private:
     QLabel* m_pitchNote = nullptr;
     QLabel* m_midiModeNote = nullptr;
     Toggle* m_keepMidi = nullptr;
-    Toggle* m_fullKeyboard = nullptr;
     Toggle* m_sustain = nullptr;
-    NumberField* m_sustainCutoff = nullptr;
+    SliderField* m_sustainCutoff = nullptr;
     Dropdown* m_sheets = nullptr;
     QStringList m_sheetIds;
     Dropdown* m_preset = nullptr;
@@ -80,7 +81,6 @@ private:
     QWidget* m_targetBox = nullptr;
     Dropdown* m_target = nullptr;
     QStringList m_targetExes, m_targetTitles;
-    Toggle* m_background = nullptr;
     QLabel* m_targetNote = nullptr;
     Toggle* m_autoResume = nullptr;
     QLabel* m_restartNote = nullptr;

@@ -1,4 +1,5 @@
 #include "Tray.h"
+#include "ui/Pacer.h"
 #include "TopBar.h"
 #include "core/Autoplayer.h"
 #include "core/Preferences.h"
@@ -95,7 +96,7 @@ Tray::Tray(QObject* parent) : QObject(parent) {
     });
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, &Tray::refreshIcon);
-    connect(&ap, &Autoplayer::progressChanged, this, &Tray::refreshIcon);
+    Pacer::onNotes(this, [this] { refreshIcon(); }, 500);
     connect(&ap, &Autoplayer::sheetChanged, this, &Tray::refreshIcon);
     connect(&ap, &Autoplayer::scheduleChanged, this, &Tray::refreshIcon);
     refreshIcon();
@@ -121,7 +122,7 @@ void Tray::refreshIcon() {
         m_listening = listening;
         m_icon->setIcon(trayIcon(listening));
     }
-    m_icon->setToolTip(QStringLiteral("shhh — ") + statusLine());
+    m_icon->setToolTip(QStringLiteral("shhh: ") + statusLine());
 }
 
 void Tray::rebuildMenu() {

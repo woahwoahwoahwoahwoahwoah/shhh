@@ -17,6 +17,7 @@ signals:
     void openPalette();
     void openSheet(const QString& id);
     void openSheetWindow(const QString& id);
+    void openLibraryCard(const QString& id);
     void openCollection(const QString& id);
     void revealSetting(const QString& setting);
     void createSheet();

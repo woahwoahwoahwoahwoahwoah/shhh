@@ -140,7 +140,7 @@ void AboutDialog::showSection(Section s) {
 QWidget* AboutDialog::aboutPage() {
     auto* text = textView("aboutText");
     QString html;
-    html += QStringLiteral("<p>shhh plays piano sheets in piano games for you — it presses the keys a song needs, in time, as if you played "
+    html += QStringLiteral("<p>shhh plays piano sheets in piano games for you: it presses the keys a song needs, in time, as if you played "
                            "them. It plays a whole sheet by itself (Automatic), a note each time you press a key (Manual), or follows "
                            "you while you play (Natural). It turns MIDI files, printed music, recordings and keyboard videos into "
                            "sheets, and can send everything it plays to MIDI devices.</p>");
@@ -150,17 +150,17 @@ QWidget* AboutDialog::aboutPage() {
                 .arg(Updates::projectPage());
     html += QStringLiteral("<h3>Developer</h3><p>Made by <a href=\"https://github.com/woahwoahwoahwoahwoahwoah\">woahwoahwoahwoahwoahwoah</a>.</p>");
     html += QStringLiteral("<h3>Engines</h3><ul>"
-                           "<li><b>Shhh Audio Engine</b> — the Audio Reader's piano transcription, compiled into shhh; built on Yujia "
+                           "<li><b>Shhh Audio Engine</b>: the Audio Reader's piano transcription, compiled into shhh; built on Yujia "
                            "Yan's transcription model (MIT).</li>"
-                           "<li><b>Shhh Video Engine</b> — the Synthesia Video Reader's key reading, compiled into shhh; based on "
+                           "<li><b>Shhh Video Engine</b>: the Synthesia Video Reader's key reading, compiled into shhh; based on "
                            "video2midi by svsd_val.</li></ul>");
     html += QStringLiteral("<h3>Built with</h3><ul>"
-                           "<li><b>Qt 6</b> (%1) — the interface · LGPL-3.0, linked dynamically</li>"
-                           "<li><b>Audiveris</b> — the PDF Transcriber's music recognition, run as a program of its own · AGPL-3.0</li>"
-                           "<li><b>Basic Pitch</b> (Spotify) — the Audio Reader's Legacy engine · Apache-2.0</li>"
-                           "<li><b>ONNX Runtime</b> (Microsoft) — runs the Legacy engine's network · MIT</li>"
+                           "<li><b>Qt 6</b> (%1): the interface · LGPL-3.0, linked dynamically</li>"
+                           "<li><b>Audiveris</b>: the PDF Transcriber's music recognition, run as a program of its own · AGPL-3.0</li>"
+                           "<li><b>Basic Pitch</b> (Spotify): the Audio Reader's Legacy engine · Apache-2.0</li>"
+                           "<li><b>ONNX Runtime</b> (Microsoft): runs the Legacy engine's network · MIT</li>"
                            "<li><b>Windows</b>' own media decoders, text recognition, web client and MIDI</li>"
-                           "<li><b>loopMIDI</b>'s virtual MIDI driver (Tobias Erichsen) — for virtual MIDI outputs, only when you've "
+                           "<li><b>loopMIDI</b>'s virtual MIDI driver (Tobias Erichsen): for virtual MIDI outputs, only when you've "
                            "installed it yourself; not part of shhh</li></ul>")
                 .arg(QString::fromLatin1(qVersion()));
     html += QStringLiteral("<p class=\"muted\">Their license files come with the release, beside the parts they cover.</p>");
@@ -178,7 +178,7 @@ QWidget* AboutDialog::aboutPage() {
     updates->addWidget(m_update, 1);
     m_check = new Button(QStringLiteral("Check for updates"), "refresh", Button::Secondary, true);
     m_check->setObjectName(QStringLiteral("aboutCheck"));
-    m_check->setToolTip(QStringLiteral("Asks GitHub for the latest release — only asks: nothing is downloaded"));
+    m_check->setToolTip(QStringLiteral("Asks GitHub for the latest release. It only asks: nothing is downloaded"));
     connect(m_check, &QAbstractButton::clicked, this, [this] {
         m_check->setEnabled(false);
         m_update->setText(QStringLiteral("Asking GitHub…"));
@@ -202,13 +202,13 @@ QWidget* AboutDialog::aboutPage() {
 
 void AboutDialog::showUpdate() {
     if (!g_checked) {
-        m_update->setText(QStringLiteral("shhh %1 — not checked for a newer release yet.").arg(QStringLiteral(SHHH_VERSION)));
+        m_update->setText(QStringLiteral("shhh %1: not checked for a newer release yet.").arg(QStringLiteral(SHHH_VERSION)));
         return;
     }
     const Updates::Result& r = g_last;
     switch (r.kind) {
     case Updates::Result::Newer:
-        m_update->setText(QStringLiteral("<b>shhh %1 is out</b> (you have %2) — <a href=\"%3\">see the release</a>. Nothing is downloaded by itself.")
+        m_update->setText(QStringLiteral("<b>shhh %1 is out</b> (you have %2): <a href=\"%3\">see the release</a>. Nothing is downloaded by itself.")
                               .arg(r.release.version.toHtmlEscaped(), QStringLiteral(SHHH_VERSION), r.release.url.toHtmlEscaped()));
         break;
     case Updates::Result::Current:
@@ -230,7 +230,7 @@ QWidget* AboutDialog::guidePage() {
     v->setSpacing(10);
     m_search = new QLineEdit;
     m_search->setObjectName(QStringLiteral("helpSearch"));
-    m_search->setPlaceholderText(QStringLiteral("Search the guide — velocity, sustain, MIDI, loop…"));
+    m_search->setPlaceholderText(QStringLiteral("Search the guide: velocity, sustain, MIDI, loop…"));
     m_search->setClearButtonEnabled(true);
     v->addWidget(m_search);
     auto* row = new QHBoxLayout;
@@ -281,7 +281,7 @@ QWidget* AboutDialog::newsPage() {
     for (const Guide::Release& r : Guide::changelog()) {
         const bool running = r.version == QStringLiteral(SHHH_VERSION);
         html += QStringLiteral("<h2>shhh %1%2</h2><p class=\"muted\">%3</p>")
-                    .arg(r.version.toHtmlEscaped(), running ? QStringLiteral(" — the version you have") : QString(), r.title.toHtmlEscaped());
+                    .arg(r.version.toHtmlEscaped(), running ? QStringLiteral(", the version you have") : QString(), r.title.toHtmlEscaped());
         auto list = [&html](const QString& heading, const QStringList& items) {
             if (items.isEmpty()) return;
             html += QStringLiteral("<h3>%1</h3><ul>").arg(heading);
@@ -306,27 +306,27 @@ struct TourPage {
 };
 const TourPage kTour[] = {
     {"Welcome", "shhh plays the piano for you",
-     "shhh plays piano sheets in piano games — Roblox pianos and others that play a note for each key. It presses the keys a song "
+     "shhh plays piano sheets in piano games: Roblox pianos and others that play a note for each key. It presses the keys a song "
      "needs, in time, as if you played them yourself. It can also follow along while you play, and turn MIDI files, printed music, "
      "recordings and videos into sheets."},
     {"The window", "Find your way around",
      "The sidebar on the left has every page; the bar at the top has search (Ctrl+K finds and runs anything), layouts, help and "
      "the Control Panel. Most of the time you'll be in the Autoplayer: the player on one side, the Session box on the other."},
     {"The pages", "What each part of shhh is for",
-     "Dashboard — where you start. Play — the Autoplayer, the Visual Viewer, the Piano Visualizer and Note Configuration (how "
-     "notes are timed). Library — the Sheet Library, your Sheets and Collections. Transcribe — four tools that make sheets out of "
-     "files. Insights — history and statistics. Settings, at the bottom."},
+     "Dashboard: where you start. Play: the Autoplayer, the Visual Viewer, the Piano Visualizer and Note Configuration (how "
+     "notes are timed). Library: the Sheet Library, your Sheets and Collections. Transcribe: four tools that make sheets out of "
+     "files. Insights: history and statistics. Settings, at the bottom."},
     {"Your first sheet", "Load a sheet",
      "Pick a ready-made one in the Sheet Library, open one of yours in Sheets, or choose one in the Autoplayer. You can also paste "
      "a sheet with Edit sheet, import a .txt, .json or MIDI file, or drop a file on the window."},
     {"Manual playing", "One note at a time",
-     "Choose Manual in the Autoplayer and press Start. Switch to your game: every press of = or - plays the next note — a key, a "
+     "Choose Manual in the Autoplayer and press Start. Switch to your game: every press of = or - plays the next note: a key, a "
      "chord or a run. \\ pauses, ' goes back to the first note, ] to the note before."},
     {"Automatic playing", "The whole sheet by itself",
      "Choose Automatic and press Start: after a short countdown, switch to your game and shhh plays the whole sheet in time. "
      "Pressing a trigger key stops it; \\ pauses and resumes. If the game loses focus, it pauses rather than send notes elsewhere."},
     {"Settings", "Make it play your way",
-     "The Session box beside the player holds what you change most — the playback profile and timing, speed and pitch, MIDI "
+     "The Session box beside the player holds what you change most: the playback profile and timing, speed and pitch, MIDI "
      "devices and velocity, presets, where the notes go. Note Configuration shapes the timing of each mode; Settings has the "
      "rest, including the keys that control playback."},
     {"Learning more", "Where to read more",

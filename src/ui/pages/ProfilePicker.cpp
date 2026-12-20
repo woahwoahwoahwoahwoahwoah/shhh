@@ -97,7 +97,7 @@ ProfilePicker::ProfilePicker(QWidget* parent) : QDialog(parent) {
     v->setSpacing(12);
     v->addWidget(makeLabel(QStringLiteral("Playback profiles"), 18, QFont::DemiBold, "1", false, true));
     v->addWidget(makeLabel(QStringLiteral("How each note is performed: how long its keys are held, how many times each is struck, how far "
-                                          "apart the notes of a run are. Choose one and use it — nothing changes until you do."),
+                                          "apart the notes of a run are. Choose one and use it; nothing changes until you do."),
                            12, QFont::Normal, "3", true));
     m_current = makeLabel({}, 12, QFont::Medium, "2", true);
     m_current->setObjectName(QStringLiteral("profilePickerCurrent"));

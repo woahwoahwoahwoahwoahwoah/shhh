@@ -1,4 +1,6 @@
 #include "ControlPanel.h"
+#include "MainWindow.h"
+#include "PageList.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
@@ -25,12 +27,40 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <algorithm>
 
 namespace {
+class SideScroll : public QScrollArea {
+public:
+    explicit SideScroll(QWidget* strip) {
+        setWidget(strip);
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        viewport()->setAutoFillBackground(false);
+        strip->setAutoFillBackground(false);
+        setStyleSheet(QStringLiteral("QScrollArea { background: transparent; } QScrollBar:horizontal { height: 8px; margin: 2px 0 0 0; }"));
+    }
+protected:
+    void wheelEvent(QWheelEvent* e) override {
+        auto* bar = horizontalScrollBar();
+        const QPoint px = e->pixelDelta(), turn = e->angleDelta();
+        const int by = !px.isNull() ? (px.x() ? px.x() : px.y()) : (turn.x() ? turn.x() : turn.y()) * 76 / 120;
+        const int to = std::clamp(bar->value() - by, bar->minimum(), bar->maximum());
+        if (to == bar->value()) { e->ignore(); return; }
+        bar->setValue(to);
+        e->accept();
+    }
+};
+
 class Tile : public Interactive {
 public:
     Tile(const QString& icon, const QString& text, const QString& tip, bool compact = false) : m_icon(icon), m_compact(compact) {
@@ -42,12 +72,18 @@ public:
         setCursor(Qt::PointingHandCursor);
     }
     void setCount(int n) { m_count = n; update(); }
+    void setOpen(bool open) {
+        m_open = open;
+        setProperty("open", open);
+        update();
+    }
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+        if (m_open) buttonBody(p, r, 9, withAlpha(t.accent, 0.16), QColor(Qt::transparent), 0);
         if (m_hover > 0.01) {
             p.save();
             p.setOpacity(p.opacity() * m_hover);
@@ -55,7 +91,7 @@ protected:
             p.restore();
         }
         drawFocus(p, r, 9);
-        const QColor ink = mix(t.text2, t.text, m_hover);
+        const QColor ink = m_open ? t.accent : mix(t.text2, t.text, m_hover);
         if (m_compact) {
             Icons::draw(p, m_icon, ink, r.center().x() - 9, r.center().y() - 9, 18);
         } else {
@@ -76,7 +112,7 @@ protected:
     }
 private:
     QString m_icon;
-    bool m_compact = false;
+    bool m_compact = false, m_open = false;
     int m_count = 0;
 };
 
@@ -287,21 +323,27 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
 
     {
         auto* s = section(QStringLiteral("Go to"));
-        auto* row = new QHBoxLayout;
+        auto* strip = new QWidget;
+        auto* row = new QHBoxLayout(strip);
+        row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(2);
-        struct P { const char* key; const char* title; const char* icon; };
-        const P pages[] = {{"autoplayer", "Autoplayer", "play"}, {"viewer", "Visual Viewer", "eye"}, {"humanizer", "Note Configuration", "settings"},
-                           {"transcribe", "PDF Transcriber", "transcribe"}, {"library", "Sheet Library", "grid"}, {"sheets", "Sheets", "sheets"},
-                           {"history", "Playback History", "history"}, {"statistics", "Statistics", "chart"}};
-        for (const P& pg : pages) {
-            auto* tile = new Tile(pg.icon, QString::fromUtf8(pg.title), QString::fromUtf8(pg.title), true);
-            tile->setObjectName(QStringLiteral("panelGo-%1").arg(QString::fromLatin1(pg.key)));
-            const QString key = QString::fromLatin1(pg.key);
-            connect(tile, &QAbstractButton::clicked, this, [this, key] { act([key] { navigateTo(key); }); });
+        Tile* shown = nullptr;
+        const auto* main = anchor ? qobject_cast<MainWindow*>(anchor->window()) : nullptr;
+        for (const PageInfo& pg : pageList()) {
+            auto* tile = new Tile(pg.icon, pg.title, pg.title, true);
+            tile->setObjectName(QStringLiteral("panelGo-%1").arg(pg.key));
+            tile->setOpen(main && main->current() == pg.key);
+            if (main && main->current() == pg.key) shown = tile;
+            connect(tile, &QAbstractButton::clicked, this, [this, key = pg.key] { act([key] { navigateTo(key); }); });
             row->addWidget(tile);
         }
-        row->addStretch(1);
-        static_cast<QVBoxLayout*>(s->layout())->addLayout(row);
+        row->addStretch();
+        auto* scroll = new SideScroll(strip);
+        scroll->setObjectName("panelGoTo");
+        scroll->setFixedHeight(36 + 12);
+        static_cast<QVBoxLayout*>(s->layout())->addWidget(scroll);
+        if (shown)
+            QTimer::singleShot(0, scroll, [scroll, at = QPointer<Tile>(shown)] { if (at) scroll->ensureWidgetVisible(at, 44, 0); });
         v->addWidget(s);
     }
 
@@ -419,7 +461,7 @@ void ControlPanel::sync() {
     m_showAll->setEnabled(open > 0 || fm.hiddenCount() > 0 || !Paths::settings().value("floaters/lastSet").toStringList().isEmpty());
     const bool onTop = Preferences::instance().alwaysOnTop();
     m_onTop->setText(onTop ? QStringLiteral("On top: on") : QStringLiteral("Keep on top"));
-    m_onTop->setToolTip(onTop ? QStringLiteral("shhh stays above other windows — click to stop") : QStringLiteral("Keep shhh above other windows"));
+    m_onTop->setToolTip(onTop ? QStringLiteral("shhh stays above other windows. Click to stop") : QStringLiteral("Keep shhh above other windows"));
 }
 
 void ControlPanel::place() {

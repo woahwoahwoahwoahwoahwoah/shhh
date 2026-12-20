@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
+#include <utility>
 
 namespace Audio {
 
@@ -100,19 +101,30 @@ void Store::put(const Record& r) {
     save();
 }
 
+void Store::dropFiles(const Record& gone) {
+    const QString heard = QFileInfo(QDir(Paths::dataDir()).filePath(QStringLiteral("audio-heard"))).absoluteFilePath();
+    const bool used = std::any_of(m_records.cbegin(), m_records.cend(), [&](const Record& r) { return r.sourcePath == gone.sourcePath; });
+    if (!gone.sourcePath.isEmpty() && !used && QFileInfo(gone.sourcePath).absolutePath() == heard) removeSoon(gone.sourcePath);
+    if (!gone.id.isEmpty() && !gone.id.contains(QLatin1Char('/')) && !gone.id.contains(QLatin1Char('\\')) && gone.id != QLatin1String(".."))
+        Transcribe::removeFolder(folderOf(gone.id));
+}
+
 bool Store::remove(const QString& id) {
-    const int before = int(m_records.size());
-    const Record* gone = find(id);
-    const QString source = gone ? gone->sourcePath : QString();
+    const Record* found = find(id);
+    if (!found) return false;
+    const Record gone = *found;
     m_records.removeIf([&](const Record& r) { return r.id == id; });
-    if (m_records.size() == before) return false;
-    const bool used = std::any_of(m_records.cbegin(), m_records.cend(), [&](const Record& r) { return r.sourcePath == source; });
-    if (!source.isEmpty() && !used && QFileInfo(source).absolutePath() == QFileInfo(QDir(Paths::dataDir()).filePath(QStringLiteral("audio-heard"))).absoluteFilePath())
-        removeSoon(source);
-    if (!id.isEmpty() && !id.contains(QLatin1Char('/')) && !id.contains(QLatin1Char('\\')) && id != QLatin1String(".."))
-        Transcribe::removeFolder(folderOf(id));
+    dropFiles(gone);
     save();
     return true;
+}
+
+int Store::clear() {
+    const QVector<Record> gone = std::exchange(m_records, {});
+    if (gone.isEmpty()) return 0;
+    for (const Record& r : gone) dropFiles(r);
+    save();
+    return int(gone.size());
 }
 
 bool Store::saveTranscription(const QString& id, const Transcription& t) {

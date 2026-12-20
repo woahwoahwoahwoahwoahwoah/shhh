@@ -114,7 +114,7 @@ Recognized recognize(const QString& dropped) {
                 out.reason = QStringLiteral("That's data, but not a shhh sheet");
                 return out;
             }
-            if (o.value("version").toInt(0) > 1) { out.reason = QStringLiteral("That sheet was made by a newer shhh — update to use it"); return out; }
+            if (o.value("version").toInt(0) > 1) { out.reason = QStringLiteral("That sheet was made by a newer shhh: update to use it"); return out; }
             if (!o.value("text").isString() || o.value("text").toString().trimmed().isEmpty()) {
                 out.reason = QStringLiteral("That shhh sheet has no notes in it");
                 return out;
@@ -152,7 +152,7 @@ Recognized recognize(const QString& dropped) {
         return out;
     }
     if (notationChars * 10 < allChars * 3) {
-        out.reason = QStringLiteral("That's mostly words — only a little of it could be notes");
+        out.reason = QStringLiteral("That's mostly words: only a little of it could be notes");
         return out;
     }
     for (int i = 0; i < first; ++i) {

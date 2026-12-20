@@ -10,7 +10,7 @@
 
 The modes are listed **Automatic, Manual, Natural** everywhere they're chosen (the Autoplayer, the Visual Viewer, the floating viewer, the tray). A mode you chose yourself before stays chosen.
 
-**Auto Resume** (Autoplayer > Target, **on by default**): when playback pauses because your game lost focus (or, playing in the background, its window closed), it plays on by itself once the game has been back in front for a moment (0.4 s) once, with a notice saying so. Pausing it yourself while it waits (the button, or `\`) keeps it paused; a pause of yours while playing is never undone; Stop ends it. Off: such a pause waits for Resume, as before. It never resumes while you're typing in shhh.
+**Auto Resume** (Autoplayer > Target, **on by default**): when playback pauses because your game lost focus, it plays on by itself once the game has been back in front for a moment (0.4 s) once, with a notice saying so. Pausing it yourself while it waits (the button, or `\`) keeps it paused; a pause of yours while playing is never undone; Stop ends it. Off: such a pause waits for Resume, as before. It never resumes while you're typing in shhh.
 
 **Timing: Humanized or Original** (Autoplayer, Settings > Humanizer) **Original by default**, until you switch it yourself (that choice then stays): Original plays the sheet's own timing without the Humanizer; it switches at once, even mid-sheet, and the playback profile's key hold still applies.
 
@@ -118,7 +118,7 @@ How long a note's keys stay down is the playback profile's key hold, unless the 
 
 The Visual Viewer explains each note's result step by step. The sheet's text and its MIDI timing are never modified by any of this.
 
-**Send notes to** has two modes. **System-wide** (the default) works in whichever app is focused, but never in shhh itself. **Target window** only works while the program you chose is focused unless **Keep playing when it isn't in front** is on (off by default): then Automatic playback carries on while you're in another window, sending each key to the program's window as window messages (key down, the character, key up) without bringing it forward or touching what you type elsewhere. Many games read the keyboard directly and ignore these; shhh can't tell, so it says so when it starts playing in the background rather than claiming the notes played. If the program isn't open, closes, or Windows refuses the keys (a program running as administrator), playback pauses and says why. Manual and Natural playing still need the program in front.
+**Send notes to** has two modes. **System-wide** (the default) works in whichever app is focused, but never in shhh itself. **Target window** only works while the program you chose is focused: when it isn't, playback pauses and says why.
 
 ## Pages
 
@@ -371,7 +371,7 @@ Keys use the standard 61-key layout `1!2@34$5%6^78*9(0qQwWeErtTyYuiIoOpPasSdDfgG
 
 ## Data
 
-Stored in `%LOCALAPPDATA%\shhh`: `settings.ini`, `sheets\<id>.json` (with `sheets\versions\` and `sheets\thumbs\`), `collections.json`, `history.json`, `themes.json`, `humanizer.json` (both Humanizers' profiles), `delays.json` (note settings profiles), `sheetstate.json` (bookmarks, saved loops, labels, last positions, which note settings each sheet uses), `presets.json` (playback presets and their categories), `config-history.json` (configuration history), `workspace.json` (saved layouts and the last session), `recovery\`, `backups\` (unless you chose another folder), `extensions\`, `recordings\` (one `.json` per recording kept), `transcriptions\` (`history.json`, and per transcription `score.json`, `transcription.mid` and `engine\` what the recognizer read), `transcribe\engine\` (the recognizer's own settings and logs) and `audio-transcriptions\` (Audio Reader: `history.json`, and per recording read `analysis.bin` what the note model heard and the waveform —, `transcription.json` and `transcription.mid`). Every JSON file carries a format name and version so later versions can migrate it; `settings.ini` has `config/version`.
+Stored in `%LOCALAPPDATA%\shhh`: `settings.ini`, `sheets\<id>.json` (with `sheets\versions\` and `sheets\thumbs\`), `collections.json`, `history.json`, `themes.json`, `humanizer.json` (both Humanizers' profiles), `delays.json` (note settings profiles), `sheetstate.json` (bookmarks, saved loops, labels, last positions, which note settings each sheet uses), `presets.json` (playback presets and their categories), `config-history.json` (configuration history), `workspace.json` (saved layouts and the last session), `recovery\`, `backups\` (unless you chose another folder), `extensions\`, `recordings\` (one `.json` per recording kept), `transcriptions\` (`history.json`, and per transcription `score.json`, `transcription.mid` and `engine\` what the recognizer read), `transcribe\engine\` (the recognizer's own settings and logs) and `audio-transcriptions\` (Audio Reader: `history.json`, and per recording read `analysis.bin` (what the note model heard and the waveform), `transcription.json` and `transcription.mid`). Every JSON file carries a format name and version so later versions can migrate it; `settings.ini` has `config/version`.
 
 ## Source layout
 

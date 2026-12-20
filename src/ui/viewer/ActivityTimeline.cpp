@@ -1,4 +1,5 @@
 #include "ActivityTimeline.h"
+#include "ui/Pacer.h"
 #include "RollView.h"
 #include "ViewerStyle.h"
 #include "core/Autoplayer.h"
@@ -23,7 +24,7 @@ ActivityTimeline::ActivityTimeline(bool compact, QWidget* parent) : QWidget(pare
     setToolTip(compact ? QStringLiteral("Click or drag to move through the sheet")
                        : QStringLiteral("How busy the sheet is, from start to end. Click or drag to move playback there."));
     auto& ap = Autoplayer::instance();
-    connect(&ap, &Autoplayer::progressChanged, this, qOverload<>(&QWidget::update));
+    Pacer::onNotes(this, [this] { update(); });
     connect(&ap, &Autoplayer::stateChanged, this, qOverload<>(&QWidget::update));
     connect(&Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, qOverload<>(&QWidget::update));

@@ -60,7 +60,7 @@ QString describe(DWORD code, const QString& host) {
     case ERROR_WINHTTP_TIMEOUT: return QStringLiteral("%1 didn't answer in time").arg(host);
     case ERROR_WINHTTP_NAME_NOT_RESOLVED:
     case ERROR_WINHTTP_CANNOT_CONNECT:
-    case ERROR_WINHTTP_CONNECTION_ERROR: return QStringLiteral("No connection to %1 — check the internet connection").arg(host);
+    case ERROR_WINHTTP_CONNECTION_ERROR: return QStringLiteral("No connection to %1: check the internet connection").arg(host);
     case ERROR_WINHTTP_OPERATION_CANCELLED:
     case ERROR_INVALID_HANDLE: return QStringLiteral("Cancelled");
     case ERROR_WINHTTP_SECURE_FAILURE: return QStringLiteral("%1's secure connection couldn't be checked").arg(host);

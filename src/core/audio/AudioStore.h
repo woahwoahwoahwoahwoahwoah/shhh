@@ -17,6 +17,7 @@ public:
     QString newId() const;
     void put(const Record& r);
     bool remove(const QString& id);
+    int clear();
     bool saveTranscription(const QString& id, const Transcription& t);
     bool loadTranscription(const QString& id, Transcription* t, QString* error = nullptr) const;
     bool saveAnalysis(const QString& id, const Activations& a, const Waveform& w);
@@ -38,6 +39,7 @@ private:
     const QChar m_letter;
     void save();
     void removeLeftovers();
+    void dropFiles(const Record& gone);
     QVector<Record> m_records;
 };
 

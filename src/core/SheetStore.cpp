@@ -197,7 +197,7 @@ void SheetStore::applySettings(const QString& id, const QString& name, const QJs
     auto make = [&](const QJsonObject& o, const QString& mode) -> QString {
         DelayProfile p = DelayProfile::fromJson(o);
         if (p.notes.isEmpty() && p.groups.isEmpty()) return {};
-        p.id = DelayStore::instance().create(QStringLiteral("%1 — %2").arg(name, mode));
+        p.id = DelayStore::instance().create(QStringLiteral("%1 (%2)").arg(name, mode));
         p.name = DelayStore::instance().find(p.id)->name;
         DelayStore::instance().save(p);
         return p.id;

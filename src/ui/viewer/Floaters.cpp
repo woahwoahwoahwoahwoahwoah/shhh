@@ -1,4 +1,5 @@
 #include "Floaters.h"
+#include "ui/Pacer.h"
 #include "SessionFloaters.h"
 #include "FloatingViewer.h"
 #include "PianoKeyboard.h"
@@ -9,6 +10,7 @@
 #include "core/Paths.h"
 #include "core/Preferences.h"
 #include "core/SheetStore.h"
+#include "core/library/SheetLibrary.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
@@ -30,11 +32,13 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QOperatingSystemVersion>
 #include <QPainter>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSizeGrip>
 #include <QUuid>
@@ -70,7 +74,7 @@ bool supported() {
 
 QString unsupportedReason() {
 #ifdef Q_OS_WIN
-    return QStringLiteral("Needs Windows 10 (version 2004) or later — on this version, recordings would still show it.");
+    return QStringLiteral("Needs Windows 10 (version 2004) or later. On this version, recordings would still show it.");
 #else
     return QStringLiteral("Only possible on Windows.");
 #endif
@@ -255,7 +259,7 @@ public:
         auto& ap = Autoplayer::instance();
         for (auto sig : {&Autoplayer::sheetChanged, &Autoplayer::planChanged, &Autoplayer::loopChanged})
             connect(&ap, sig, this, qOverload<>(&QWidget::update));
-        connect(&ap, &Autoplayer::progressChanged, this, qOverload<>(&QWidget::update));
+        Pacer::onNotes(this, [this] { update(); });
         connect(&ap, &Autoplayer::stateChanged, this, qOverload<>(&QWidget::update));
         connect(&Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
     }
@@ -398,6 +402,43 @@ void buildPitch(FloaterWindow* w, QVBoxLayout* body) {
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, sync);
 }
 
+class TitleSwitch : public Interactive {
+public:
+    TitleSwitch(const QString& text, bool on, QWidget* parent = nullptr) : Interactive(parent) {
+        setText(text);
+        setAccessibleName(text);
+        setCheckable(true);
+        setChecked(on);
+        setFocusPolicy(Qt::NoFocus);
+        setCursor(Qt::PointingHandCursor);
+        setFixedSize(QFontMetrics(face()).horizontalAdvance(text) + 16, 20);
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        begin(p);
+        const Palette& t = Theme::p();
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        roundRect(p, r, 6, isChecked() ? withAlpha(t.accent, 0.20) : withAlpha(t.hover, 0.75 * m_hover),
+                  isChecked() ? withAlpha(t.accent, 0.65) : t.border);
+        p.setFont(face());
+        p.setPen(isChecked() ? t.text : mix(t.text3, t.text2, m_hover));
+        p.drawText(rect(), Qt::AlignCenter, text());
+    }
+private:
+    static QFont face() { return uiFont(11, QFont::DemiBold); }
+};
+
+TitleSwitch* midiOnlySwitch(FloaterWindow* w, const QString& tip) {
+    const QString id = w->instanceId();
+    auto* only = new TitleSwitch(QStringLiteral("MIDI Only"), Paths::settings().value(key(id, "midiOnly"), false).toBool());
+    only->setObjectName("floaterMidiOnly");
+    only->setToolTip(tip);
+    QObject::connect(only, &QAbstractButton::toggled, w, [id](bool on) { Paths::settings().setValue(key(id, "midiOnly"), on); });
+    w->addTitleWidget(only);
+    return only;
+}
+
 class DropCatcher : public QObject {
 public:
     DropCatcher(QWidget* target, QWidget* hint) : QObject(target), m_target(target), m_hint(hint) {
@@ -455,7 +496,8 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
     new DropCatcher(w, dropHint);
     QVBoxLayout* list = nullptr;
     body->addWidget(listArea(&list), 1);
-    auto rebuild = [w, list, search] {
+    auto* midiOnly = midiOnlySwitch(w, QStringLiteral("Show only your sheets with MIDI data: imported from a MIDI file, or made by a transcriber"));
+    auto rebuild = [w, list, search, midiOnly] {
         Library::clearLayout(list);
         const QString q = search->text().trimmed();
         QVector<SheetEntry> all = SheetStore::instance().all();
@@ -465,7 +507,7 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
         });
         int shown = 0;
         for (const SheetEntry& e : all) {
-            if (!matches(e, q)) continue;
+            if (!matches(e, q) || (midiOnly->isChecked() && e.timing.isEmpty())) continue;
             if (++shown > 300) break;
             auto* row = new PickRow(e.favorite ? "star-filled" : "sheets", e.name, sheetLine(e), e.id == Autoplayer::instance().sheetId());
             row->setObjectName("floaterSheet-" + e.id);
@@ -474,7 +516,8 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
             QObject::connect(row, &QAbstractButton::clicked, w, [w, sid] { Library::loadIntoAutoplayer(sid, w, false); });
             list->addWidget(row);
         }
-        if (!shown) list->addWidget(makeLabel(q.isEmpty() ? QStringLiteral("No sheets yet.") : QStringLiteral("No sheet matches “%1”.").arg(q),
+        if (!shown) list->addWidget(makeLabel(!q.isEmpty() ? QStringLiteral("No sheet matches “%1”.").arg(q)
+                                              : midiOnly->isChecked() ? QStringLiteral("No sheets with MIDI data yet.") : QStringLiteral("No sheets yet."),
                                               12, QFont::Normal, "3", true));
         list->addStretch(1);
     };
@@ -483,9 +526,167 @@ void buildSheets(FloaterWindow* w, QVBoxLayout* body) {
         Paths::settings().setValue(key(id, "search"), t);
         rebuild();
     });
+    QObject::connect(midiOnly, &QAbstractButton::toggled, w, rebuild);
     QObject::connect(&SheetStore::instance(), &SheetStore::changed, w, rebuild);
     QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, rebuild);
 }
+
+QString libraryLine(const LibraryEntry& e) {
+    const LibrarySource* src = SheetLibrary::instance().sourceOf(e);
+    QStringList parts;
+    if (src) parts << src->shownName();
+    if (e.format == SheetExtract::Format::Text || e.format == SheetExtract::Format::Problem) {
+        if (const QString t = SheetExtract::transposeText(e.transpose); !t.isEmpty()) parts << t;
+        parts << QStringLiteral("%1 %2").arg(QLocale().toString(e.notes), e.notes == 1 ? QStringLiteral("note") : QStringLiteral("notes"));
+    } else if (e.midi) {
+        parts << QStringLiteral("MIDI");
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
+class LibraryList : public QWidget {
+public:
+    LibraryList(FloaterWindow* w, QVBoxLayout* body) : QWidget(w), m_floater(w), m_id(w->instanceId()) {
+        hide();
+        m_search = searchField("Search the Sheet Library", "floaterLibrarySearch");
+        m_search->setText(Paths::settings().value(key(m_id, "search")).toString());
+        body->addWidget(m_search);
+        m_view = new SegmentedControl({"All", "Favorites", "Recent"}, std::clamp(Paths::settings().value(key(m_id, "view"), 0).toInt(), 0, 2));
+        m_view->setObjectName("floaterLibraryView");
+        m_view->setStretch(true);
+        body->addWidget(m_view);
+        m_scroll = listArea(&m_list);
+        body->addWidget(m_scroll, 1);
+        m_count = makeLabel("", 11, QFont::Normal, "3");
+        m_count->setObjectName("floaterLibraryCount");
+        body->addWidget(m_count);
+        m_typing.setSingleShot(true);
+        m_typing.setInterval(140);
+        m_later.setSingleShot(true);
+        m_later.setInterval(400);
+        connect(&m_typing, &QTimer::timeout, this, [this] { refill(true); });
+        connect(&m_later, &QTimer::timeout, this, [this] { refill(false); });
+        connect(m_search, &QLineEdit::textChanged, this, [this](const QString& t) {
+            Paths::settings().setValue(key(m_id, "search"), t);
+            m_typing.start();
+        });
+        connect(m_view, &SegmentedControl::changed, this, [this](int i) {
+            Paths::settings().setValue(key(m_id, "view"), i);
+            refill(true);
+        });
+        m_midiOnly = midiOnlySwitch(w, QStringLiteral("Show only the library's MIDI sheets"));
+        connect(m_midiOnly, &QAbstractButton::toggled, this, [this] { refill(true); });
+        auto& lib = SheetLibrary::instance();
+        auto soon = [this] { if (!m_later.isActive()) m_later.start(); };
+        connect(&lib, &SheetLibrary::changed, this, soon);
+        connect(&lib, &SheetLibrary::favoritesChanged, this, [this] { refill(false); });
+        connect(&lib, &SheetLibrary::refreshFinished, this, soon);
+        connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, this, [this] { refill(false); });
+        refill(true);
+        if (!lib.loaded()) {
+            QPointer<LibraryList> self(this);
+            lib.loadAsync([self] { if (self) self->refill(true); });
+        }
+    }
+
+private:
+    static constexpr int kStep = 60;
+
+    void refill(bool fromTop) {
+        auto& lib = SheetLibrary::instance();
+        if (fromTop) m_limit = kStep;
+        m_typing.stop();
+        m_later.stop();
+        const int at = fromTop ? 0 : m_scroll->verticalScrollBar()->value();
+        Library::clearLayout(m_list);
+        SheetLibrary::Query q;
+        q.text = m_search->text().trimmed();
+        static const SheetLibrary::View views[] = {SheetLibrary::View::All, SheetLibrary::View::Favorites, SheetLibrary::View::Recent};
+        q.view = views[std::clamp(m_view->index(), 0, 2)];
+        if (m_midiOnly->isChecked()) q.format = SheetLibrary::Query::kMidi;
+        const QVector<int> found = lib.loaded() ? lib.query(q) : QVector<int>();
+        const int shown = std::min(int(found.size()), m_limit);
+        for (int i = 0; i < shown; ++i) m_list->addLayout(row(lib.entries()[found[i]]));
+        if (found.size() > shown) {
+            auto* more = new Button(QStringLiteral("Show more"), "chevron-down", Button::Ghost, true);
+            more->setObjectName("floaterLibraryMore");
+            connect(more, &QAbstractButton::clicked, this, [this] { m_limit += kStep; refill(false); });
+            m_list->addWidget(more, 0, Qt::AlignHCenter);
+        }
+        if (found.isEmpty()) empty(q);
+        m_list->addStretch(1);
+        m_count->setVisible(!found.isEmpty());
+        m_count->setText(found.size() == 1 ? QStringLiteral("1 sheet") : QStringLiteral("%1 sheets").arg(QLocale().toString(found.size())));
+        QTimer::singleShot(0, this, [this, at] { m_scroll->verticalScrollBar()->setValue(at); });
+    }
+
+    void empty(const SheetLibrary::Query& q) {
+        auto& lib = SheetLibrary::instance();
+        const bool unread = lib.loaded() && lib.entries().isEmpty();
+        const QString text = !lib.loaded() ? QStringLiteral("Loading the Sheet Library…")
+                           : unread && lib.busy() ? QStringLiteral("Reading the boards. Sheets appear here as each one is read.")
+                           : unread ? QStringLiteral("The Sheet Library hasn't been read yet. Open it once and shhh reads its boards.")
+                           : !q.text.isEmpty() ? QStringLiteral("No sheet matches “%1”.").arg(q.text)
+                           : m_midiOnly->isChecked() ? QStringLiteral("No MIDI sheets here. Turn MIDI Only off to see the others.")
+                           : q.view == SheetLibrary::View::Favorites ? QStringLiteral("No favorites yet: the star on a sheet adds it.")
+                                                                     : QStringLiteral("Nothing loaded from the library yet.");
+        auto* l = makeLabel(text, 12, QFont::Normal, "3", true);
+        l->setObjectName("floaterLibraryEmpty");
+        m_list->addWidget(l);
+        if (unread && !lib.busy()) {
+            auto* open = new Button(QStringLiteral("Open the Sheet Library"), "grid", Button::Secondary, true);
+            connect(open, &QAbstractButton::clicked, this, [] { emit Bus::instance().showMainWindow(); navigateTo("library"); });
+            m_list->addWidget(open, 0, Qt::AlignLeft);
+        }
+    }
+
+    QLayout* row(const LibraryEntry& e) {
+        auto& lib = SheetLibrary::instance();
+        const QString id = e.id;
+        const bool problem = e.format == SheetExtract::Format::Problem;
+        const bool plays = e.format == SheetExtract::Format::Text || (e.midi && !problem);
+        const QString mine = lib.mySheetFor(id);
+        auto* pick = new PickRow(problem ? "pen" : e.format == SheetExtract::Format::Text ? "sheets" : e.midi ? "sound" : "info", e.title, libraryLine(e),
+                                 !mine.isEmpty() && mine == Autoplayer::instance().sheetId());
+        pick->setObjectName("floaterLibrary-" + id);
+        pick->setMinimumWidth(60);
+        pick->setToolTip(plays ? QStringLiteral("Load “%1” into the Autoplayer (it's added to your Sheets)").arg(e.title)
+                         : problem ? QStringLiteral("“%1” has brackets to fix first: open it in the Sheet Library").arg(e.title)
+                                  : QStringLiteral("Open “%1” in the Sheet Library").arg(e.title));
+        connect(pick, &QAbstractButton::clicked, this, [this, id, plays] {
+            if (plays) { Library::playCard(id, m_floater); return; }
+            emit Bus::instance().showMainWindow();
+            emit Bus::instance().openLibraryCard(id);
+        });
+        const bool fav = lib.isFavorite(id);
+        auto* star = new IconButton(fav ? "star-filled" : "star", fav ? "Remove from favorites" : "Add to favorites", 26, 14);
+        star->setObjectName("floaterLibraryStar-" + id);
+        star->setFocusPolicy(Qt::NoFocus);
+        connect(star, &QAbstractButton::clicked, this, [id] {
+            auto& l = SheetLibrary::instance();
+            l.setFavorite(id, !l.isFavorite(id));
+        });
+        auto* h = new QHBoxLayout;
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(2);
+        h->addWidget(pick, 1);
+        h->addWidget(star, 0, Qt::AlignVCenter);
+        return h;
+    }
+
+    FloaterWindow* m_floater;
+    const QString m_id;
+    QLineEdit* m_search;
+    SegmentedControl* m_view;
+    TitleSwitch* m_midiOnly = nullptr;
+    QScrollArea* m_scroll;
+    QVBoxLayout* m_list = nullptr;
+    QLabel* m_count;
+    QTimer m_typing, m_later;
+    int m_limit = kStep;
+};
+
+void buildLibrary(FloaterWindow* w, QVBoxLayout* body) { new LibraryList(w, body); }
 
 void buildPiano(FloaterWindow* w, QVBoxLayout* body) {
     Q_UNUSED(w);
@@ -568,7 +769,7 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName("floater-" + kind.id);
-    setWindowTitle(QStringLiteral("shhh — %1").arg(title()));
+    setWindowTitle(QStringLiteral("shhh - %1").arg(title()));
     setMinimumSize(200, 110);
     QSettings& s = Paths::settings();
     m_onTop = s.value(key(m_id, "onTop"), true).toBool();
@@ -582,6 +783,7 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
     m_grip->setFixedHeight(kGrip);
     m_grip->setCursor(Qt::SizeAllCursor);
     auto* gh = new QHBoxLayout(m_grip);
+    m_titleRow = gh;
     gh->setContentsMargins(2, 0, 0, 0);
     gh->setSpacing(6);
     gh->addWidget(new IconView(kind.icon, 14, "2"));
@@ -622,6 +824,8 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
         m_sizeGrip->hide();
     }
 }
+
+void FloaterWindow::addTitleWidget(QWidget* w) { m_titleRow->insertWidget(m_titleRow->count() - 2, w); }
 
 QString FloaterWindow::title() const { return m_number > 1 ? QStringLiteral("%1 %2").arg(m_kind.title).arg(m_number) : m_kind.title; }
 
@@ -934,15 +1138,16 @@ void place(QWidget* dialog) {
 FloaterManager::FloaterManager() {
     FloaterPopups::install();
     m_kinds = {
-        {"next-note", "Next note", "play", "The note the next press plays — chords too — and the ones after it.", QSize(320, 160), false, buildNextNote},
+        {"next-note", "Next note", "play", "The note the next press plays (chords too) and the ones after it.", QSize(320, 160), false, buildNextNote},
         {"collections", "Collections", "layers", "Your collections and their sheets, searchable; click a sheet to load it.", QSize(320, 380), true, buildCollections},
         {"sheets", "My sheets", "sheets", "Every sheet you have, searchable; click one to load it.", QSize(320, 380), true, buildSheets},
+        {"library", "Sheet Library", "grid", "The community's sheets, searchable over your game; click one to load it.", QSize(340, 440), true, buildLibrary},
         {"pitch", "Transpose & octave", "sound", "Transpose and Octave, shown and changed from over your game.", QSize(280, 170), false, buildPitch, false},
         {"piano", "Piano", "piano", "Notes falling onto a piano keyboard, each key lit as it plays.", QSize(560, 300), false, buildPiano},
         {"current-sheet", "Current sheet", "eye", "The loaded sheet as written, following playback; click a note to play from it.", QSize(380, 320), false, buildCurrentSheetFloater},
-        {"session", "Session", "settings", "The Autoplayer's Session box — playing, sound, MIDI, sheet and target — kept in sync with the one in the Autoplayer.",
+        {"session", "Session", "settings", "The Autoplayer's Session box (playing, sound, MIDI, sheet and target), kept in sync with the one in the Autoplayer.",
          QSize(380, 600), true, buildSession},
-        {"recorder", "Recorder", "record", "Record your session — what shhh plays and the keys you play — then keep it or make it a sheet.", QSize(340, 190), false, buildRecorderFloater, false},
+        {"recorder", "Recorder", "record", "Record your session (what shhh plays and the keys you play), then keep it or make it a sheet.", QSize(340, 190), false, buildRecorderFloater, false},
     };
     auto* filter = new HotkeyFilter;
     filter->setParent(this);

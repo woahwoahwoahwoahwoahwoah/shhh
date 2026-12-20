@@ -560,17 +560,6 @@ Format formatOf(const Result& r, bool hasImageAttachment) {
     return Format::Empty;
 }
 
-QString formatName(Format f) {
-    switch (f) {
-    case Format::Text: return QStringLiteral("Text sheet");
-    case Format::Problem: return QStringLiteral("Has mistakes");
-    case Format::Image: return QStringLiteral("Image");
-    case Format::Info: return QStringLiteral("No sheet");
-    case Format::Empty: return QStringLiteral("Empty");
-    }
-    return {};
-}
-
 QString cleanTitle(const QString& name, const Result& r) {
     QString t = cleanText(name);
     static const QString edges = QStringLiteral("*_~`#> ");

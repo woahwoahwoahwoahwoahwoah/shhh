@@ -283,7 +283,7 @@ RecordingReview::RecordingReview(const Recording& recording, bool isNew, QWidget
     auto* editButton = new Button(QStringLiteral("Edit as sheet"), "pen");
     editButton->setToolTip(QStringLiteral("Keep it, make it a sheet and open that in Sheets to edit its notes"));
     auto* sheetButton = new Button(QStringLiteral("Save as sheet"), "sheets", Button::Primary);
-    sheetButton->setToolTip(QStringLiteral("Keep it, and add it to your sheets — playable in the Autoplayer, editable like any sheet"));
+    sheetButton->setToolTip(QStringLiteral("Keep it, and add it to your sheets, playable in the Autoplayer, editable like any sheet"));
     buttons->addWidget(saveButton);
     buttons->addWidget(editButton);
     buttons->addWidget(sheetButton);
@@ -494,7 +494,7 @@ void RecordingsDialog::rebuild() {
     Library::clearLayout(m_list);
     const auto& all = RecordingStore::instance().all();
     if (all.isEmpty()) {
-        m_list->addWidget(makeLabel(QStringLiteral("Nothing recorded yet. Press Record, play — with shhh or on your own keys — and Stop: "
+        m_list->addWidget(makeLabel(QStringLiteral("Nothing recorded yet. Press Record, play (with shhh or on your own keys) and Stop: "
                                                    "you choose then whether to keep it."), 12, QFont::Normal, "3", true));
     }
     for (const Recording& r : all) {
@@ -549,7 +549,7 @@ void RecordingsDialog::rebuild() {
         if (!sheet) {
             auto* save = new Button(QStringLiteral("Save sheet"), "sheets", Button::Primary, true);
             save->setObjectName("recordingSaveSheet");
-            save->setToolTip(QStringLiteral("Make it a sheet — you name it — playable in the Autoplayer, editable like any sheet"));
+            save->setToolTip(QStringLiteral("Make it a sheet (you name it), playable in the Autoplayer, editable like any sheet"));
             connect(save, &QAbstractButton::clicked, this, [this, id] { Recordings::saveSheet(this, id); });
             h->addWidget(save);
         }

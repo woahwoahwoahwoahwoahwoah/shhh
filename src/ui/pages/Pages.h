@@ -1,6 +1,7 @@
 #pragma once
 #include "Page.h"
 #include "ui/Theme.h"
+#include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
 #include "core/SheetDocument.h"
 
@@ -196,6 +197,8 @@ private:
     void showCurrentNote();
     void syncFullText();
     void syncOctaveMarks();
+    void marksMayChange();
+    OctaveMarks::Context m_octave;
     void setViewerHeight(double h);
     int fullHeight() const;
     void noteMenu(int index, const QPoint& globalPos);
@@ -208,7 +211,14 @@ private:
     QWidget* m_keyCaps;
     QWidget* m_startCaps = nullptr;
     QLabel* m_startTitle = nullptr;
-    QWidget* m_keyBox;
+    QWidget* m_startKeys = nullptr;
+    QWidget* m_actionKeys = nullptr;
+    QWidget* m_modeGroup = nullptr;
+    QWidget* m_viewAndTools = nullptr;
+    QWidget* m_scheduleGroup = nullptr;
+    Button* m_floatButton = nullptr;
+    int m_toolWords = 0;
+    void fitToolbar();
     QLabel* m_sheetName;
     QLabel* m_sheetMeta;
     SegmentedControl* m_viewMode;
@@ -294,7 +304,6 @@ public:
     QString addToMySheets(const QString& id, bool quiet = false);
     bool playNow(const QString& id);
     bool fixInSheets(const QString& id);
-    bool transcribeImage(const QString& id, int image = 0);
     bool importMidi(const QString& id, int which = 0);
     bool addSource(const QString& link);
     std::function<QString(MidiImportDialog&)> runMidiImport;
@@ -320,6 +329,7 @@ private:
     Dropdown* m_format;
     Dropdown* m_sort;
     Button* m_sourceChip;
+    Button* m_clearRecent;
     SegmentedControl* m_viewToggle;
     QWidget* m_filterRow;
     QLabel* m_count;
@@ -541,7 +551,12 @@ public:
     void setQuery(const QString& q);
     QStringList visibleCollections() const { return m_visibleCollections; }
     QStringList visibleSheets() const { return m_visibleSheets; }
+    static constexpr int kListMin = 240;
+    static constexpr int kListStacked = 360;
+protected:
+    void resizeEvent(QResizeEvent* e) override;
 private:
+    void fitLists();
     void rebuild();
     void rebuildSheets();
     void addSheets();
@@ -556,7 +571,11 @@ private:
     QLabel* m_meta;
     QWidget* m_actions;
     Button* m_add;
-    QString m_current;
+    Button* m_clearImports;
+    ResponsiveRow* m_row;
+    QScrollArea* m_collectionScroll;
+    QScrollArea* m_sheetScroll;
+    QString m_current, m_shown;
     QTimer m_rebuild;
 };
 

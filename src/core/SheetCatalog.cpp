@@ -114,7 +114,7 @@ bool SheetCatalog::parsePack(const QJsonObject& root, bool builtin, CatalogPack*
         ++p.sheets;
     }
     if (!p.sheets) return fail(p.problems.isEmpty() ? QStringLiteral("The pack has no sheets")
-                                                    : QStringLiteral("None of the pack's sheets could be read — %1").arg(p.problems.first()));
+                                                    : QStringLiteral("None of the pack's sheets could be read: %1").arg(p.problems.first()));
     *pack = p;
     return true;
 }

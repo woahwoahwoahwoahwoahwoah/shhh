@@ -9,6 +9,11 @@ class QVBoxLayout;
 class SheetEditor;
 class Button;
 
+namespace MidiImport {
+Midi::Options savedOptions(const Midi::File& file);
+QString makeSheet(const QString& name, const Midi::Conversion& conversion, int keys, QString* error);
+}
+
 class MidiImportView : public QWidget {
     Q_OBJECT
 public:

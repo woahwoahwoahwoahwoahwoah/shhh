@@ -132,6 +132,13 @@ static void wait(int ms) {
     }
 }
 
+static bool waitUntil(const std::function<bool()>& done, int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < ms) wait(15);
+    return done();
+}
+
 static QColor formatColor(QPlainTextEdit* e, int pos) {
     const QTextBlock b = e->document()->findBlock(pos);
     for (const auto& r : b.layout()->formats())
@@ -3038,6 +3045,8 @@ static void clickInModal(const QString& text) {
 #include "ReaderTests.inc"
 #include "MidiTests.inc"
 #include "LibraryTests.inc"
+#include "LagTests.inc"
+#include "ReleaseTests.inc"
 
 template <typename T>
 static T* findByText(QWidget* root, const QString& text) {
@@ -3392,10 +3401,13 @@ static void testUi(const QString& tmp) {
             CHECK_EQ(int(player->findChildren<QAbstractButton*>("holdToRun").size()), 1);
             ap.setMode(Autoplayer::Mode::Manual);
             wait(20);
-            CHECK(!hold->parentWidget()->isHidden() && !press->isHidden());
+            CHECK(!hold->parentWidget()->isHidden() && !press->parentWidget()->isHidden());
+            press->setIndex(1);
+            CHECK(ap.instantPress());
             ap.setMode(Autoplayer::Mode::Automatic);
             wait(20);
-            CHECK(!hold->parentWidget()->isHidden() && !press->isHidden());
+            CHECK(!hold->parentWidget()->isHidden() && press->parentWidget()->isHidden() && prefs.instantPress() && !ap.instantPress());
+            press->setIndex(0);
             hold->click();
             CHECK(prefs.holdToRun() && onDisk("playback/holdToRun").toBool());
             hold->click();
@@ -3553,7 +3565,7 @@ static void testUi(const QString& tmp) {
     ap.advance();
     QLabel* posLabel = nullptr;
     for (QLabel* l : player->findChildren<QLabel*>()) if (l->text().startsWith("Next: ")) posLabel = l;
-    CHECK(posLabel && posLabel->text() == "Next: note 3 of 4 · 50% played");
+    CHECK(posLabel && waitUntil([&] { return posLabel->text() == "Next: note 3 of 4 · 50% played"; }, 1000));
     CHECK(!player->fullView());
     SheetEditor* fullView = nullptr;
     for (SheetEditor* e : player->findChildren<SheetEditor*>()) if (e->isReadOnly()) fullView = e;
@@ -3664,8 +3676,12 @@ static void testUi(const QString& tmp) {
         if (editKey && lastCap && startTitle && actionTitle) {
             auto rectOf = [player](QWidget* w) { return QRect(w->mapTo(player, QPoint(0, 0)), w->size()); };
             const QRect keyRect = rectOf(lastCap), editRect = rectOf(editKey), s = rectOf(startTitle), a = rectOf(actionTitle);
-            CHECK(s.bottom() < a.top() && std::abs(s.right() - a.right()) <= 1);
-            CHECK(std::abs(editRect.center().y() - (s.top() + a.bottom()) / 2) <= 8);
+            CHECK(std::abs(s.center().y() - a.center().y()) <= 1 && s.right() < a.left());
+            CHECK(std::abs(editRect.center().y() - a.center().y()) <= 2);
+            QWidget* state = player->findChild<QWidget*>("autoplayerStateRow");
+            CHECK(state && state->isAncestorOf(startTitle) && state->isAncestorOf(editKey) && state->findChild<Tag*>());
+            if (Tag* tag = state ? state->findChild<Tag*>() : nullptr)
+                CHECK(std::abs(rectOf(tag).center().y() - s.center().y()) <= 2 && rectOf(tag).right() < s.left());
             CHECK(editRect.left() > keyRect.right() && editRect.left() - keyRect.right() < 60);
         }
     }
@@ -4479,7 +4495,7 @@ static void testUi(const QString& tmp) {
         CHECK(sched && sched->isVisible());
         player->schedule(30);
         wait(20);
-        CHECK(ap.scheduled() && sched && sched->text().startsWith("Starts in 0:3"));
+        CHECK(ap.scheduled() && sched && sched->text().startsWith("0:3"));
         player->toggle();
         CHECK(!ap.scheduled() && !ap.inSession());
         ap.setMode(Autoplayer::Mode::Manual);
@@ -5384,7 +5400,6 @@ static void testUi(const QString& tmp) {
         }
         keysOut.simulate = wasSim;
         keysOut.sent.clear();
-        keysOut.sentTo.clear();
         ap.stop();
         sk.clear();
         CHECK(sk.active().isEmpty());
@@ -6421,43 +6436,13 @@ static void testDenseSheets() {
     SheetStore::instance().remove(id);
 }
 
-static void testBackgroundTarget() {
-    section("Target window: playing in the background (window messages), closed windows, honest pauses");
+static void testTargetWindow() {
+    section("Target window: plays while the chosen program is in front, pauses and says why when it isn't");
     auto& sender = KeySender::instance();
-#ifdef Q_OS_WIN
-    {
-        HWND edit = CreateWindowExW(0, L"EDIT", L"", WS_OVERLAPPED, 0, 0, 200, 30, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        CHECK(edit != nullptr);
-        auto text = [edit] {
-            wchar_t buf[64] = {};
-            GetWindowTextW(edit, buf, 63);
-            return asTyped(QString::fromWCharArray(buf));
-        };
-        const bool was = sender.simulate;
-        sender.simulate = false;
-        sender.setBackgroundWindow(quintptr(edit));
-        CHECK(sender.press("ab", 10) == 2 && sender.lastError().isEmpty());
-        wait(80);
-        CHECK_EQ(text(), QString("ab"));
-        CHECK_EQ(sender.keysDown(), 0);
-        CHECK(sender.press("Q", 10) == 1);
-        wait(80);
-        CHECK_EQ(text(), QString("abQ"));
-        quint64 gen = 0;
-        CHECK(sender.press("d", -1, &gen) == 1 && sender.keysDown() == 1);
-        sender.releaseHeld(gen);
-        CHECK_EQ(sender.keysDown(), 0);
-        DestroyWindow(edit);
-        CHECK(sender.press("c", 10) == 0 && sender.lastError().contains("closed"));
-        sender.setBackgroundWindow(0);
-        sender.simulate = was;
-    }
-#endif
     auto& ap = Autoplayer::instance();
     auto& prefs = Preferences::instance();
     sender.simulate = true;
     sender.sent.clear();
-    sender.sentTo.clear();
     QString err;
     AutoProfile quick = HumanizerStore::instance().automatic();
     quick.baseDelayMs = 60;
@@ -6466,38 +6451,27 @@ static void testBackgroundTarget() {
     const QString previousAuto = HumanizerStore::instance().activeAutoId();
     const QString autoId = HumanizerStore::instance().saveAuto(quick);
     HumanizerStore::instance().setActiveAuto(autoId);
-    const QString id = SheetStore::instance().create("Background test", "a s d", &err);
+    const QString id = SheetStore::instance().create("Target test", "a s d", &err);
     CHECK(ap.loadSheet(id, &err));
     ap.setMode(Autoplayer::Mode::Automatic);
     prefs.setTargetMode(Preferences::TargetMode::Window);
     prefs.setTarget("absent-piano.exe", "Absent Piano");
     QStringList notices;
     auto conn = QObject::connect(&ap, &Autoplayer::notice, [&](const QString& n) { notices << n; });
-    CHECK(!prefs.backgroundTarget());
     CHECK(ap.start(&err));
     wait(300);
     CHECK(ap.paused() && sender.sent.isEmpty() && !notices.isEmpty() && notices.last().contains("isn't the focused window"));
     ap.stop();
-    prefs.setBackgroundTarget(true);
-    CHECK(onDisk("target/background").toBool());
-    ap.testBackgroundWindow = [] { return quintptr(0); };
-    CHECK(ap.start(&err));
-    wait(300);
-    CHECK(ap.paused() && sender.sent.isEmpty() && notices.last().contains("isn't open"));
-    ap.stop();
-    ap.testBackgroundWindow = [] { return quintptr(0x5150); };
+    bool front = true;
+    ap.testTargetFocused = [&front] { return front; };
     notices.clear();
     CHECK(ap.start(&err));
-    wait(600);
-    CHECK(ap.state() == Autoplayer::State::Finished && sender.sent == (QStringList{"a", "s", "d"}));
-    CHECK(sender.sentTo == (QList<quintptr>{0x5150, 0x5150, 0x5150}) && sender.backgroundWindow() == 0);
-    CHECK(notices.size() >= 1 && notices.first().contains("background"));
-    ap.setMode(Autoplayer::Mode::Manual);
-    CHECK(!ap.playsInBackground());
+    CHECK(waitUntil([&] { return ap.state() == Autoplayer::State::Finished; }, 4000) && sender.sent == (QStringList{"a", "s", "d"}));
+    CHECK(notices.isEmpty());
+    CHECK(!Paths::settings().contains("target/background"));
     QObject::disconnect(conn);
     ap.stop();
-    ap.testBackgroundWindow = nullptr;
-    prefs.setBackgroundTarget(false);
+    ap.testTargetFocused = nullptr;
     prefs.setTargetMode(Preferences::TargetMode::SystemWide);
     prefs.setTarget({}, {});
     SheetStore::instance().remove(id);
@@ -6505,7 +6479,6 @@ static void testBackgroundTarget() {
     HumanizerStore::instance().removeAuto(autoId);
     ap.setMode(Autoplayer::Mode::Manual);
     sender.sent.clear();
-    sender.sentTo.clear();
 }
 
 static void testSongQueue() {
@@ -6757,6 +6730,7 @@ int main(int argc, char* argv[]) {
     qputenv("SHHH_DATA_DIR", keepData ? qgetenv("SHHH_SAMPLES_DATA") : tmp.filePath("data").toUtf8());
     QApplication app(argc, argv);
     QApplication::setStyle("Fusion");
+    if (!keepData) Paths::settings().setValue("target/background", true);
     Theme::instance().apply();
     Paths::settings().setValue("notifications/desktop", false);
     Paths::settings().setValue("library/autoRefresh", false);
@@ -6835,6 +6809,8 @@ int main(int argc, char* argv[]) {
         testSheetExtract();
         testSheetLibraryCore(tmp.path());
         testSheetLibraryUi(tmp.path());
+        testSheetLibraryFloater();
+        testReleaseLibrary();
         testSheetLibrarySources(tmp.path());
         testSheetLibraryScale(tmp.path());
         Autoplayer::instance().stop();
@@ -6853,6 +6829,21 @@ int main(int argc, char* argv[]) {
     }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("midi")) {
         testMidiFeatures();
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("release")) {
+        testSheetLibraryCore(tmp.path());
+        testReleaseLibrary();
+        testTargetWindow();
+        testRelease(tmp.path());
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("lag")) {
+        testLag();
         Autoplayer::instance().stop();
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
@@ -6893,6 +6884,8 @@ int main(int argc, char* argv[]) {
     testSheetExtract();
     testSheetLibraryCore(tmp.path());
     testSheetLibraryUi(tmp.path());
+    testSheetLibraryFloater();
+    testReleaseLibrary();
     testSheetLibrarySources(tmp.path());
     testSheetLibraryScale(tmp.path());
     testConfigurations(tmp.path());
@@ -6912,7 +6905,7 @@ int main(int argc, char* argv[]) {
     testAudioCore(tmp.path());
     testDenseSheets();
     testKeyMap();
-    testBackgroundTarget();
+    testTargetWindow();
     testSongQueue();
     testPianoKeyLight();
     testAppShortcuts();
@@ -6936,6 +6929,8 @@ int main(int argc, char* argv[]) {
     testUpdate(tmp.path());
     testReaders(tmp.path());
     testMidiFeatures();
+    testRelease(tmp.path());
+    testLag();
 
     Autoplayer::instance().stop();
     std::printf("\n%d passed, %d failed\n", g_passed, g_failed);

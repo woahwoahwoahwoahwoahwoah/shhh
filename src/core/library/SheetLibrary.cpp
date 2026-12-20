@@ -16,9 +16,6 @@
 #include <QRegularExpression>
 #include <QImage>
 #include <QImageReader>
-#include <QPageSize>
-#include <QPainter>
-#include <QPdfWriter>
 #include <QBuffer>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -646,7 +643,8 @@ QVector<int> SheetLibrary::query(const Query& q) const {
         if (hideCopies && e.primary >= 0) continue;
         if (q.category >= 0 && e.category != q.category) continue;
         if (q.format >= 0 && int(e.format) != q.format) continue;
-        if (q.format == Query::kNoSheet && (e.format == Format::Text || e.format == Format::Problem)) continue;
+        if (q.format == Query::kQwerty && e.format != Format::Text && e.format != Format::Problem) continue;
+        if (q.format == Query::kMidi && !e.midi) continue;
         if (q.source >= 0 && e.source != q.source) continue;
         if ((q.view == View::Favorites || q.view == View::Recent) && !rank.contains(e.id)) continue;
         if (q.view == View::Mine && mySheetFor(e.id).isEmpty()) continue;
@@ -764,13 +762,13 @@ LibraryContent SheetLibrary::content(const QString& id) const {
     if (m_cachedBoardId != boardId) {
         QFile f(QDir(folder()).filePath(QStringLiteral("boards/%1.bin").arg(boardId)));
         if (!f.open(QIODevice::ReadOnly)) {
-            c.error = QStringLiteral("The saved copy of “%1” is missing — refresh the Sheet Library to get it again").arg(c.board);
+            c.error = QStringLiteral("The saved copy of “%1” is missing: refresh the Sheet Library to get it again").arg(c.board);
             return c;
         }
         m_cachedBoard = QJsonDocument::fromJson(qUncompress(f.readAll())).object();
         m_cachedBoardId = m_cachedBoard.isEmpty() ? QString() : boardId;
         if (m_cachedBoard.isEmpty()) {
-            c.error = QStringLiteral("The saved copy of “%1” is damaged — refresh the Sheet Library to get it again").arg(c.board);
+            c.error = QStringLiteral("The saved copy of “%1” is damaged: refresh the Sheet Library to get it again").arg(c.board);
             return c;
         }
     }
@@ -799,7 +797,7 @@ LibraryContent SheetLibrary::content(const QString& id) const {
         c.ok = true;
         return c;
     }
-    c.error = QStringLiteral("This card isn't in the saved copy of “%1” — refresh the Sheet Library").arg(c.board);
+    c.error = QStringLiteral("This card isn't in the saved copy of “%1”: refresh the Sheet Library").arg(c.board);
     return c;
 }
 
@@ -854,6 +852,13 @@ void SheetLibrary::noteLoaded(const QString& id) {
     emit favoritesChanged();
 }
 
+void SheetLibrary::clearRecent() {
+    if (m_recent.isEmpty()) return;
+    m_recent.clear();
+    writeLists();
+    emit favoritesChanged();
+}
+
 QString SheetLibrary::mySheetFor(const QString& id) const {
     const auto it = m_mine.find(id);
     if (it != m_mine.end() && SheetStore::instance().find(it.value().first)) return it.value().first;
@@ -869,7 +874,7 @@ QString SheetLibrary::addToMySheets(const QString& id, QString* error) {
     const LibraryContent c = content(id);
     if (!c.ok) return fail(c.error);
     if (c.format != Format::Text && c.format != Format::Problem)
-        return fail(c.format == Format::Image ? QStringLiteral("“%1” is a picture of a sheet, not one shhh can play — open the image, or read it with the PDF Transcriber").arg(c.title)
+        return fail(c.format == Format::Image ? QStringLiteral("“%1” is a picture of a sheet, not one shhh can play").arg(c.title)
                                               : QStringLiteral("“%1” has no sheet in it to add").arg(c.title));
     const quint64 now = SheetExtract::hash(c.extracted.sheet);
     const auto it = m_mine.find(id);
@@ -888,7 +893,7 @@ QString SheetLibrary::addToMySheets(const QString& id, QString* error) {
         QStringList about;
         about << QStringLiteral("From “%1” on Trello%2: %3").arg(c.board, c.list.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.list), c.cardUrl);
         if (const QString t = SheetExtract::transposeText(c.extracted.transpose); !t.isEmpty())
-            about << t + QStringLiteral(" — set your game's transpose to this; the keys are as written.");
+            about << t + QStringLiteral(": set your game's transpose to this; the keys are as written.");
         if (c.extracted.parentheses) about << QStringLiteral("Chords were written in ( ) on Trello and are in [ ] here.");
         if (!c.extracted.prose.isEmpty()) about << QString() << c.extracted.prose;
         meta.description = about.join(QLatin1Char('\n'));
@@ -921,7 +926,7 @@ void SheetLibrary::fetchImage(const QString& url, QObject* context, std::functio
     }
     QString host, path;
     if (!Http::splitUrl(url, &host, &path)) {
-        QMetaObject::invokeMethod(context, [done] { done(QString(), QStringLiteral("shhh only opens secure (https) image links — open it in your browser instead")); },
+        QMetaObject::invokeMethod(context, [done] { done(QString(), QStringLiteral("shhh only opens secure (https) image links: open it in your browser instead")); },
                                   Qt::QueuedConnection);
         return;
     }
@@ -994,7 +999,7 @@ void SheetLibrary::fetchMidi(const QString& url, QObject* context, std::function
     }
     QString host, path;
     if (!Http::splitUrl(url, &host, &path)) {
-        QMetaObject::invokeMethod(context, [done] { done(QString(), QStringLiteral("shhh only downloads from secure (https) links — open the card in your browser instead")); },
+        QMetaObject::invokeMethod(context, [done] { done(QString(), QStringLiteral("shhh only downloads from secure (https) links: open the card in your browser instead")); },
                                   Qt::QueuedConnection);
         return;
     }
@@ -1042,28 +1047,6 @@ QString SheetLibrary::importedFrom(const QString& id, const QString& url) const 
     const auto it = m_mine.find(id);
     if (it == m_mine.end() || it.value().second != SheetExtract::hash(url) || !SheetStore::instance().find(it.value().first)) return {};
     return it.value().first;
-}
-
-QString SheetLibrary::imagePdf(const QString& imagePath, QString* error) const {
-    const QImage image(imagePath);
-    if (image.isNull()) {
-        if (error) *error = QStringLiteral("The picture couldn't be read");
-        return {};
-    }
-    const QString target = QFileInfo(imagePath).absolutePath() + QLatin1Char('/') + QFileInfo(imagePath).completeBaseName() + QStringLiteral(".pdf");
-    if (QFileInfo(target).isFile() && QFileInfo(target).lastModified() >= QFileInfo(imagePath).lastModified()) return target;
-    QPdfWriter writer(target);
-    writer.setResolution(150);
-    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
-    writer.setPageSize(QPageSize(QSizeF(image.width() * 72.0 / 150.0, image.height() * 72.0 / 150.0), QPageSize::Point));
-    QPainter painter;
-    if (!painter.begin(&writer)) {
-        if (error) *error = QStringLiteral("The picture couldn't be turned into a PDF");
-        return {};
-    }
-    painter.drawImage(QRectF(0, 0, writer.width(), writer.height()), image);
-    painter.end();
-    return target;
 }
 
 bool SheetLibrary::refresh(bool everything) {

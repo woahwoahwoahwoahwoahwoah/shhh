@@ -190,7 +190,7 @@ PageAnalysis analyzePage(const QImage& image, double dpi) {
 QStringList PageAnalysis::problems() const {
     QStringList p;
     if (blank()) { p << QStringLiteral("The page looks empty"); return p; }
-    if (noStaves()) p << QStringLiteral("No music staves found — it may not be sheet music, or the print is too faint or too small");
+    if (noStaves()) p << QStringLiteral("No music staves found: it may not be sheet music, or the print is too faint or too small");
     if (smallPrint()) p << QStringLiteral("Small print: staff lines only %1 mm apart").arg(interline / dpi * 25.4, 0, 'f', 1);
     if (lowContrast()) p << QStringLiteral("Faint print");
     if (grayPaper()) p << QStringLiteral("Gray or yellowed paper");

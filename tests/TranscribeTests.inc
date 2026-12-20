@@ -109,6 +109,13 @@ bool writeImagePdf(const QString& path, const QVector<QImage>& pages, double dpi
 static void testTranscribeCore(const QString& tmp) {
     using namespace Transcribe;
     section("Transcribe: exact time, pitch, MusicXML, timeline, MIDI, validation");
+    {
+        const QStringList args = Engine::arguments("C:/in.pdf", "C:/out", EngineOptions{}, false);
+        const int limit = int(args.indexOf("org.audiveris.omr.Main.sheetStepTimeOut=3600"));
+        CHECK(limit > 0 && args[limit - 1] == "-constant" && args.last().endsWith("in.pdf"));
+        CHECK(Engine::problemIn("Timeout 120 seconds for step HEADS").contains("ran out of time") && Engine::problemIn("Timeout 120 seconds for step HEADS").contains("HEADS"));
+        CHECK(Engine::problemIn("java.lang.OutOfMemoryError: Java heap space").contains("memory") && Engine::problemIn("Loaded image 1").isEmpty());
+    }
     CHECK(Frac(1, 3) + Frac(1, 6) == Frac(1, 2) && Frac(3, 4) * Frac(2, 3) == Frac(1, 2) && Frac(-2, 4) == Frac(-1, 2));
     CHECK(Frac(1, 3) < Frac(1, 2) && Frac(2, 6).toString() == "1/3" && Frac::fromString("3/2") == Frac(3, 2) && Frac::fromString("4") == Frac(4));
     CHECK(durationOf("half", 1) == Frac(3) && durationOf("quarter", 2) == Frac(7, 4) && durationOf("eighth", 0) == Frac(1, 2));
@@ -851,7 +858,7 @@ QString seedTranscription(const QString& dir, const QString& name) {
 
 static void testTranscribeUi(const QString& tmp) {
     using namespace Transcribe;
-    section("Transcribe: the page — start, review, corrections, conversion");
+    section("Transcribe: the page: start, review, corrections, conversion");
     const QString dir = corpusDir();
     if (dir.isEmpty()) { CHECK(false); return; }
     const QString shots = qEnvironmentVariable("SHHH_TRANSCRIBE_SHOTS");
