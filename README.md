@@ -15,6 +15,8 @@
 
 [Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Website](https://woahwoahwoahwoahwoahwoah.github.io/shhh) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
 
+[![Download shhh virtual piano autoplayer](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/shhh/files/latest/download)
+
 </div>
 
 ---
