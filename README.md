@@ -135,6 +135,7 @@
 </td>
 </tr>
 </table>
+
 *Read [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md) for a full list of features.*
 
 ---
