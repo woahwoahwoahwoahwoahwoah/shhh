@@ -18,6 +18,7 @@ public:
     enum Section { About, HowToUse, WhatsNew };
     explicit AboutDialog(Section open = About, QWidget* parent = nullptr);
     static void showFor(QWidget* parent, Section open = About);
+    static void showToNewUser(QWidget* parent);
     void showSection(Section s);
     static void remember(const Updates::Result& r);
 private:
@@ -33,26 +34,6 @@ private:
     QTextBrowser* m_guide = nullptr;
     QLabel* m_update = nullptr;
     Button* m_check = nullptr;
-};
-
-class GetStartedDialog : public QDialog {
-    Q_OBJECT
-public:
-    explicit GetStartedDialog(QWidget* parent = nullptr);
-    static void showFor(QWidget* parent);
-    int page() const { return m_page; }
-    int pageCount() const;
-    void go(int page);
-protected:
-    void done(int result) override;
-private:
-    int m_page = 0;
-    QLabel* m_kicker = nullptr;
-    QLabel* m_title = nullptr;
-    QLabel* m_body = nullptr;
-    QLabel* m_dots = nullptr;
-    Button* m_back = nullptr;
-    Button* m_next = nullptr;
 };
 
 class UpdateDialog : public QDialog {

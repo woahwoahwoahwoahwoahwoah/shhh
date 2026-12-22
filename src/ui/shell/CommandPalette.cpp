@@ -20,7 +20,7 @@ double drawKey(QPainter& p, const Palette& t, double x, double cy, const QString
     p.setFont(uiFont(11, QFont::Medium));
     const double w = std::max(22.0, QFontMetricsF(p.font()).horizontalAdvance(key) + 12);
     const QRectF cap(x, cy - 10, w, 20);
-    roundRect(p, cap, 5, t.raised, t.borderStrong);
+    roundRect(p, cap, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
     p.setPen(t.text2);
     p.drawText(cap, Qt::AlignCenter, key);
     return w;

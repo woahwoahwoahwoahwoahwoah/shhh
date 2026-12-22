@@ -1,4 +1,5 @@
 #include "Splash.h"
+#include "core/library/SheetLibrary.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 
@@ -10,6 +11,7 @@
 #include <QScreen>
 #include <QVariantAnimation>
 #include <cmath>
+#include <memory>
 
 namespace {
 const QColor kCardTop(0x12, 0x13, 0x16), kCardBottom(0x0A, 0x0A, 0x0C), kBorder(0x22, 0x24, 0x29);
@@ -56,6 +58,44 @@ void SplashWindow::wait(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+void SplashWindow::setProgress(const QString& stage, int done, int total) {
+    if (stage != m_stage) m_filled = 0;
+    m_stage = stage;
+    m_done = done;
+    m_total = total;
+    update();
+}
+
+bool SplashWindow::waitForLibrary(int answerMs, int quietMs) {
+    auto& lib = SheetLibrary::instance();
+    setStatus(QStringLiteral("Loading the Sheet Library"));
+    auto read = std::make_shared<bool>(false);
+    lib.loadAsync([read] { *read = true; });
+    while (!*read && isVisible()) wait(20);
+    if (!lib.loaded()) return false;
+    if (!lib.needsFirstRead()) return true;
+    if (!lib.busy() && !lib.refresh()) return false;
+    setStatus(QStringLiteral("Getting the Sheet Library. The first time takes a few minutes"));
+    QString stage;
+    int done = 0;
+    bool answered = false;
+    QElapsedTimer quiet;
+    quiet.start();
+    while (lib.busy() && isVisible() && quiet.elapsed() < (answered ? quietMs : answerMs)) {
+        const SheetLibrary::Progress p = lib.progress();
+        if (p.stage != stage || p.done != done) {
+            answered |= p.done > 0;
+            stage = p.stage;
+            done = p.done;
+            quiet.restart();
+        }
+        setProgress(p.stage, p.done, p.total);
+        wait(40);
+    }
+    setProgress({}, 0, 0);
+    return !lib.busy() && !lib.needsFirstRead();
 }
 
 void SplashWindow::finishInto(QWidget* window) {
@@ -204,6 +244,18 @@ void SplashWindow::paintStatus(QPainter& p, const QRectF& card, double t) {
         glow.setAlphaF(0.75f);
         p.setBrush(glow);
         p.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * std::max(0.25, fill), track.height()), 1, 1);
+        return;
+    }
+    if (m_total > 0) {
+        const double target = clamp01(double(m_done) / m_total);
+        m_filled = m_motion ? m_filled + (target - m_filled) * 0.12 : target;
+        glow.setAlphaF(0.75f);
+        p.setBrush(glow);
+        if (m_filled > 0.005) p.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * m_filled, track.height()), 1, 1);
+        p.setFont(uiFont(11));
+        p.setPen(kMuted);
+        p.drawText(QRectF(card.left(), track.bottom() + 5, card.width(), 16), Qt::AlignHCenter | Qt::AlignVCenter,
+                   QStringLiteral("%1 · %2 of %3").arg(m_stage).arg(m_done).arg(m_total));
         return;
     }
     const double phase = std::fmod(t, 1300) / 1300;

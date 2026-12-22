@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QHash>
+#include <QJsonObject>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
@@ -49,6 +50,7 @@ struct ThemeToken {
 struct ThemeFile {
     Palette palette;
     QHash<int, QColor> noteColors;
+    QJsonObject glass;
 };
 
 class Theme : public QObject {
@@ -80,7 +82,8 @@ public:
 
     static constexpr const char* kFileFormat = "shhh-theme";
     static constexpr int kFileVersion = 1;
-    static QByteArray toFile(const Palette& p, const QHash<int, QColor>& noteColors);
+    static QByteArray toFile(const Palette& p, const QHash<int, QColor>& noteColors, const QJsonObject& glass = {});
+    static constexpr int kMaxFileBytes = 40 << 20;
     static std::optional<ThemeFile> fromFile(const QByteArray& data, QString* error);
 
     void preview(const Palette& p, bool moving = false);

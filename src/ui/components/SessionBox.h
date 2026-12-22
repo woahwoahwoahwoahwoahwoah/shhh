@@ -15,6 +15,11 @@ class SliderField;
 class TabBar;
 class Toggle;
 class Button;
+class BriefRow;
+class FieldGroup;
+class KeyRecorder;
+
+QString sustainWarning();
 
 class SessionBox : public Card {
     Q_OBJECT
@@ -36,9 +41,9 @@ protected:
 
 private:
     void refreshSheets();
-    void refreshTargets();
     void refreshProfiles();
     void refreshPresets();
+    void showGroup(QWidget* group);
     QString tabKey() const;
 
     static inline QList<QPointer<SessionBox>> s_boxes;
@@ -48,9 +53,8 @@ private:
     QStackedWidget* m_pages = nullptr;
     SegmentedControl* m_pressMode = nullptr;
     QWidget* m_pressRow = nullptr;
-    QLabel* m_holdLabel = nullptr;
     Toggle* m_holdToRun = nullptr;
-    QWidget* m_holdRow = nullptr;
+    BriefRow* m_holdRow = nullptr;
     QWidget* m_anyKeysRow = nullptr;
     Toggle* m_anyKeys = nullptr;
     Toggle* m_noDoubles = nullptr;
@@ -59,28 +63,31 @@ private:
     QStringList m_profileIds;
     QLabel* m_profileNote = nullptr;
     SegmentedControl* m_timingMode = nullptr;
-    QLabel* m_humanizerNote = nullptr;
+    BriefRow* m_timingRow = nullptr;
     SliderField* m_speed = nullptr;
     Button* m_speedReset = nullptr;
     QSpinBox* m_bpm = nullptr;
-    QLabel* m_bpmLabel = nullptr;
     QWidget* m_tempoRow = nullptr;
     RangeControl* m_transpose = nullptr;
     RangeControl* m_octave = nullptr;
     Toggle* m_smartTranspose = nullptr;
     QLabel* m_pitchNote = nullptr;
-    QLabel* m_midiModeNote = nullptr;
+    FieldGroup* m_midiPlayGroup = nullptr;
     Toggle* m_keepMidi = nullptr;
     Toggle* m_sustain = nullptr;
+    Dropdown* m_sustainMode = nullptr;
+    KeyRecorder* m_pedalKey = nullptr;
+    Toggle* m_sustainInverted = nullptr;
+    QWidget* m_invertedRow = nullptr;
+    QList<QWidget*> m_sustainRows;
     SliderField* m_sustainCutoff = nullptr;
+    QLabel* m_sustainNote = nullptr;
     Dropdown* m_sheets = nullptr;
     QStringList m_sheetIds;
     Dropdown* m_preset = nullptr;
     QStringList m_presetIds;
     SegmentedControl* m_mode = nullptr;
     QWidget* m_targetBox = nullptr;
-    Dropdown* m_target = nullptr;
-    QStringList m_targetExes, m_targetTitles;
     QLabel* m_targetNote = nullptr;
     Toggle* m_autoResume = nullptr;
     QLabel* m_restartNote = nullptr;

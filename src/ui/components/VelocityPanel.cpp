@@ -35,6 +35,12 @@ void VelocityCurve::setPoints(const QVector<Point>& points) {
     update();
 }
 
+void VelocityCurve::setSmooth(bool on) {
+    if (on == m_smooth) return;
+    m_smooth = on;
+    update();
+}
+
 QRectF VelocityCurve::plot() const {
     return m_editable ? QRectF(rect()).adjusted(40, 12, -14, -26) : QRectF(rect()).adjusted(4, 4, -4, -4);
 }
@@ -81,7 +87,7 @@ void VelocityCurve::paintEvent(QPaintEvent*) {
     const int steps = std::max(40, int(r.width() / 3));
     for (int i = 0; i <= steps; ++i) {
         const double x = double(i) / steps;
-        const QPointF q(r.left() + x * r.width(), r.bottom() - (Velocity::curveAt(m_points, x) - 1) / 126.0 * r.height());
+        const QPointF q(r.left() + x * r.width(), r.bottom() - (Velocity::curveAt(m_points, x, m_smooth) - 1) / 126.0 * r.height());
         if (i == 0) curve.moveTo(q);
         else curve.lineTo(q);
     }
@@ -91,6 +97,7 @@ void VelocityCurve::paintEvent(QPaintEvent*) {
     fill.closeSubpath();
     p.fillPath(fill, withAlpha(t.accent, 0.12));
     p.setPen(QPen(t.accent, m_editable ? 2.2 : 1.6));
+    p.setBrush(Qt::NoBrush);
     p.drawPath(curve);
     if (!m_editable) return;
     for (int i = 0; i < m_points.size(); ++i) {
@@ -160,7 +167,19 @@ void VelocityCurve::mouseDoubleClickEvent(QMouseEvent* e) {
     emit changed();
 }
 
-VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, QWidget* parent) : QDialog(parent) {
+namespace {
+QStringList presetChoices() { return QStringList{QStringLiteral("Custom")} + Velocity::presetNames(); }
+QStringList presetDescriptions() {
+    return {QStringLiteral("Your own points, as you've drawn them."),
+            QStringLiteral("Even steps from soft to loud across the sheet."),
+            QStringLiteral("Most of the rise comes early, then it levels out."),
+            QStringLiteral("Gentle at first, rising faster toward the end."),
+            QStringLiteral("Gentle at both ends, with the change in the middle.")};
+}
+QString presetShown(const QVector<Point>& points) { return presetChoices().value(Velocity::presetOf(points) + 1); }
+}
+
+VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, bool smooth, QWidget* parent) : QDialog(parent) {
     setWindowTitle(QStringLiteral("Velocity curve"));
     setObjectName(QStringLiteral("velocityCurveDialog"));
     applyNativeTitleBar(this);
@@ -169,31 +188,58 @@ VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, QWidget* 
     v->setSpacing(10);
     v->addWidget(makeLabel(QStringLiteral("Velocity curve"), 18, QFont::DemiBold, "1", false, true));
     v->addWidget(makeLabel(QStringLiteral("How hard the notes play, from the start of the sheet to its end (or through every so many notes, "
-                                          "when the curve repeats). Higher is louder: 1 is the softest, 127 the hardest. Drag a point to move "
-                                          "it, double-click to add one, right-click a point to remove it."),
+                                          "when the curve repeats). Higher is louder: 1 is the softest, 127 the hardest. Start from a preset "
+                                          "or drag a point; double-click to add one, right-click a point to remove it."),
                            12, QFont::Normal, "3", true));
+    v->addSpacing(2);
+    auto* tools = new QHBoxLayout;
+    tools->setSpacing(10);
+    tools->addWidget(makeLabel(QStringLiteral("Preset"), 12, QFont::Medium, "2"));
+    m_preset = new Dropdown(presetChoices(), presetShown(points), "activity");
+    m_preset->setObjectName(QStringLiteral("velocityCurvePreset"));
+    m_preset->setDescriptions(presetDescriptions());
+    m_preset->setAccessibleName(QStringLiteral("Velocity curve preset"));
+    tools->addWidget(m_preset);
+    tools->addStretch();
+    auto* smoothName = makeLabel(QStringLiteral("Smooth"), 12, QFont::Medium, "2");
+    tools->addWidget(smoothName);
+    m_smooth = new Toggle(smooth);
+    m_smooth->setObjectName(QStringLiteral("velocityCurveSmooth"));
+    m_smooth->setAccessibleName(QStringLiteral("Smooth"));
+    m_smooth->setToolTip(QStringLiteral("Softens sudden jumps between neighboring points and keeps the curve's shape. The notes play "
+                                        "the curve as it's drawn here"));
+    smoothName->setToolTip(m_smooth->toolTip());
+    tools->addWidget(m_smooth);
+    v->addLayout(tools);
     m_curve = new VelocityCurve(true);
     m_curve->setObjectName(QStringLiteral("velocityCurveEditor"));
     m_curve->setPoints(points);
+    m_curve->setSmooth(smooth);
     v->addWidget(m_curve, 1);
     m_readout = makeLabel({}, 12, QFont::Medium, "2");
     m_readout->setObjectName(QStringLiteral("velocityCurveReadout"));
     v->addWidget(m_readout);
-    auto readout = [this] {
-        const auto pts = m_curve->points();
-        QStringList at;
-        for (const Point& p : pts) at << QStringLiteral("%1% → %2").arg(int(std::lround(p.x * 100))).arg(p.v);
-        m_readout->setText(QStringLiteral("%1 points: %2").arg(pts.size()).arg(at.join(QStringLiteral(" · "))));
-    };
-    connect(m_curve, &VelocityCurve::changed, this, readout);
+    connect(m_curve, &VelocityCurve::changed, this, [this] { showPreset(); readout(); });
+    connect(m_preset, &Dropdown::changed, this, [this] {
+        const int i = m_preset->currentIndex() - 1;
+        if (i < 0) return;
+        m_curve->setPoints(Velocity::presetCurve(Velocity::Preset(i), m_curve->points()));
+        readout();
+    });
+    connect(m_smooth, &QAbstractButton::toggled, this, [this](bool on) {
+        m_curve->setSmooth(on);
+        readout();
+    });
     readout();
     auto* foot = new QHBoxLayout;
     foot->setSpacing(8);
     auto* reset = new Button(QStringLiteral("Reset"), "undo", Button::Ghost);
     reset->setObjectName(QStringLiteral("velocityCurveReset"));
-    reset->setToolTip(QStringLiteral("Back to the curve shhh starts with"));
-    connect(reset, &QAbstractButton::clicked, this, [this, readout] {
+    reset->setToolTip(QStringLiteral("Back to the curve shhh starts with, unsmoothed"));
+    connect(reset, &QAbstractButton::clicked, this, [this] {
         m_curve->setPoints(Velocity::Settings::defaultCurve());
+        m_smooth->setChecked(false);
+        showPreset();
         readout();
     });
     foot->addWidget(reset);
@@ -207,8 +253,21 @@ VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, QWidget* 
     connect(use, &QAbstractButton::clicked, this, &QDialog::accept);
     foot->addWidget(use);
     v->addLayout(foot);
-    resize(620, 440);
+    setMinimumSize(480, 400);
+    resize(640, 480);
 }
+
+void VelocityCurveDialog::showPreset() { m_preset->setCurrent(presetShown(m_curve->points()), false); }
+
+void VelocityCurveDialog::readout() {
+    const auto pts = m_curve->points();
+    QStringList at;
+    for (const Point& p : pts) at << QStringLiteral("%1% → %2").arg(int(std::lround(p.x * 100))).arg(p.v);
+    m_readout->setText(QStringLiteral("%1 points%2: %3").arg(pts.size()).arg(m_curve->smooth() ? QStringLiteral(", smoothed") : QString(),
+                                                                         at.join(QStringLiteral(" · "))));
+}
+
+bool VelocityCurveDialog::smooth() const { return m_smooth->isChecked(); }
 
 QVector<Point> VelocityCurveDialog::points() const { return m_curve->points(); }
 
@@ -377,33 +436,67 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
             m_curve = new VelocityCurve(inline_);
             m_curve->setObjectName(name("velocityCurve"));
             m_curve->setPoints(m_shown.curve);
+            m_curve->setSmooth(m_shown.curveSmooth);
             g->addWidget(m_curve, 0, 0, 1, 2);
             if (inline_) {
-                m_curve->setMinimumHeight(180);
+                m_curve->setMinimumSize(240, 180);
                 connect(m_curve, &VelocityCurve::changed, this, [this] {
                     Velocity::Settings s = m_shown;
                     s.curve = m_curve->points();
                     save(s);
                 });
+                auto* tools = new EndsRow(10);
+                QHBoxLayout* th = tools->left();
+                th->setSpacing(10);
+                m_curvePreset = new Dropdown(presetChoices(), presetShown(m_shown.curve), "activity");
+                m_curvePreset->setObjectName(name("velocityCurvePreset"));
+                m_curvePreset->setDescriptions(presetDescriptions());
+                m_curvePreset->setAccessibleName(QStringLiteral("Velocity curve preset"));
+                connect(m_curvePreset, &Dropdown::changed, this, [this] {
+                    const int i = m_curvePreset->currentIndex() - 1;
+                    if (i < 0) return;
+                    Velocity::Settings s = m_shown;
+                    s.curve = Velocity::presetCurve(Velocity::Preset(i), s.curve);
+                    save(s);
+                });
+                th->addWidget(m_curvePreset);
+                auto* smoothName = makeLabel(QStringLiteral("Smooth"), 12, QFont::Normal, "3");
+                m_curveSmooth = new Toggle(m_shown.curveSmooth);
+                m_curveSmooth->setObjectName(name("velocityCurveSmooth"));
+                m_curveSmooth->setAccessibleName(QStringLiteral("Smooth"));
+                m_curveSmooth->setToolTip(QStringLiteral("Softens sudden jumps between neighboring points and keeps the curve's shape"));
+                smoothName->setToolTip(m_curveSmooth->toolTip());
+                connect(m_curveSmooth, &QAbstractButton::toggled, this, [this](bool on) {
+                    Velocity::Settings s = m_shown;
+                    s.curveSmooth = on;
+                    save(s);
+                });
+                th->addSpacing(6);
+                th->addWidget(smoothName);
+                th->addWidget(m_curveSmooth);
                 auto* reset = new Button(QStringLiteral("Reset curve"), "undo", Button::Ghost, true);
                 reset->setObjectName(name("velocityCurveReset"));
                 connect(reset, &QAbstractButton::clicked, this, [this] {
                     Velocity::Settings s = m_shown;
                     s.curve = Velocity::Settings::defaultCurve();
+                    s.curveSmooth = false;
                     save(s);
                 });
-                g->addWidget(reset, 1, 0, 1, 2, Qt::AlignLeft);
+                tools->right()->addWidget(reset);
+                g->addWidget(tools, 1, 0, 1, 2);
             } else {
                 auto* edit = new Button(QStringLiteral("Edit curve…"), "pen", Button::Ghost, true);
                 edit->setObjectName(name("velocityCurveEdit"));
                 edit->setToolTip(QStringLiteral("Add, move and remove the curve's points"));
                 auto open = [this] {
-                    VelocityCurveDialog d(m_shown.curve, window());
+                    VelocityCurveDialog d(m_shown.curve, m_shown.curveSmooth, window());
                     if (d.exec() != QDialog::Accepted) return;
                     Velocity::Settings s = m_shown;
                     s.curve = d.points();
+                    s.curveSmooth = d.smooth();
                     save(s);
-                    toast(QStringLiteral("Velocity curve: %1 points").arg(s.curve.size()), "sound");
+                    toast(QStringLiteral("Velocity curve: %1 points%2").arg(s.curve.size()).arg(s.curveSmooth ? QStringLiteral(", smoothed") : QString()),
+                          "sound");
                 };
                 connect(edit, &QAbstractButton::clicked, this, open);
                 connect(m_curve, &VelocityCurve::clicked, this, open);
@@ -576,6 +669,9 @@ void VelocityPanel::sync() {
         m_from->setValue(s.from, false);
         m_to->setValue(s.to, false);
         m_curve->setPoints(s.curve);
+        m_curve->setSmooth(s.curveSmooth);
+        if (m_curvePreset) m_curvePreset->setCurrent(presetShown(s.curve), false);
+        if (m_curveSmooth) m_curveSmooth->setCheckedSilently(s.curveSmooth);
         m_speedMin->setValue(s.speedMin, false);
         m_speedMax->setValue(s.speedMax, false);
     }

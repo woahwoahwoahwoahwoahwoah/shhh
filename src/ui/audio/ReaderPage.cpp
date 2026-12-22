@@ -228,6 +228,7 @@ void ReaderPage::showView(View v) {
     }
     verticalScrollBar()->setValue(0);
     QTimer::singleShot(0, this, [this] { verticalScrollBar()->setValue(0); });
+    emit readingChanged();
 }
 
 QWidget* ReaderPage::buildSettings() {
@@ -470,24 +471,28 @@ QWidget* ReaderPage::buildProgress() {
     buttons->addWidget(m_cancel);
     card->body()->addLayout(buttons);
     connect(m_cancel, &QAbstractButton::clicked, this, [this] { if (m_job) m_job->cancel(); });
-    connect(m_retry, &QAbstractButton::clicked, this, [this] {
-        if (!m_job || m_job->running()) return;
-        const QString failedId = m_job->isAgain() ? QString() : m_job->record().id;
-        QString err;
-        if (retry(&err)) { if (!failedId.isEmpty()) m_kind.store.remove(failedId); }
-        else notifyError(err);
-    });
-    connect(m_back, &QAbstractButton::clicked, this, [this] {
-        if (m_job && m_job->running()) return;
-        showView(comeBackTo());
-        rebuildHistory();
-    });
+    connect(m_retry, &QAbstractButton::clicked, this, [this] { if (QString err; !tryAgain(&err) && !err.isEmpty()) notifyError(err); });
+    connect(m_back, &QAbstractButton::clicked, this, &ReaderPage::leaveProgress);
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(card);
     v->addStretch(1);
     return w;
+}
+
+bool ReaderPage::tryAgain(QString* error) {
+    if (!m_job || m_job->running()) return false;
+    const QString failedId = m_job->isAgain() ? QString() : m_job->record().id;
+    if (!retry(error)) return false;
+    if (!failedId.isEmpty()) m_kind.store.remove(failedId);
+    return true;
+}
+
+void ReaderPage::leaveProgress() {
+    if (m_view != View::Progress || (m_job && m_job->running())) return;
+    showView(comeBackTo());
+    rebuildHistory();
 }
 
 void ReaderPage::onJobChanged() {
@@ -500,6 +505,7 @@ void ReaderPage::onJobChanged() {
     m_cancel->setVisible(running);
     m_retry->setVisible(!running && !m_job->succeeded() && m_job->error() != QLatin1String("Cancelled"));
     m_back->setVisible(!running);
+    emit readingChanged();
 }
 
 void ReaderPage::onJobFinished(bool ok) {
@@ -531,6 +537,7 @@ void ReaderPage::onJobFinished(bool ok) {
     m_progressError->setText(QStringLiteral("<b>It couldn't be read.</b> %1").arg(m_job->error().toHtmlEscaped()));
     m_progressError->setTextFormat(Qt::RichText);
     m_progressError->show();
+    emit readingChanged();
 }
 
 QWidget* ReaderPage::buildReview() {
@@ -587,15 +594,7 @@ QWidget* ReaderPage::buildReview() {
         auto* exportButton = new Button(QStringLiteral("Export"), "download");
         connect(exportButton, &QAbstractButton::clicked, this, [this, exportButton] {
             Menu m(this);
-            m.add(QStringLiteral("MIDI file…"), "sound", {}, [this] {
-                const QString path = QFileDialog::getSaveFileName(window(), QStringLiteral("Export MIDI"),
-                                                                  QDir(m_settings.midiFolderOrDefault()).filePath(nameFor(m_record) + QStringLiteral(".mid")),
-                                                                  QStringLiteral("MIDI files (*.mid)"));
-                if (path.isEmpty()) return;
-                QString err;
-                if (exportMidiTo(path, &err)) toast(QStringLiteral("MIDI saved: %1").arg(QFileInfo(path).fileName()), "download");
-                else notifyError(err);
-            });
+            m.add(QStringLiteral("MIDI file…"), "midi", {}, [this] { exportFrom(window()); });
             m.popupBelow(exportButton);
         });
         m_convert = new Button(QStringLiteral("Load"), "sheets", Button::Primary);
@@ -1239,6 +1238,7 @@ void ReaderPage::changed(bool save) {
     refreshTime();
     refreshFindings();
     schedulePreview();
+    emit readingChanged();
 }
 
 void ReaderPage::saveNow() {
@@ -1272,6 +1272,16 @@ bool ReaderPage::reanalyze(QString* error) {
     m_undo->push(new Snapshot(QStringLiteral("Analyze again"), m_t, fresh, [this](const Transcription& s) { setFromHistory(s); }));
     m_roll->setSelection({}, false);
     return true;
+}
+
+void ReaderPage::exportFrom(QWidget* host) {
+    const QString path = QFileDialog::getSaveFileName(host, QStringLiteral("Export MIDI"),
+                                                      QDir(m_settings.midiFolderOrDefault()).filePath(nameFor(m_record) + QStringLiteral(".mid")),
+                                                      QStringLiteral("MIDI files (*.mid)"));
+    if (path.isEmpty()) return;
+    QString err;
+    if (exportMidiTo(path, &err)) toast(QStringLiteral("MIDI saved: %1").arg(QFileInfo(path).fileName()), "download");
+    else notifyError(err);
 }
 
 bool ReaderPage::exportMidiTo(const QString& path, QString* error) {
@@ -1328,32 +1338,45 @@ void ReaderPage::deleteDoubtful() {
     toast(QStringLiteral("Deleted %1 doubtful note%2").arg(before - int(m_t.notes.size())).arg(before - int(m_t.notes.size()) == 1 ? "" : "s"), "trash");
 }
 
-void ReaderPage::convert() {
-    int doubtful = 0;
-    for (const Note& n : m_t.notes) doubtful += unsure(n) && n.confidence == Confidence::Low;
+int ReaderPage::doubtful() const {
+    int count = 0;
+    for (const Note& n : m_t.notes) count += unsure(n) && n.confidence == Confidence::Low;
+    return count;
+}
+
+void ReaderPage::convert() { convertFrom(this, m_convert, [this] { selectNextToCheck(); }); }
+
+void ReaderPage::convertFrom(QWidget* host, QWidget* anchor, const std::function<void()>& check, const std::function<void(const QString&)>& made, bool loads) {
+    const int doubtful = this->doubtful();
     bool leaveOut = false;
     if (doubtful) {
-        const int answer = Library::choose(this, QStringLiteral("Doubtful notes"),
+        const int answer = Library::choose(host, QStringLiteral("Doubtful notes"),
                                            QStringLiteral("%1 note%2 still marked doubtful.").arg(doubtful).arg(doubtful == 1 ? " is" : "s are"),
                                            QStringLiteral("They were heard only faintly, or may be overtones or other sounds. Put them in the sheet anyway, or leave them out?"),
                                            {{QStringLiteral("Keep them")}, {QStringLiteral("Leave them out"), {}, {}, true}, {QStringLiteral("Check them first")}}, 2);
-        if (answer == 2 || answer < 0) { selectNextToCheck(); return; }
+        if (answer == 2 || answer < 0) {
+            if (check) check();
+            return;
+        }
         leaveOut = answer == 1;
     }
-    auto run = [this, leaveOut](bool replace) {
+    auto run = [this, leaveOut, made, loads](bool replace) {
         const Transcribe::SheetConversion c = makeSheet(replace, leaveOut);
         if (!c.ok) { notifyError(c.error); return; }
         QString extra;
         if (c.folded) extra = QStringLiteral(" · %1 moved by octaves to fit").arg(c.folded);
         if (c.dropped) extra += QStringLiteral(" · %1 outside the keys left out").arg(c.dropped);
-        toast(QStringLiteral("%1 “%2”%3").arg(c.replaced ? QStringLiteral("Updated") : QStringLiteral("Saved as sheet"), c.name, extra), "sheets");
+        if (!loads || !extra.isEmpty())
+            toast(QStringLiteral("%1 “%2”%3").arg(c.replaced ? QStringLiteral("Updated") : QStringLiteral("Saved as sheet"), c.name, extra), "sheets");
+        if (made) made(c.sheetId);
     };
     const SheetEntry* existing = m_record.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(m_record.sheetId);
     if (!existing) { run(false); return; }
-    Menu m(this);
+    Menu m(host);
+    if (loads) m.addChoice(QStringLiteral("Load “%1”").arg(existing->name), QStringLiteral("As it is in your library now"), false, [made, id = existing->id] { if (made) made(id); });
     m.addChoice(QStringLiteral("Update “%1”").arg(existing->name), QStringLiteral("Its notes become these (a version of it is kept)"), false, [run] { run(true); });
     m.addChoice(QStringLiteral("Make a new sheet"), QStringLiteral("“%1” stays as it is").arg(existing->name), false, [run] { run(false); });
-    m.popupBelow(m_convert, true);
+    m.popupBelow(anchor, true);
 }
 
 bool ReaderPage::checkNotes(QString* error) {
@@ -1686,6 +1709,8 @@ double ReaderPage::position() const {
     return m_preview.playing() ? m_preview.position() : std::max(0.0, m_roll->playhead());
 }
 
+double ReaderPage::length() const { return std::max(m_t.duration, m_playback ? m_playback->duration() : 0.0); }
+
 void ReaderPage::play() {
     if (m_recordId.isEmpty()) return;
     if (m_hear != Hear::Notes && !m_playback->isReady()) {
@@ -1906,6 +1931,7 @@ void ReaderPage::refreshTools() {
     m_redoButton->setEnabled(m_undo->canRedo());
     m_undoButton->setToolTip(m_undo->canUndo() ? QStringLiteral("Undo: %1 (Ctrl+Z)").arg(m_undo->undoText()) : QStringLiteral("Nothing to undo"));
     m_redoButton->setToolTip(m_undo->canRedo() ? QStringLiteral("Redo: %1 (Ctrl+Y)").arg(m_undo->redoText()) : QStringLiteral("Nothing to redo"));
+    emit readingChanged();
 }
 
 void ReaderPage::refreshConverted() {
@@ -1914,6 +1940,7 @@ void ReaderPage::refreshConverted() {
     if (e) m_convertedText->setText(QStringLiteral("Made into the sheet <b>%1</b>. Load again to update it.").arg(e->name.toHtmlEscaped()));
     m_convert->setToolTip(e ? QStringLiteral("Update “%1”, or make a new sheet").arg(e->name)
                             : QStringLiteral("Load it as a shhh sheet, through shhh's MIDI import: the same timing, key mapping and range as importing a .mid file"));
+    emit readingChanged();
 }
 
 void ReaderPage::refreshTime() {
@@ -1927,19 +1954,18 @@ void ReaderPage::schedulePreview() {
 }
 
 QString ReaderPage::sheetText() const {
-    if (m_t.notes.isEmpty()) return {};
-    MidiOptions o;
-    o.followBeat = m_settings.followBeat;
-    o.title = nameFor(m_record);
-    Midi::File f;
-    QString err;
-    if (!Midi::parse(toMidi(m_t, o), &f, &err)) return {};
-    Midi::Options mo;
-    mo.foldOutOfRange = m_settings.foldOutOfRange;
-    mo.keys = m_settings.keys;
-    mo.transpose = m_settings.transpose;
-    mo.brackets = m_settings.brackets;
-    return Midi::convert(f, mo, m_record.sourceName).text;
+    return written(m_t, m_record, m_settings).text;
+}
+
+bool ReaderPage::sheetIsCurrent() const {
+    const SheetEntry* saved = m_record.sheetId.isEmpty() ? nullptr : SheetStore::instance().find(m_record.sheetId);
+    if (!saved) return false;
+    const QString text = saved->text.trimmed();
+    if (sheetText().trimmed() == text) return true;
+    if (!doubtful()) return false;
+    Transcription sure = m_t;
+    sure.notes.removeIf([](const Note& n) { return unsure(n) && n.confidence == Confidence::Low; });
+    return written(sure, m_record, m_settings).text.trimmed() == text;
 }
 
 void ReaderPage::updateSheetPreview() {

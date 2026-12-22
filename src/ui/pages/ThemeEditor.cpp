@@ -43,7 +43,7 @@ public:
         h->addWidget(m_swatch, 0, Qt::AlignVCenter);
         auto* texts = new QVBoxLayout;
         texts->setSpacing(1);
-        m_label = makeLabel(label, 13, QFont::Medium, "1");
+        m_label = makeLabel(label, 13, QFont::Medium, "1", true);
         texts->addWidget(m_label);
         if (!description.isEmpty()) texts->addWidget(makeLabel(description, 11, QFont::Normal, "3", true));
         h->addLayout(texts, 1);
@@ -129,12 +129,13 @@ class Preview : public QWidget {
 public:
     Preview() { setMinimumHeight(340); setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed); }
     void set(const Palette& p, const QHash<int, QColor>& notes, bool saved) { m_p = p; m_notes = notes; m_saved = saved; update(); }
+    Glass* glass = nullptr;
     QSize sizeHint() const override { return {460, 340}; }
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        Glass& g = Glass::instance();
+        Glass& g = this->glass ? *this->glass : Glass::instance();
         const bool glass = g.active();
         using Layer = Glass::Layer;
         const Palette m = glass ? g.adjust(m_p) : m_p;
@@ -275,7 +276,14 @@ ThemeEditor::ThemeEditor(QWidget* parent) : QWidget(parent) {
     setObjectName("themeCreator");
     m_liveTimer.setSingleShot(true);
     m_liveTimer.setInterval(15);
-    connect(&m_liveTimer, &QTimer::timeout, this, [this] { if (m_live) Theme::instance().preview(m_draft, true); });
+    connect(&m_liveTimer, &QTimer::timeout, this, [this] {
+        if (!m_live) return;
+        Glass::instance().show(m_draftGlass, true);
+        if (m_colorsMoved || !Theme::instance().previewing()) {
+            m_colorsMoved = false;
+            Theme::instance().preview(m_draft, true);
+        }
+    });
     m_contrastTimer.setSingleShot(true);
     m_contrastTimer.setInterval(200);
     connect(&m_contrastTimer, &QTimer::timeout, this, [this] {
@@ -287,8 +295,13 @@ ThemeEditor::ThemeEditor(QWidget* parent) : QWidget(parent) {
     connect(&m_restTimer, &QTimer::timeout, this, [this] {
         if (!m_live) return;
         if (QGuiApplication::mouseButtons() != Qt::NoButton) { m_restTimer.start(); return; }
-        Theme::instance().preview(m_draft);
+        Glass::instance().show(m_draftGlass, true);
+        if (m_colorsRest || !Theme::instance().previewing()) {
+            m_colorsRest = false;
+            Theme::instance().preview(m_draft);
+        } else Glass::instance().commit();
     });
+    m_look = Glass::sample();
     confirmLowContrast = [this](int issues) {
         return Library::confirm(this, "Low contrast", "Some text in this theme is hard to read.",
                                 QStringLiteral("%1 check%2 fail. Use Fix contrast to adjust the text colors, or save it as it is.")
@@ -321,7 +334,7 @@ void ThemeEditor::build() {
     m_name->setPlaceholderText("Theme name");
     m_name->setMaxLength(40);
     m_name->setFont(uiFont(17, QFont::DemiBold));
-    m_name->setMinimumWidth(180);
+    m_name->setMinimumWidth(100);
     m_name->setToolTip("The theme's name; every theme has its own");
     connect(m_name, &QLineEdit::textEdited, this, [this](const QString& n) { m_draft.name = n; changed("name"); });
     top->addWidget(m_name, 1);
@@ -333,10 +346,20 @@ void ThemeEditor::build() {
     m_subtitle->setContentsMargins(42, 0, 0, 0);
     header->body()->addWidget(m_subtitle);
     header->body()->addSpacing(2);
-    auto* actionRow = new EndsRow(8);
-    actionRow->layout()->setContentsMargins(42, 0, 0, 0);
-    QHBoxLayout* actions = actionRow->right();
-    auto* liveBox = new QHBoxLayout;
+    auto* actionHost = new QWidget;
+    auto* actionIndent = new QVBoxLayout(actionHost);
+    actionIndent->setContentsMargins(42, 0, 0, 0);
+    auto* actionRow = new ResponsiveRow(470, 8);
+    actionIndent->addWidget(actionRow);
+    connect(actionRow, &ResponsiveRow::directionChanged, actionHost, [actionIndent](bool wide) {
+        actionIndent->setContentsMargins(wide ? 42 : 0, 0, 0, 0);
+    });
+    auto* actions = new ChipFlow;
+    actions->setOneRowHint(true);
+    actions->setSpacing(8, 8);
+    auto* liveHost = new QWidget;
+    auto* liveBox = new QHBoxLayout(liveHost);
+    liveBox->setContentsMargins(0, 0, 0, 0);
     liveBox->setSpacing(8);
     auto* liveLabel = makeLabel("Live in app", 12, QFont::Medium, "2");
     liveLabel->setToolTip("Show the theme on the whole app while you edit, before it's saved. Discarding goes back to the saved look.");
@@ -346,7 +369,8 @@ void ThemeEditor::build() {
     m_liveToggle->setToolTip(liveLabel->toolTip());
     connect(m_liveToggle, &QAbstractButton::toggled, this, [this](bool on) { setLivePreview(on); });
     liveBox->addWidget(m_liveToggle);
-    actionRow->left()->addLayout(liveBox);
+    liveBox->addStretch(1);
+    actionRow->box()->addWidget(liveHost, 1);
     m_more = new IconButton("more", "Theme actions: duplicate, rename, export, delete", 32, 18);
     m_more->setObjectName("themeEditorMenu");
     connect(m_more, &QAbstractButton::clicked, this, [this] {
@@ -366,7 +390,7 @@ void ThemeEditor::build() {
         if (!saved) for (QAction* a : {dup, ren, exp, del}) a->setToolTip("Save the theme first");
         m.popupBelow(m_more, true);
     });
-    actions->addWidget(m_more);
+    actions->add(m_more);
     m_discard = new Button("Discard", "undo", Button::Ghost, true);
     m_discard->setObjectName("discardTheme");
     m_discard->setToolTip("Throw away every unsaved change");
@@ -378,7 +402,7 @@ void ThemeEditor::build() {
         discardChanges();
         toast("Changes discarded", "undo");
     });
-    actions->addWidget(m_discard);
+    actions->add(m_discard);
     auto* saveAsButton = new Button("Save as…", "copy", Button::Secondary, true);
     saveAsButton->setObjectName("saveThemeAs");
     saveAsButton->setToolTip("Keep these colors as a new theme of your own; the theme you opened stays as it was");
@@ -390,15 +414,16 @@ void ThemeEditor::build() {
         QString err;
         if (!saveAs(*name, &err) && !err.isEmpty()) notifyError(err);
     });
-    actions->addWidget(saveAsButton);
+    actions->add(saveAsButton);
     m_saveButton = new Button("Save", "save", Button::Primary, true);
     m_saveButton->setObjectName("saveTheme");
     connect(m_saveButton, &QAbstractButton::clicked, this, [this] {
         QString err;
         if (!save(false, &err) && !err.isEmpty()) notifyError(err);
     });
-    actions->addWidget(m_saveButton);
-    header->body()->addWidget(actionRow);
+    actions->add(m_saveButton);
+    actionRow->addSide(actions);
+    header->body()->addWidget(actionHost);
     v->addWidget(header);
 
     auto* split = new ResponsiveRow(860, 20);
@@ -463,16 +488,24 @@ void ThemeEditor::build() {
         pv->setSpacing(12);
         auto settingRow = [](QVBoxLayout* box, const QString& title, const QString& desc, QWidget* control, IconButton* revert) {
             auto* row = new QWidget;
-            auto* h = new QHBoxLayout(row);
-            h->setContentsMargins(12, 8, 8, 8);
-            h->setSpacing(14);
-            auto* texts = new QVBoxLayout;
+            auto* outer = new QVBoxLayout(row);
+            outer->setContentsMargins(12, 8, 8, 8);
+            auto* line = new ResponsiveRow(400, 14);
+            auto* textBox = new QWidget;
+            auto* texts = new QVBoxLayout(textBox);
+            texts->setContentsMargins(0, 0, 0, 0);
             texts->setSpacing(2);
-            texts->addWidget(makeLabel(title, 13, QFont::Medium, "1"));
+            texts->addWidget(makeLabel(title, 13, QFont::Medium, "1", true));
             texts->addWidget(makeLabel(desc, 11, QFont::Normal, "3", true));
-            h->addLayout(texts, 1);
+            line->box()->addWidget(textBox, 1);
+            auto* controls = new QWidget;
+            auto* h = new QHBoxLayout(controls);
+            h->setContentsMargins(0, 0, 0, 0);
+            h->setSpacing(14);
             h->addWidget(control, 0, Qt::AlignVCenter);
             h->addWidget(revert, 0, Qt::AlignVCenter);
+            line->addSide(controls);
+            outer->addWidget(line);
             box->addWidget(row);
         };
         auto* modeCard = new Card(QMargins(8, 12, 8, 8), false, 2);
@@ -549,13 +582,16 @@ void ThemeEditor::build() {
         auto* page = new QWidget;
         auto* pv = new QVBoxLayout(page);
         pv->setContentsMargins(0, 0, 0, 0);
-        m_glass = new GlassSection(GlassSection::Place::Editor);
+        m_glass = new GlassSection;
+        m_glass->edited = [this](const GlassSettings& g, bool moving) { setGlass(g, moving); };
+        m_glass->settled = [this] { showLive(); };
+        m_glass->backToSaved = [this] { revert("glass"); };
         pv->addWidget(m_glass);
         pv->addStretch(1);
         m_pages->addWidget(page);
         showSection(0);
-        connect(&Glass::instance(), &Glass::changed, this, [this] { if (isVisible()) m_preview->update(); });
-        connect(&Glass::instance(), &Glass::frameChanged, this, [this] { if (isVisible()) m_preview->update(); });
+        connect(m_look.get(), &Glass::changed, this, [this] { if (isVisible()) m_preview->update(); });
+        connect(m_look.get(), &Glass::frameChanged, this, [this] { if (isVisible()) m_preview->update(); });
     }
     for (auto it = m_rows.begin(); it != m_rows.end(); ++it) {
         const QString key = it.key();
@@ -584,6 +620,7 @@ void ThemeEditor::build() {
     previewCard->body()->addLayout(ph);
     m_preview = new Preview;
     m_preview->setObjectName("themePreview");
+    m_preview->glass = m_look.get();
     previewCard->body()->addWidget(m_preview);
     previewCard->body()->addWidget(makeLabel("Turn on Live in app (top) to see it on shhh itself, every page, while you edit.",
                                              11, QFont::Normal, "3", true));
@@ -606,6 +643,7 @@ void ThemeEditor::build() {
     rv->addStretch(1);
     split->box()->addWidget(right, 9);
     connect(split, &ResponsiveRow::directionChanged, this, [split, left, right](bool horizontal) {
+        right->setMinimumWidth(horizontal ? 340 : 0);
         split->box()->removeWidget(left);
         split->box()->removeWidget(right);
         split->box()->addWidget(horizontal ? left : right, horizontal ? 11 : 0);
@@ -634,8 +672,11 @@ void ThemeEditor::open(const QString& id) {
         m_draft.name = Theme::instance().uniqueName(existing ? from.name + QStringLiteral(" (mine)") : QStringLiteral("My theme"));
         m_draftNotes = SyntaxColors::instance().overridesFor(existing ? existing->id : Theme::instance().currentId());
     }
+    m_draftGlass = GlassSettings::forTheme(existing ? existing->id : Theme::instance().currentId());
     m_saved = m_draft;
     m_savedNotes = m_draftNotes;
+    m_savedGlass = m_draftGlass;
+    m_colorsMoved = m_colorsRest = true;
     m_compare->setIndex(0, false);
     m_name->setText(m_draft.name);
     sync();
@@ -645,6 +686,7 @@ bool ThemeEditor::dirty() const {
     for (const ThemeToken& t : Theme::tokens()) if (!sameColor(m_draft.*(t.member), m_saved.*(t.member))) return true;
     if (m_draft.dark != m_saved.dark || m_draft.name.simplified() != m_saved.name.simplified()) return true;
     if (std::abs(m_draft.radius - m_saved.radius) > 0.004 || std::abs(m_draft.edgeLight - m_saved.edgeLight) > 0.0004) return true;
+    if (m_draftGlass != m_savedGlass) return true;
     if (m_draftNotes.size() != m_savedNotes.size()) return true;
     for (auto it = m_draftNotes.begin(); it != m_draftNotes.end(); ++it)
         if (!m_savedNotes.contains(it.key()) || !sameColor(m_savedNotes.value(it.key()), it.value())) return true;
@@ -656,6 +698,7 @@ bool ThemeEditor::modified(const QString& property) const {
     if (property == "dark") return m_draft.dark != m_saved.dark;
     if (property == "radius") return std::abs(m_draft.radius - m_saved.radius) > 0.004;
     if (property == "edgeLight") return std::abs(m_draft.edgeLight - m_saved.edgeLight) > 0.0004;
+    if (property == "glass") return m_draftGlass != m_savedGlass;
     if (property.startsWith("note:")) {
         const int r = property.mid(5).toInt();
         return !sameColor(m_draftNotes.value(r, noteDefault(r, m_draft)), m_savedNotes.value(r, noteDefault(r, m_saved)));
@@ -707,7 +750,16 @@ void ThemeEditor::setEdgeLight(double strength) {
     changed("edgeLight");
 }
 
+void ThemeEditor::setGlass(const GlassSettings& glass, bool moving) {
+    if (glass == m_draftGlass && moving) return;
+    m_draftGlass = glass;
+    sync();
+    showLive();
+    emit stateChanged();
+}
+
 void ThemeEditor::revert(const QString& property) {
+    if (property == "glass") { setGlass(m_savedGlass); return; }
     if (property == "name") { m_draft.name = m_saved.name; m_name->setText(m_saved.name); }
     else if (property == "dark") m_draft.dark = m_saved.dark;
     else if (property == "radius") m_draft.radius = m_saved.radius;
@@ -726,8 +778,10 @@ void ThemeEditor::revert(const QString& property) {
 void ThemeEditor::discardChanges() {
     m_draft = m_saved;
     m_draftNotes = m_savedNotes;
+    m_draftGlass = m_savedGlass;
     m_name->setText(m_draft.name);
     changed({});
+    Glass::instance().prune({m_savedGlass.picture});
 }
 
 void ThemeEditor::fixContrast() {
@@ -736,7 +790,7 @@ void ThemeEditor::fixContrast() {
 }
 
 void ThemeEditor::changed(const QString& property) {
-    Q_UNUSED(property);
+    if (property != QLatin1String("glass")) m_colorsMoved = m_colorsRest = true;
     sync();
     showLive();
     emit stateChanged();
@@ -813,7 +867,9 @@ void ThemeEditor::syncPreview() {
     const QHash<int, QColor>& ownNotes = showSaved ? m_savedNotes : m_draftNotes;
     QHash<int, QColor> notes;
     for (int r = 0; r < int(SyntaxRole::Count); ++r) notes.insert(r, ownNotes.value(r, noteDefault(r, shown)));
+    if (isVisible()) m_look->show(showSaved ? m_savedGlass : m_draftGlass);
     m_preview->set(shown, notes, showSaved);
+    m_glass->setValue(m_draftGlass, m_savedGlass, showSaved || !isVisible() ? nullptr : m_look.get());
 }
 
 void ThemeEditor::showSection(int index) {
@@ -845,16 +901,16 @@ bool ThemeEditor::save(bool use, QString* error) {
         return false;
     }
     SyntaxColors::instance().setOverridesFor(id, m_draftNotes);
+    Glass::instance().saveFor(id, m_draftGlass);
     const bool wasNew = isNew();
     m_editingId = id;
     m_basedOn.clear();
     m_draft = *Theme::instance().find(id);
     m_saved = m_draft;
     m_savedNotes = m_draftNotes;
-    if (use) {
-        Glass::instance().carryTo(id);
-        Theme::instance().setTheme(id);
-    }
+    m_savedGlass = m_draftGlass;
+    Glass::instance().prune({m_savedGlass.picture});
+    if (use) Theme::instance().setTheme(id);
     showLive();
     sync();
     emit stateChanged();
@@ -869,6 +925,7 @@ bool ThemeEditor::saveAs(const QString& name, QString* error) {
     const QString keepId = m_editingId, keepBase = m_basedOn;
     const Palette keepSaved = m_saved;
     const QHash<int, QColor> keepNotes = m_savedNotes;
+    const GlassSettings keepGlass = m_savedGlass;
     const QString from = m_editingId.isEmpty() ? m_basedOn : m_saved.name;
     m_editingId.clear();
     m_name->setText(name);
@@ -881,6 +938,7 @@ bool ThemeEditor::saveAs(const QString& name, QString* error) {
     m_basedOn = keepBase;
     m_saved = keepSaved;
     m_savedNotes = keepNotes;
+    m_savedGlass = keepGlass;
     sync();
     return false;
 }
@@ -889,6 +947,8 @@ void ThemeEditor::setLivePreview(bool on) {
     m_live = on;
     m_liveToggle->setCheckedSilently(on);
     if (on) {
+        Glass::instance().show(m_draftGlass, true);
+        m_colorsMoved = m_colorsRest = false;
         Theme::instance().preview(m_draft);
         toast("Live in app: shhh shows this theme until you save, discard or turn it off", "appearance");
     } else stopLivePreview();
@@ -897,5 +957,17 @@ void ThemeEditor::setLivePreview(bool on) {
 void ThemeEditor::stopLivePreview() {
     m_liveTimer.stop();
     m_restTimer.stop();
-    if (Theme::instance().previewing()) Theme::instance().endPreview();
+    const bool previewing = Theme::instance().previewing();
+    Glass::instance().show(GlassSettings::forTheme(Theme::instance().currentId()), previewing);
+    if (previewing) Theme::instance().endPreview();
+}
+
+void ThemeEditor::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    syncPreview();
+}
+
+void ThemeEditor::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    m_look->show(GlassSettings::defaults());
 }

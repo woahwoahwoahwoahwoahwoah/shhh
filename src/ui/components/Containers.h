@@ -8,6 +8,7 @@
 
 class Tween;
 class QGridLayout;
+class ChipFlow;
 
 class IconView : public QWidget {
     Q_OBJECT
@@ -122,7 +123,7 @@ class PageHeader : public QWidget {
     Q_OBJECT
 public:
     PageHeader(const QString& crumb, const QString& title, const QString& subtitle, QWidget* parent = nullptr);
-    void add(QWidget* w) { m_controls->addWidget(w); }
+    void add(QWidget* w);
     QLabel* subtitle() const { return m_subtitle; }
     QSize minimumSizeHint() const override;
 protected:
@@ -131,8 +132,7 @@ protected:
 private:
     void place();
     QBoxLayout* m_row;
-    QWidget* m_side;
-    QHBoxLayout* m_controls;
+    ChipFlow* m_side;
     QLabel *m_heading, *m_subtitle;
 };
 
@@ -143,6 +143,7 @@ public:
     void add(QWidget* w);
     void clear();
     void setItemAlignment(Qt::Alignment a) { m_align = a; relayout(true); }
+    void setGap(int across, int down);
     QSize minimumSizeHint() const override;
 protected:
     void resizeEvent(QResizeEvent*) override;
@@ -164,6 +165,7 @@ public:
     void setBreakpoint(int px) { m_bp = px; updateDirection(); }
     int breakpoint() const { return m_bp; }
     void setItemStretch(QWidget* w, int stretch);
+    void addSide(QWidget* w, int stretch = 0, Qt::Alignment wide = Qt::AlignVCenter, int indent = 0);
     bool horizontal() const { return m_box->direction() == QBoxLayout::LeftToRight; }
     QSize minimumSizeHint() const override;
 signals:
@@ -176,6 +178,9 @@ private:
     bool m_forceVertical = false;
     QBoxLayout* m_box;
     QHash<QLayoutItem*, int> m_sideStretch;
+    struct Side { QWidget* w; Qt::Alignment wide; int indent; };
+    QVector<Side> m_sides;
+    void placeSides();
 };
 
 class PanelHeader;
@@ -185,6 +190,8 @@ public:
     Panel(const QString& icon, const QString& title, const QString& subtitle = {}, QWidget* parent = nullptr);
     QVBoxLayout* body() const { return m_body; }
     void addHeaderWidget(QWidget* w);
+    void setDense(bool on);
+    void setBare(bool lined);
     void setCollapsible(bool on);
     bool expanded() const { return m_expanded; }
     void setExpanded(bool on, bool animate = true);
@@ -201,6 +208,7 @@ private:
     QString m_title;
     bool m_expanded = true;
     bool m_collapsible = true;
+    bool m_dense = false, m_bare = false, m_lined = false;
 };
 
 struct Help {
@@ -220,6 +228,27 @@ protected:
 private:
     int m_depth = 0;
     bool m_held = false;
+};
+
+class OverlayScrollBar : public QWidget {
+    Q_OBJECT
+public:
+    explicit OverlayScrollBar(QScrollArea* area, QWidget* host = nullptr);
+protected:
+    void paintEvent(QPaintEvent*) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
+    void enterEvent(QEnterEvent*) override;
+    void leaveEvent(QEvent*) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+private:
+    void place();
+    QRectF thumb() const;
+    QScrollArea* m_area;
+    Tween* m_tween;
+    double m_wide = 0.0;
+    double m_grab = -1.0;
 };
 
 void layOutNow(QWidget* page, const QList<QLayout*>& changed);
@@ -251,16 +280,44 @@ public:
     ControlRow(const QString& title, const QString& description, QWidget* control, const Help& help = {}, QWidget* parent = nullptr);
     QSize minimumSizeHint() const override;
     bool stacked() const;
-    void setBlocked(const QString& reason);
+    virtual void setBlocked(const QString& reason);
     QWidget* control() const { return m_control; }
 protected:
+    ControlRow(QWidget* control, QWidget* parent) : QWidget(parent), m_control(control) {}
     void resizeEvent(QResizeEvent* e) override;
 private:
     void place();
     QWidget* m_control;
-    QLabel* m_description;
-    QLabel* m_name;
-    QBoxLayout* m_row;
+    QLabel* m_description = nullptr;
+    QLabel* m_name = nullptr;
+    QBoxLayout* m_row = nullptr;
+};
+
+class BriefRow : public ControlRow {
+    Q_OBJECT
+public:
+    BriefRow(const QString& title, const QString& description, QWidget* control, const QString& tip = {}, bool under = false, QWidget* parent = nullptr);
+    QSize minimumSizeHint() const override;
+    void setBlocked(const QString& reason) override;
+    void setDescription(const QString& text);
+    QLabel* titleLabel() const { return m_title; }
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent* e) override;
+private:
+    int narrow() const;
+    QLabel* m_title;
+    QLabel* m_text;
+    QWidget* m_words = nullptr;
+    QBoxLayout* m_line = nullptr;
+    bool m_slides = false;
+};
+
+class RowBox : public Card {
+    Q_OBJECT
+public:
+    explicit RowBox(const QString& title, QWidget* parent = nullptr);
+    BriefRow* add(const QString& title, const QString& description, QWidget* control, const QString& tip = {}, bool under = false);
 };
 
 class EmptyState : public QWidget {
@@ -273,17 +330,19 @@ public:
 class FieldGroup : public QFrame {
     Q_OBJECT
 public:
-    explicit FieldGroup(const QString& title, const QString& icon = {}, QWidget* parent = nullptr);
-    QVBoxLayout* body() const { return m_body; }
+    explicit FieldGroup(const QString& title, const QString& subtitle = {}, QWidget* parent = nullptr);
     void addHeaderWidget(QWidget* w);
-    QWidget* addRow(const QString& label, QWidget* control, const QString& tip = {});
+    BriefRow* addRow(const QString& title, const QString& description, QWidget* control, const QString& tip = {}, bool under = false);
+    void addPlain(QWidget* w);
     QLabel* addNote(const QString& text = {});
-    void addDivider();
+    void setSubtitle(const QString& text);
     QLabel* titleLabel() const { return m_title; }
+    QLabel* subtitleLabel() const { return m_subtitle; }
 protected:
     void paintEvent(QPaintEvent*) override;
 private:
     QHBoxLayout* m_head;
     QVBoxLayout* m_body;
     QLabel* m_title;
+    QLabel* m_subtitle;
 };

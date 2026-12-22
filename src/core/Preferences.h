@@ -231,6 +231,17 @@ public:
     int sustainCutoffMs() const { return m_sustainCutoffMs; }
     void setSustainCutoffMs(int ms);
     static constexpr int kSustainMinMs = 100, kSustainMaxMs = 30000;
+    enum class SustainMode { Pedal, Hold, Always };
+    SustainMode sustainMode() const { return m_sustainMode; }
+    void setSustainMode(SustainMode m);
+    static QString sustainModeName(SustainMode m);
+    static QString sustainModeKey(SustainMode m);
+    static SustainMode sustainModeFromKey(const QString& key);
+    static QStringList sustainModeNames();
+    bool sustainInverted() const { return m_sustainInverted; }
+    void setSustainInverted(bool on);
+    quint32 pedalKey() const { return m_pedalKey; }
+    void setPedalKey(quint32 vk);
     bool fullKeyboard() const { return m_fullKeyboard; }
     void setFullKeyboard(bool on);
     QJsonObject velocity() const { return m_velocity; }
@@ -300,6 +311,9 @@ private:
     bool m_holdToRun = false, m_instantPress = false, m_manualHoldToPlay = false;
     bool m_noDoubles = false, m_sustain = false, m_fullKeyboard = false;
     int m_sustainCutoffMs = 4000;
+    SustainMode m_sustainMode = SustainMode::Pedal;
+    bool m_sustainInverted = false;
+    quint32 m_pedalKey = 0x20;
     QJsonObject m_velocity;
     bool m_keepMidiPlaying = true, m_smartTranspose = false;
     bool m_checkUpdates = true, m_onboarded = false;

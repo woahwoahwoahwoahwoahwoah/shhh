@@ -330,7 +330,9 @@ static void testImprovementUi(const QString& tmp) {
             CHECK(!rectIn(modeGroup).intersects(rectIn(tools)) && !rectIn(modeGroup).intersects(rectIn(viewGroup)) && !rectIn(viewGroup).intersects(rectIn(tools)));
             CHECK(!rectIn(gear).intersects(rectIn(view)) && !rectIn(modes).intersects(rectIn(view)) && viewGroup->isAncestorOf(view));
             if (rectIn(viewGroup).top() == rectIn(modeGroup).top())
-                CHECK(rectIn(viewGroup).left() > rectIn(gear).right() && rectIn(viewGroup).left() - rectIn(modeGroup).right() <= 24);
+                CHECK(rectIn(viewGroup).left() > rectIn(gear).right());
+            auto* bar = window.findChild<QWidget*>("autoplayerToolbar");
+            CHECK(bar && std::abs(rectIn(tools).right() - rectIn(bar).right()) <= 1 && rectIn(modeGroup).left() == rectIn(bar).left());
             for (const char* name : {"autoplayerFloat", "autoplayerFocus"}) {
                 auto* b = window.findChild<QWidget*>(name);
                 CHECK(b && tools->isAncestorOf(b));
@@ -673,7 +675,7 @@ static void testImprovementUi(const QString& tmp) {
 
     {
         auto& glass = Glass::instance();
-        CHECK(!glass.active() && !GlassSettings::load().enabled);
+        CHECK(!glass.active() && !GlassSettings::forTheme(Theme::instance().currentId()).enabled);
         const Palette themeBefore = Theme::instance().base();
         const QString sheetBefore = qApp->styleSheet();
         window.go("autoplayer", false);
@@ -683,7 +685,7 @@ static void testImprovementUi(const QString& tmp) {
         g.enabled = true;
         glass.setSettings(g);
         wait(150);
-        CHECK(glass.active() && GlassSettings::load().enabled);
+        CHECK(glass.active() && GlassSettings::forTheme(Theme::instance().currentId()).enabled);
         CHECK(glass.covers(&window) && glass.covers(window.findChild<Card*>()));
         CHECK(glass.surface(Theme::p().sheet, Glass::Layer::Workspace, &window).alphaF() < 1.0);
         CHECK(qApp->styleSheet().contains("#Root { background: transparent; }"));
@@ -785,18 +787,26 @@ static void testImprovementUi(const QString& tmp) {
                                  "editor-glassHighlights", "editor-glassDim", "editor-glassReset"})
             CHECK(window.findChild<QWidget*>(name));
         CHECK(window.findChild<QWidget*>("themePreview"));
-        if (auto* blur = window.findChild<Slider*>("editor-glassBlur")) {
+        auto* editor = window.findChild<ThemeEditor*>("themeCreator");
+        CHECK(editor);
+        const GlassSettings shown = glass.settings();
+        if (auto* blur = window.findChild<Slider*>("editor-glassBlur"); blur && editor) {
             blur->setValue(80);
-            CHECK(glass.settings().blur == 80);
+            CHECK(editor->draftGlass().blur == 80 && editor->dirty() && glass.settings() == shown);
         }
-        if (auto* fit = window.findChild<SegmentedControl*>("editor-glassFit")) {
+        if (auto* fit = window.findChild<SegmentedControl*>("editor-glassFit"); fit && editor) {
             fit->setIndex(1);
-            CHECK(glass.settings().fit == GlassSettings::Fit::Fit);
+            CHECK(editor->draftGlass().fit == GlassSettings::Fit::Fit && glass.settings() == shown);
         }
-        clickInModal("Reset");
         window.findChild<QAbstractButton*>("editor-glassReset")->click();
         wait(80);
+        CHECK(editor && editor->draftGlass() == GlassSettings::defaults() && glass.settings() == shown);
+        if (editor) editor->discardChanges();
+        CHECK(editor && !editor->dirty());
+        glass.reset();
+        wait(80);
         CHECK(!glass.active() && glass.settings() == GlassSettings::defaults() && !glass.hasPicture());
+        CHECK(GlassSettings::forTheme(Theme::instance().currentId()) == GlassSettings::defaults());
         CHECK(qApp->styleSheet() == sheetBefore);
         CHECK(Theme::instance().base().bg == themeBefore.bg);
     }

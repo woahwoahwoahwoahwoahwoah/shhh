@@ -1227,8 +1227,9 @@ static void testLayoutFeatures(const QString& tmp) {
                 }
                 tabs->setIndex(2);
                 wait(220);
-                CHECK(top("sessionMidiDevicesGroup") < top("sessionMidiPlaybackGroup") && top("sessionMidiPlaybackGroup") < top("sessionMidiSustainGroup")
-                      && top("sessionMidiSustainGroup") < top("sessionMidiTracksGroup") && !window.findChild<QWidget*>("sessionMidiAdvancedGroup"));
+                CHECK(top("sessionMidiDevicesGroup") < top("sessionMidiPlaybackGroup") && top("sessionMidiPlaybackGroup") < top("sessionMidiTracksGroup")
+                      && !window.findChild<QWidget*>("sessionMidiAdvancedGroup") && !window.findChild<QWidget*>("sessionMidiSustainGroup"));
+                CHECK(window.findChild<QWidget*>("sessionTabSound")->isAncestorOf(window.findChild<QWidget*>("sessionSustainGroup")));
                 shootWidget(window.findChild<QWidget*>("sessionBox"), "session_midi");
                 tabs->setIndex(3);
                 wait(220);
@@ -1245,7 +1246,7 @@ static void testLayoutFeatures(const QString& tmp) {
                 CHECK(tabs->index() == 1);
                 for (const char* name : {"preset", "savePresetHere", "profile", "autoplayerTiming", "pressMode",
                                          "autoplayerAnyKeys", "speed", "speedReset", "bpm", "transpose", "octave", "autoResume", "holdToRun",
-                                         "noDoubles", "keepMidiPlaying", "smartTranspose", "fullKeyboard", "simulateSustain", "sustainCutoff",
+                                         "noDoubles", "keepMidiPlaying", "smartTranspose", "fullKeyboard", "simulateSustain", "sustainCutoff", "sustainMode", "pedalKey",
                                          "velocityMode", "midiTracks", "sessionMidiBridge", "sessionMidiInput", "sessionMidiOutput"})
                     CHECK(window.findChild<QWidget*>(name) && window.findChild<QWidget*>("sessionPages")->isAncestorOf(window.findChild<QWidget*>(name)));
                 tabs->setIndex(0);

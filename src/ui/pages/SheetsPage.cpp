@@ -1118,9 +1118,9 @@ void SheetsPage::refreshDetails() {
     const qint64 est = Autoplayer::instance().estimateMs(e->id);
     const Preferences& prefs = Preferences::instance();
     m_duration->setText(est < 0 ? QStringLiteral("Playing time: fix the sheet's notation errors to see how long it plays.")
-                                : QStringLiteral("Playing time: about %1, at %2% speed, with %3 timing (Automatic, from the first note to the last).")
+                                : QStringLiteral("Playing time: about %1, at %2% speed, with Configuration set to %3 (Automatic, from the first note to the last).")
                                       .arg(Autoplayer::formatEstimate(est)).arg(prefs.speedPercent())
-                                      .arg(prefs.originalTiming() ? QStringLiteral("the Original") : QStringLiteral("Configured")));
+                                      .arg(prefs.originalTiming() ? QStringLiteral("Original") : QStringLiteral("Configured")));
 }
 
 void SheetsPage::saveDetails() {

@@ -10,6 +10,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <dwmapi.h>
 #endif
 
 namespace Windows {
@@ -99,6 +100,57 @@ bool foregroundIsSelf() {
     if (HWND h = GetForegroundWindow()) GetWindowThreadProcessId(h, &pid);
     return pid == GetCurrentProcessId();
 #else
+    return false;
+#endif
+}
+
+#ifdef Q_OS_WIN
+static bool canTakeFocus(HWND h) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == GetCurrentProcessId() || !IsWindowVisible(h) || IsIconic(h) || !IsWindowEnabled(h)) return false;
+    if (GetWindowLongPtrW(h, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
+    RECT r{};
+    if (!GetWindowRect(h, &r) || r.right - r.left < 32 || r.bottom - r.top < 32) return false;
+    wchar_t name[64] = {};
+    GetClassNameW(h, name, 64);
+    const QString kind = QString::fromWCharArray(name);
+    return kind != QLatin1String("Progman") && kind != QLatin1String("WorkerW") && kind != QLatin1String("Shell_TrayWnd");
+}
+#endif
+
+WindowInfo behind(quintptr self, const QString& preferExe) {
+#ifdef Q_OS_WIN
+    HWND first = nullptr;
+    int seen = 0;
+    for (HWND h = GetWindow(reinterpret_cast<HWND>(self), GW_HWNDNEXT); h && seen < 4000; h = GetWindow(h, GW_HWNDNEXT), ++seen) {
+        if (!canTakeFocus(h)) continue;
+        if (!first) first = h;
+        if (preferExe.isEmpty()) break;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (processName(pid).compare(preferExe, Qt::CaseInsensitive) == 0) return describe(h);
+    }
+    if (first) return describe(first);
+#else
+    Q_UNUSED(self);
+    Q_UNUSED(preferExe);
+#endif
+    return {};
+}
+
+bool handBack(quintptr self, const QString& preferExe) {
+#ifdef Q_OS_WIN
+    if (!foregroundIsSelf()) return false;
+    const WindowInfo w = behind(self, preferExe);
+    if (!w.handle || !SetForegroundWindow(reinterpret_cast<HWND>(w.handle))) return false;
+    for (int i = 0; i < 20 && foregroundIsSelf(); ++i) Sleep(5);
+    return !foregroundIsSelf();
+#else
+    Q_UNUSED(self);
+    Q_UNUSED(preferExe);
     return false;
 #endif
 }
@@ -274,6 +326,7 @@ void KeySender::deliver() {
             case Event::Down: emit pressedKeys(e.keys, e.atUs / 1000); break;
             case Event::Up: for (const QChar c : e.keys) emit releasedKey(c, e.atUs / 1000); break;
             case Event::Sent: sent << e.keys; sentAt << e.atUs; break;
+            case Event::Pedal: pedalLog << e.keys; break;
             }
         }
     }
@@ -475,6 +528,46 @@ void KeySender::release(quint16 scan, quint64 generation) {
     liftKey(scan);
 }
 
+void KeySender::setPedal(quint32 vk) {
+    auto& thread = PlaybackThread::instance();
+    if (!thread.onThread()) {
+        thread.run([this, vk] { setPedal(vk); });
+        if (QThread::currentThread() == this->thread()) deliver();
+        return;
+    }
+    if (vk == m_pedalVk) return;
+    if (m_pedalVk) {
+#ifdef Q_OS_WIN
+        if (m_pedalScan) {
+            INPUT up = scanInput(m_pedalScan, true);
+            SendInput(1, &up, sizeof(INPUT));
+        }
+#endif
+        m_pedalVk = 0;
+        m_pedalScan = 0;
+        pedalHeld = false;
+        report(Event::Pedal, QStringLiteral("up"));
+    }
+    if (!vk) return;
+    m_pedalVk = vk;
+    pedalHeld = true;
+    const MidiDevices* const midi = MidiDevices::made();
+#ifdef Q_OS_WIN
+    if (!simulate && !(midi && midi->keysOff())) {
+        DWORD tid = 0;
+        if (HWND fg = GetForegroundWindow()) tid = GetWindowThreadProcessId(fg, nullptr);
+        const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, GetKeyboardLayout(tid)));
+        if (scan) {
+            INPUT down = scanInput(scan, false);
+            if (SendInput(1, &down, sizeof(INPUT)) == 1) m_pedalScan = scan;
+        }
+    }
+#else
+    Q_UNUSED(midi);
+#endif
+    report(Event::Pedal, QStringLiteral("down"));
+}
+
 void KeySender::releaseAll() {
     auto& thread = PlaybackThread::instance();
     if (!thread.onThread()) {
@@ -482,6 +575,7 @@ void KeySender::releaseAll() {
         if (QThread::currentThread() == this->thread()) deliver();
         return;
     }
+    setPedal(0);
     const QList<QChar> sim = m_simDown.keys();
     m_simDown.clear();
     m_simUntil.clear();

@@ -108,6 +108,10 @@ Preferences::Preferences() {
     m_noDoubles = s.value("playback/noDoubles", false).toBool();
     m_sustain = s.value("playback/sustain", false).toBool();
     m_sustainCutoffMs = std::clamp(s.value("playback/sustainCutoffMs", 4000).toInt(), kSustainMinMs, kSustainMaxMs);
+    m_sustainMode = sustainModeFromKey(s.value("playback/sustainMode").toString());
+    m_sustainInverted = s.value("playback/sustainInverted", false).toBool();
+    m_pedalKey = s.value("playback/pedalKey", Keys::kSpace).toUInt();
+    if (m_pedalKey > 255) m_pedalKey = Keys::kSpace;
     m_fullKeyboard = s.value("midi/keys88", false).toBool();
     m_velocity = QJsonDocument::fromJson(s.value("midi/velocity").toByteArray()).object();
     m_keepMidiPlaying = s.value("midi/keepPlaying", true).toBool();
@@ -207,6 +211,9 @@ void Preferences::save() {
     s.setValue("playback/noDoubles", m_noDoubles);
     s.setValue("playback/sustain", m_sustain);
     s.setValue("playback/sustainCutoffMs", m_sustainCutoffMs);
+    s.setValue("playback/sustainMode", sustainModeKey(m_sustainMode));
+    s.setValue("playback/sustainInverted", m_sustainInverted);
+    s.setValue("playback/pedalKey", m_pedalKey);
     s.setValue("midi/keys88", m_fullKeyboard);
     s.setValue("midi/velocity", QJsonDocument(m_velocity).toJson(QJsonDocument::Compact));
     s.setValue("midi/keepPlaying", m_keepMidiPlaying);
@@ -460,6 +467,29 @@ void Preferences::setSustainCutoffMs(int ms) {
     ms = std::clamp(ms, kSustainMinMs, kSustainMaxMs);
     if (ms != m_sustainCutoffMs) { m_sustainCutoffMs = ms; save(); }
 }
+void Preferences::setSustainMode(SustainMode m) { if (m != m_sustainMode) { m_sustainMode = m; save(); } }
+void Preferences::setSustainInverted(bool on) { if (on != m_sustainInverted) { m_sustainInverted = on; save(); } }
+void Preferences::setPedalKey(quint32 vk) {
+    if (vk > 255) return;
+    if (vk != m_pedalKey) { m_pedalKey = vk; save(); }
+}
+QString Preferences::sustainModeName(SustainMode m) {
+    switch (m) {
+    case SustainMode::Hold: return QStringLiteral("Hold");
+    case SustainMode::Always: return QStringLiteral("Always");
+    case SustainMode::Pedal: break;
+    }
+    return QStringLiteral("Pedal");
+}
+QString Preferences::sustainModeKey(SustainMode m) {
+    return m == SustainMode::Hold ? QStringLiteral("hold") : m == SustainMode::Always ? QStringLiteral("always") : QStringLiteral("pedal");
+}
+Preferences::SustainMode Preferences::sustainModeFromKey(const QString& key) {
+    return key == QLatin1String("hold") ? SustainMode::Hold : key == QLatin1String("always") ? SustainMode::Always : SustainMode::Pedal;
+}
+QStringList Preferences::sustainModeNames() {
+    return {sustainModeName(SustainMode::Pedal), sustainModeName(SustainMode::Hold), sustainModeName(SustainMode::Always)};
+}
 void Preferences::setFullKeyboard(bool on) { if (on != m_fullKeyboard) { m_fullKeyboard = on; save(); } }
 void Preferences::setVelocity(const QJsonObject& v) { if (v != m_velocity) { m_velocity = v; save(); } }
 void Preferences::setKeepMidiPlaying(bool on) { if (on != m_keepMidiPlaying) { m_keepMidiPlaying = on; save(); } }
@@ -711,6 +741,9 @@ void Preferences::resetPlayback() {
     m_noDoubles = false;
     m_sustain = false;
     m_sustainCutoffMs = 4000;
+    m_sustainMode = SustainMode::Pedal;
+    m_sustainInverted = false;
+    m_pedalKey = Keys::kSpace;
     m_fullKeyboard = false;
     m_velocity = {};
     m_keepMidiPlaying = true;

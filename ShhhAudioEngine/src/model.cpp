@@ -220,6 +220,15 @@ void Stitcher::add(Notes notes, double offset) {
     }
 }
 
+Notes Stitcher::soFar() const {
+    Notes result;
+    for (const auto& [key, track] : tracks)
+        for (const auto& e : track)
+            if (e.hasOffset)
+                result.push_back(e);
+    return resolveOverlaps(std::move(result));
+}
+
 Notes Stitcher::finish() {
     Notes result;
     for (auto& [key, track] : tracks) {
@@ -299,6 +308,7 @@ void Transcriber::add(const float* samples, int64_t frames, int channels) {
     while (s.total >= s.segment - s.pad + s.width)
         s.hear();
 }
+Notes Transcriber::soFar() const { return state->stitcher.soFar(); }
 Notes Transcriber::finish() {
     auto& s = *state;
     if (!s.total)

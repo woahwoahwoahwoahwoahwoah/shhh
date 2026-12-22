@@ -66,6 +66,14 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
         const double total = knownDuration > 0 ? knownDuration / 1000.0 : 0.0;
         progress(m_advanced ? m_advanced->heard() : position / 1000.0, total);
     };
+    const auto show = [&] {
+        if (!m_watcher.wants || !m_watcher.wants()) return;
+        Heard heard;
+        if (m_advanced) heard.notes = m_advanced->soFar();
+        Activations so = out->activations;
+        so.frames = int(so.note.size() / kKeys);
+        m_watcher.show(heard, so);
+    };
     const auto runWindows = [&](int count) {
         for (int i = 0; i < count; ++i) {
             const qint64 start = qint64(nextWindow + i) * NoteModel::kStep - base;
@@ -97,6 +105,7 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
             pending.erase(pending.begin(), pending.begin() + drop);
             base += drop;
         }
+        if (!m_advanced) show();
         return true;
     };
 
@@ -129,7 +138,7 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
         wide.sink = [&](const float* samples, qint64 frames, int channels) {
             const double before = m_advanced->heard();
             if (!m_advanced->add(samples, frames, channels, &problem)) return false;
-            if (m_advanced->heard() > before) tell();
+            if (m_advanced->heard() > before) { tell(); show(); }
             return true;
         };
     SourceInfo info;

@@ -44,6 +44,7 @@ public:
     explicit SheetEditor(QWidget* parent = nullptr);
 
     void setViewer(bool viewer);
+    void setNumbers(bool on);
     void setCurrentSpan(int start, int length);
     void setPlayedUntil(int end);
     void setOctaveMarks(const QVector<QPair<int, int>>& marks);
@@ -83,6 +84,7 @@ private:
     void applySelections();
     void updateGutter(const QRect& rect, int dy);
     QWidget* m_gutter;
+    bool m_numbers = true;
     SheetHighlighter* m_highlighter;
     QList<QTextEdit::ExtraSelection> m_issues;
     int m_spanStart = -1, m_spanLength = 0;

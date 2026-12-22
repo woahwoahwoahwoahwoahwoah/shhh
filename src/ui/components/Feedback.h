@@ -19,6 +19,7 @@ public:
     QWidgetAction* addWidget(QWidget* w);
     void popupBelow(QWidget* anchor, bool alignRight = false);
     static constexpr int kMaxRows = 14;
+    static constexpr int kMaxWidth = 340;
     bool scrolls() const;
     bool moreAbove() const;
     bool moreBelow() const;
@@ -35,6 +36,8 @@ protected:
 private:
     void updateCap();
     void updateBands();
+    void fit(QAction* a);
+    bool m_fitting = false;
     int scrollOffset() const;
     void scrollTo(int offset);
     QAction* edgeRow(bool last) const;

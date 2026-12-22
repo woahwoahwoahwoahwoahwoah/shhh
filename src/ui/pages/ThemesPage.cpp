@@ -143,9 +143,8 @@ public:
         card->body()->addWidget(preview);
         card->body()->addSpacing(14);
 
-        auto* grid = new QGridLayout;
-        grid->setHorizontalSpacing(28);
-        grid->setVerticalSpacing(6);
+        auto* grid = new ResponsiveGrid(190, 2, 6);
+        grid->setGap(28, 6);
         for (int i = 0; i < int(SyntaxRole::Count); ++i) {
             const auto role = SyntaxRole(i);
             auto* cell = new QWidget;
@@ -162,12 +161,10 @@ public:
             auto* undo = new IconButton("undo", "Use the default color", 26, 14);
             connect(undo, &QAbstractButton::clicked, this, [role] { SyntaxColors::instance().reset(role); });
             h->addWidget(undo);
-            grid->addWidget(cell, i / 2, i % 2);
+            grid->add(cell);
             m_rows << Row{role, swatch, undo};
         }
-        grid->setColumnStretch(0, 1);
-        grid->setColumnStretch(1, 1);
-        card->body()->addLayout(grid);
+        card->body()->addWidget(grid);
         sv->addWidget(card);
 
         auto syncColors = [this, intro, resetAll] {
@@ -211,13 +208,19 @@ public:
             else m.add("Customize…", "pen", {}, [page, id] { page->editTheme(id); })
                      ->setToolTip("Built-in themes stay as they are: this starts a theme of your own from it");
             m.add("Duplicate", "copy", {}, [page, id] { page->duplicateTheme(id); });
+            if (!custom && Glass::instance().onFor(id))
+                m.add("Remove its glass", "x", {}, [id, name] {
+                    GlassSettings g = GlassSettings::forTheme(id);
+                    g.enabled = false;
+                    Glass::instance().saveFor(id, g);
+                    toast(QStringLiteral("Glass removed from %1").arg(name), "sparkle");
+                })->setToolTip("This built-in theme kept the glass you turned on in an earlier shhh. Customize it to keep glass in a theme of your own.");
             if (custom) m.add("Rename…", "pen", {}, [page, id] { page->renameTheme(id); });
             m.add("Export…", "download", {}, [page, id] { page->exportTheme(id); });
             if (custom) {
                 m.addSeparator();
                 m.add("Delete…", "trash", {}, [page, id] { page->deleteTheme(id); }, true);
             }
-            Q_UNUSED(name);
             m.popupBelow(m_more, true);
         });
     }
@@ -291,23 +294,32 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     auto* tv = new QVBoxLayout(themes);
     tv->setContentsMargins(0, 0, 0, 0);
     tv->setSpacing(12);
-    auto* themesHead = new QHBoxLayout;
+    auto* headRow = new ResponsiveRow(420, 8);
+    auto* headLead = new QWidget;
+    auto* themesHead = new QHBoxLayout(headLead);
+    themesHead->setContentsMargins(0, 0, 0, 0);
     themesHead->setSpacing(8);
     themesHead->addWidget(new SectionLabel("Themes"));
     m_count = makeLabel("", 12, QFont::Medium, "3");
     themesHead->addWidget(m_count);
     themesHead->addStretch();
+    headRow->box()->addWidget(headLead, 1);
+    auto* headActions = new QWidget;
+    auto* themeActions = new QHBoxLayout(headActions);
+    themeActions->setContentsMargins(0, 0, 0, 0);
+    themeActions->setSpacing(8);
     auto* import = new Button("Import…", "upload", Button::Ghost, true);
     import->setObjectName("importTheme");
     import->setToolTip("Add themes from .shhhtheme files; you can also drop them here");
     connect(import, &QAbstractButton::clicked, this, [this] { importThemeFiles(); });
-    themesHead->addWidget(import);
+    themeActions->addWidget(import);
     auto* create = new Button("Create theme", "plus", Button::Secondary, true);
     create->setObjectName("createTheme");
     create->setToolTip("A new theme of your own, starting from the one in use");
     connect(create, &QAbstractButton::clicked, this, [this] { editTheme({}); });
-    themesHead->addWidget(create);
-    tv->addLayout(themesHead);
+    themeActions->addWidget(create);
+    headRow->addSide(headActions);
+    tv->addWidget(headRow);
     auto* drop = new Card(QMargins(18, 14, 18, 14), false, 0);
     drop->setObjectName("themeDropHint");
     {
@@ -488,6 +500,7 @@ bool ThemesPage::renameTheme(const QString& id, const QString& name) {
         const bool wasDirty = m_editor->dirty();
         const Palette keep = m_editor->draft();
         const QHash<int, QColor> notes = m_editor->draftNotes();
+        const GlassSettings glass = m_editor->draftGlass();
         m_editor->open(id);
         if (wasDirty) {
             for (const ThemeToken& t : Theme::tokens()) m_editor->setColor(QLatin1String(t.key), keep.*(t.member));
@@ -495,6 +508,7 @@ bool ThemesPage::renameTheme(const QString& id, const QString& name) {
             m_editor->setRadius(keep.radius);
             m_editor->setEdgeLight(keep.edgeLight);
             for (int r = 0; r < int(SyntaxRole::Count); ++r) m_editor->setNoteColor(r, notes.value(r));
+            m_editor->setGlass(glass);
         }
     }
     toast(QStringLiteral("Renamed to “%1”").arg(Theme::instance().find(id)->name), "pen");
@@ -522,12 +536,16 @@ bool ThemesPage::exportTheme(const QString& id, const QString& chosen) {
         if (path.isEmpty()) return false;
     }
     if (!path.endsWith(".shhhtheme", Qt::CaseInsensitive) && !path.endsWith(".json", Qt::CaseInsensitive)) path += ".shhhtheme";
+    const GlassSettings glass = GlassSettings::forTheme(id);
+    QString note;
+    const QJsonObject glassJson = glass == GlassSettings::defaults() ? QJsonObject() : Glass::toJson(glass, &note);
     QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly) || f.write(Theme::toFile(*p, SyntaxColors::instance().overridesFor(id))) < 0 || !f.commit()) {
+    if (!f.open(QIODevice::WriteOnly) || f.write(Theme::toFile(*p, SyntaxColors::instance().overridesFor(id), glassJson)) < 0 || !f.commit()) {
         notifyError(QStringLiteral("Couldn't write %1").arg(QFileInfo(path).fileName()));
         return false;
     }
-    toast(QStringLiteral("“%1” exported to %2").arg(p->name, QFileInfo(path).fileName()), "download");
+    if (!note.isEmpty()) notifyWarning(QStringLiteral("“%1” exported to %2. %3").arg(p->name, QFileInfo(path).fileName(), note));
+    else toast(QStringLiteral("“%1” exported to %2").arg(p->name, QFileInfo(path).fileName()), "download");
     return true;
 }
 
@@ -542,7 +560,7 @@ QStringList ThemesPage::importThemeFiles(const QStringList& chosen) {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly)) { notifyError(QStringLiteral("%1: couldn't be opened").arg(file)); continue; }
         QString why;
-        const auto theme = Theme::fromFile(f.read(2 << 20), &why);
+        const auto theme = Theme::fromFile(f.read(Theme::kMaxFileBytes + 1), &why);
         if (!theme) { notifyError(QStringLiteral("%1 wasn't imported: %2").arg(file, why)); continue; }
         Palette p = theme->palette;
         const Palette* same = nullptr;
@@ -563,6 +581,11 @@ QStringList ThemesPage::importThemeFiles(const QStringList& chosen) {
         const QString id = Theme::instance().saveCustom(p, &err);
         if (id.isEmpty()) { notifyError(QStringLiteral("%1 wasn't imported: %2").arg(file, err)); continue; }
         SyntaxColors::instance().setOverridesFor(id, theme->noteColors);
+        if (!theme->glass.isEmpty()) {
+            QString note;
+            Glass::instance().saveFor(id, Glass::fromJson(theme->glass, &note));
+            if (!note.isEmpty()) notifyWarning(QStringLiteral("%1: %2").arg(file, note));
+        }
         imported << id;
     }
     if (imported.size() == 1) toast(QStringLiteral("Imported “%1”. Pick it below to use it").arg(Theme::instance().find(imported.first())->name), "upload");

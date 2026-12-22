@@ -10,6 +10,7 @@ namespace Velocity {
 
 enum class Mode { Constant, Random, Dynamic, Curve, Sheet, Speed };
 enum class Shape { Rise, Fall, Swell, Wave };
+enum class Preset { Linear, Log, Exp, SCurve };
 struct Point {
     double x = 0;
     int v = 100;
@@ -26,6 +27,7 @@ struct Settings {
     int waveNotes = 16;
     QVector<Point> curve = defaultCurve();
     int curveEvery = 0;
+    bool curveSmooth = false;
     int speedMin = 45, speedMax = 115;
     int speedSensitivity = 50, speedResponse = 50, speedSmoothing = 40;
 
@@ -40,6 +42,12 @@ QVector<QVector<int>> resolve(const Settings& s, const Notation::Sheet& played, 
                               const Timing::SourceTiming& source, const QVector<int>& sourceIndex, quint64 seed);
 int modeAt(const Settings& s, int index, int count, quint64 seed, int previous);
 double curveAt(const QVector<Point>& points, double x);
+double curveAt(const QVector<Point>& points, double x, bool smooth);
+QVector<Point> presetCurve(Preset preset, int low, int high);
+QVector<Point> presetCurve(Preset preset, const QVector<Point>& like);
+int presetOf(const QVector<Point>& points);
+QStringList presetNames();
+QString presetName(Preset preset);
 Settings current();
 int typical(const Settings& s);
 QString dynamic(int velocity);

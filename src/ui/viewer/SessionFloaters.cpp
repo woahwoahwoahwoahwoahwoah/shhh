@@ -54,6 +54,8 @@ QFont digits(int px) {
     return f;
 }
 
+const Recording* waitingToSave() { return Recorder::instance().busy() ? nullptr : Recordings::latestUnsaved(); }
+
 class RecordButton : public Interactive {
 public:
     RecordButton() {
@@ -78,20 +80,27 @@ protected:
         const Palette& t = Theme::p();
         const auto s = Recorder::instance().state();
         const QPointF c(width() / 2.0, height() / 2.0);
-        const QColor red = t.danger;
+        const QColor away = t.dark ? QColor(Qt::black) : QColor(Qt::white);
+        const QColor fill = mix(t.accent, away, isDown() ? 0.2 : 0.1 * m_hover);
         if (s == Recorder::State::Recording) {
             const double k = 0.5 + 0.5 * std::sin(m_phase / 60.0 * 2 * 3.14159265358979);
             p.setPen(Qt::NoPen);
-            p.setBrush(withAlpha(red, 0.10 + 0.12 * k));
-            p.drawEllipse(c, 31.0, 31.0);
+            p.setBrush(withAlpha(t.accent, 0.10 + 0.10 * k));
+            p.drawEllipse(c, 28.0 + 3.0 * k, 28.0 + 3.0 * k);
+            p.setBrush(fill);
+            p.drawEllipse(c, 25.0, 25.0);
+            p.setBrush(t.onAccent);
+            p.drawRoundedRect(QRectF(c.x() - 8, c.y() - 8, 16, 16), 3.5, 3.5);
+            return;
         }
-        p.setBrush(mix(t.raised, t.hover, m_hover));
-        p.setPen(QPen(s == Recorder::State::Idle ? mix(t.borderStrong, t.borderHover, m_hover) : withAlpha(red, 0.8), 2));
-        p.drawEllipse(c, 26.0, 26.0);
+        const bool paused = s == Recorder::State::Paused;
+        p.setBrush(withAlpha(t.accent, (paused ? 0.10 : 0.05) + 0.05 * m_hover));
+        p.setPen(QPen(withAlpha(t.accent, (paused ? 0.7 : 0.28) + 0.2 * m_hover), 1.5));
+        p.drawEllipse(c, 25.0, 25.0);
         p.setPen(Qt::NoPen);
-        p.setBrush(isDown() ? mix(red, Qt::black, 0.15) : mix(red, Qt::white, 0.08 * m_hover));
-        if (s == Recorder::State::Idle) p.drawEllipse(c, 13.0, 13.0);
-        else p.drawRoundedRect(QRectF(c.x() - 10, c.y() - 10, 20, 20), 4, 4);
+        p.setBrush(fill);
+        if (paused) p.drawRoundedRect(QRectF(c.x() - 8, c.y() - 8, 16, 16), 3.5, 3.5);
+        else p.drawEllipse(c, 11.0 + m_hover, 11.0 + m_hover);
     }
 private:
     QTimer m_pulse;
@@ -101,34 +110,86 @@ private:
 class RecorderDisplay : public QWidget {
 public:
     RecorderDisplay() { setMinimumHeight(64); }
+    static QString stateText() {
+        const auto s = Recorder::instance().state();
+        return s == Recorder::State::Recording ? QStringLiteral("Recording")
+               : s == Recorder::State::Paused  ? QStringLiteral("Paused")
+               : waitingToSave()               ? QStringLiteral("Stopped")
+                                               : QStringLiteral("Ready");
+    }
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        p.setRenderHint(QPainter::TextAntialiasing);
         const Palette& t = Theme::p();
         const auto& r = Recorder::instance();
-        const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        roundRect(p, box, 10, t.dark ? mix(t.sheet, Qt::black, 0.25) : mix(t.sheet, t.raised, 0.6));
         const bool rec = r.state() == Recorder::State::Recording, paused = r.state() == Recorder::State::Paused;
-        const QColor tone = rec ? t.danger : paused ? t.warning : t.text3;
+        const Recording* kept = waitingToSave();
+        const QColor tone = rec ? t.accent : paused || kept ? t.text2 : t.text3;
+        const QRectF mark(1, 7, 9, 9);
         p.setPen(Qt::NoPen);
         p.setBrush(tone);
-        p.drawEllipse(QPointF(box.left() + 16, box.top() + 17), 3.5, 3.5);
-        QFont tag = uiFont(10, QFont::Bold);
-        tag.setLetterSpacing(QFont::AbsoluteSpacing, 1.2);
-        p.setFont(tag);
+        if (rec) p.drawEllipse(mark);
+        else if (paused) {
+            p.drawRoundedRect(QRectF(mark.left() + 0.5, mark.top(), 3, 9), 1, 1);
+            p.drawRoundedRect(QRectF(mark.left() + 5.5, mark.top(), 3, 9), 1, 1);
+        } else if (kept) p.drawRoundedRect(mark.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
+        else {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(tone, 1.5));
+            p.drawEllipse(mark.adjusted(0.75, 0.75, -0.75, -0.75));
+        }
+        p.setFont(uiFont(12, QFont::DemiBold));
         p.setPen(tone);
-        const QString state = rec ? QStringLiteral("REC") : paused ? QStringLiteral("PAUSED") : QStringLiteral("READY");
-        p.drawText(QRectF(box.left() + 26, box.top() + 8, 120, 18), Qt::AlignVCenter | Qt::AlignLeft, state);
-        p.setFont(uiFont(11, QFont::Medium));
+        p.drawText(QRectF(17, 2, 120, 19), Qt::AlignVCenter | Qt::AlignLeft, stateText());
+        p.setFont(uiFont(12));
         p.setPen(t.text3);
-        const int n = r.noteCount();
-        p.drawText(QRectF(box.left() + 12, box.top() + 8, box.width() - 24, 18), Qt::AlignVCenter | Qt::AlignRight,
-                   r.busy() ? QStringLiteral("%1 note%2").arg(n).arg(n == 1 ? "" : "s") : QStringLiteral("shhh + your keys"));
-        p.setFont(digits(26));
-        p.setPen(r.busy() ? t.text : t.text2);
-        p.drawText(QRectF(box.left() + 14, box.top() + 26, box.width() - 28, box.height() - 30), Qt::AlignVCenter | Qt::AlignLeft, timerText(r.elapsedMs()));
+        const int n = kept ? int(kept->notes.size()) : r.noteCount();
+        p.drawText(QRectF(0, 2, width() - 2, 19), Qt::AlignVCenter | Qt::AlignRight,
+                   r.busy() || kept ? QStringLiteral("%1 note%2").arg(n).arg(n == 1 ? "" : "s") : QStringLiteral("shhh and your keys"));
+        p.setFont(digits(30));
+        p.setPen(rec ? t.text : paused || kept ? t.text2 : t.text3);
+        p.drawText(QRectF(0, 22, width(), height() - 22), Qt::AlignVCenter | Qt::AlignLeft, timerText(kept ? kept->duration : r.elapsedMs()));
     }
+};
+
+class RecorderPill : public Button {
+public:
+    RecorderPill(const QString& text, const QString& icon, bool filled) : Button(text, icon, filled ? Primary : Secondary, true), m_filled(filled) {
+        m_height = 30;
+        m_font = uiFont(12, filled ? QFont::DemiBold : QFont::Medium);
+        updateGeometry();
+    }
+    QSize sizeHint() const override {
+        return {QFontMetrics(m_font).horizontalAdvance(text()) + 16 + 6 + 26, m_height};
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        begin(p);
+        const Palette& t = Theme::p();
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const double round = r.height() / 2;
+        const QColor away = t.dark ? QColor(Qt::black) : QColor(Qt::white);
+        const QColor ink = m_filled ? t.onAccent : mix(t.accent, t.text, 0.3);
+        if (m_filled) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(mix(t.accent, away, isDown() ? 0.2 : 0.1 * m_hover));
+        } else {
+            p.setPen(QPen(withAlpha(t.accent, 0.22 + 0.16 * m_hover), 1));
+            p.setBrush(withAlpha(t.accent, 0.08 + 0.06 * m_hover + (isDown() ? 0.05 : 0.0)));
+        }
+        p.drawRoundedRect(r, round, round);
+        p.setFont(m_font);
+        const int tw = QFontMetrics(m_font).horizontalAdvance(text());
+        const double x = (width() - (16 + 6 + tw)) / 2.0;
+        Icons::draw(p, m_icon, ink, x, (height() - 16) / 2.0, 16, 1.8);
+        p.setPen(ink);
+        p.drawText(QRectF(x + 22, 0, tw + 2, height()), Qt::AlignVCenter, text());
+    }
+private:
+    bool m_filled;
 };
 
 class ActivityMeter : public QWidget {
@@ -159,16 +220,14 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
         const int n = int(m_levels.size());
-        const double gap = 2, w = (width() - gap * (n - 1)) / n;
+        const double gap = 4, w = (width() - gap * (n - 1)) / n;
         const bool live = Recorder::instance().state() == Recorder::State::Recording;
         for (int i = 0; i < n; ++i) {
             const double l = m_levels[size_t(i)];
             const double h = 3 + (height() - 3) * l;
-            const QRectF bar(i * (w + gap), height() - h, w, h);
-            QColor c = l > 0.75 ? t.danger : l > 0.35 ? t.warning : (live ? t.success : t.text3);
-            c.setAlphaF(l > 0 ? 0.55 + 0.45 * l : (live ? 0.35 : 0.22));
+            const QRectF bar(i * (w + gap), (height() - h) / 2, w, h);
             p.setPen(Qt::NoPen);
-            p.setBrush(c);
+            p.setBrush(withAlpha(t.accent, l > 0 ? 0.45 + 0.55 * l : live ? 0.32 : 0.14));
             p.drawRoundedRect(bar, 1.5, 1.5);
         }
     }
@@ -179,9 +238,9 @@ private:
 }
 
 void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
-    body->setSpacing(8);
+    body->setSpacing(10);
     auto* top = new QHBoxLayout;
-    top->setSpacing(12);
+    top->setSpacing(14);
     auto* record = new RecordButton;
     record->setObjectName("recorderRecord");
     auto* display = new RecorderDisplay;
@@ -193,9 +252,10 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     meter->setObjectName("recorderMeter");
     body->addWidget(meter);
     auto* row = new QHBoxLayout;
-    row->setSpacing(4);
-    auto* pause = new Button(QStringLiteral("Pause"), "pause", Button::Ghost, true);
+    row->setSpacing(10);
+    auto* pause = new RecorderPill(QStringLiteral("Resume"), "play", false);
     pause->setObjectName("recorderPause");
+    pause->setFixedWidth(pause->sizeHint().width());
     auto* last = makeLabel({}, 11, QFont::Normal, "3");
     last->setObjectName("recorderInfo");
     last->setFont(sheetFont(11));
@@ -203,14 +263,16 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
     auto* list = new Button(QStringLiteral("Recordings"), "list", Button::Ghost, true);
     list->setObjectName("recorderRecordings");
     list->setToolTip(QStringLiteral("Recordings: listen, open, make sheets, delete"));
-    auto* saveSheet = new Button(QStringLiteral("Save sheet"), "sheets", Button::Primary, true);
+    list->setAccessibleName(QStringLiteral("Recordings"));
+    auto* saveSheet = new RecorderPill(QStringLiteral("Save sheet"), "sheets", true);
     saveSheet->setObjectName("recorderSaveSheet");
     saveSheet->setToolTip(QStringLiteral("Make the latest recording a sheet, under a name you choose"));
     saveSheet->hide();
     auto* pendingName = new ElidedLabel;
     pendingName->setObjectName("recorderUnsaved");
-    pendingName->setElideMode(Qt::ElideMiddle);
-    pendingName->setFont(uiFont(11));
+    pendingName->setElideMode(Qt::ElideRight);
+    pendingName->setFont(uiFont(12));
+    pendingName->setProperty("tone", "2");
     pendingName->setMinimumWidth(30);
     pendingName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     pendingName->hide();
@@ -228,11 +290,12 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
         if (const Recording* r = Recordings::latestUnsaved()) Recordings::saveSheet(w, r->id);
     });
     auto keys = std::make_shared<QString>();
-    auto sync = [record, display, pause, last, keys, saveSheet, pendingName] {
+    auto sync = [record, display, pause, last, keys, saveSheet, pendingName, list] {
         const auto& r = Recorder::instance();
         record->sync();
         display->update();
-        const Recording* pending = r.busy() ? nullptr : Recordings::latestUnsaved();
+        display->setAccessibleName(RecorderDisplay::stateText());
+        const Recording* pending = waitingToSave();
         pause->setVisible(!pending);
         saveSheet->setVisible(pending);
         pause->setEnabled(r.busy());
@@ -240,8 +303,10 @@ void buildRecorderFloater(FloaterWindow* w, QVBoxLayout* body) {
         pause->setIconName(r.state() == Recorder::State::Paused ? "play" : "pause");
         last->setVisible(!pending);
         pendingName->setVisible(pending);
+        list->setText(pending ? QString() : QStringLiteral("Recordings"));
+        list->updateGeometry();
         if (pending) {
-            pendingName->setFullText(QStringLiteral("“%1” · not a sheet yet").arg(pending->name));
+            pendingName->setFullText(pending->name);
             pendingName->setToolTip(QStringLiteral("“%1” is kept in Recordings, not yet a sheet").arg(pending->name));
             return;
         }

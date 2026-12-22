@@ -57,6 +57,9 @@ void Job::work() {
 
     set(Step::Listen, StageState::Running);
     Hearing hearing;
+    ears.setWatcher({[this] { return wantsDraft(); }, [this, advanced](const Heard& heard, const Activations& so) {
+        showDraft([&] { return (advanced ? choose(heard, so, m_settings) : findNotes(so, m_settings)).notes; });
+    }});
     QElapsedTimer clock;
     clock.start();
     const bool ok = ears.listen(m_path, &hearing, &err, [&](double heard, double total) {

@@ -48,6 +48,28 @@ StageState Reading::state(int s) const { QMutexLocker l(&m_lock); return m_state
 QString Reading::detail(int s) const { QMutexLocker l(&m_lock); return m_details.value(s); }
 QString Reading::error() const { QMutexLocker l(&m_lock); return m_error; }
 
+QString Reading::draft() const { QMutexLocker l(&m_lock); return m_draft; }
+int Reading::draftNotes() const { QMutexLocker l(&m_lock); return m_draftNotes; }
+
+bool Reading::wantsDraft() const { return m_watched && !m_cancel && (!m_drafted.isValid() || m_drafted.elapsed() >= m_draftWait); }
+
+void Reading::showDraft(const std::function<QVector<Note>()>& find) {
+    QElapsedTimer cost;
+    cost.start();
+    Transcription t;
+    t.notes = find();
+    for (const Note& n : t.notes) t.duration = std::max(t.duration, n.end);
+    const QString text = written(t, m_record, m_settings).text;
+    {
+        QMutexLocker l(&m_lock);
+        m_draft = text;
+        m_draftNotes = int(t.notes.size());
+    }
+    m_draftWait = std::max<qint64>(500, cost.elapsed() * 20);
+    m_drafted.start();
+    notify(true);
+}
+
 double Reading::progress() const {
     QMutexLocker l(&m_lock);
     double done = 0, all = 0;
@@ -116,6 +138,9 @@ bool Reading::begin(const QString& path, const Settings& settings, QString* erro
     m_record.format = fi.suffix().toUpper() + (isVideoExtension(fi.suffix()) ? QStringLiteral(" video") : QString());
     for (int i = 0; i < m_steps.size(); ++i) { m_states[i] = StageState::Pending; m_details[i].clear(); m_parts[i] = 0; }
     m_error.clear();
+    m_draft.clear();
+    m_draftNotes = 0;
+    m_drafted.invalidate();
     m_cancel = false;
     m_ok = false;
     m_running = true;

@@ -132,6 +132,13 @@ void Tray::rebuildMenu() {
     m_menu->addWidget(header());
     m_menu->addSeparator();
     m_menu->add("Open shhh", "arrow-up-right", {}, [this] { emit openWindow(); });
+    {
+        const bool compact = Paths::settings().value(QStringLiteral("window/compact"), false).toBool();
+        m_menu->add(compact ? "Full window" : "Compact window", compact ? "expand" : "compact", {}, [this, compact] {
+            emit openWindow();
+            emit Bus::instance().setCompactWindow(!compact);
+        });
+    }
     m_menu->addSeparator();
 
     const QString keys = Preferences::instance().keyNames(Preferences::Action::Trigger, QStringLiteral(" / "));
@@ -181,13 +188,13 @@ void Tray::rebuildMenu() {
     for (const auto m : {Autoplayer::Mode::Manual, Autoplayer::Mode::Automatic, Autoplayer::Mode::Natural})
         modes->add(Preferences::modeName(m), ap.mode() == m ? "check" : QString(), {}, [m] { Autoplayer::instance().setMode(m); });
     m_menu->addMenu(modes);
-    const bool floatingOpen = FloatingViewers::instance().count() > 0;
-    m_menu->add(floatingOpen ? "Close floating viewer" : "Floating viewer", "window", {}, [floatingOpen] {
+    const bool floatingOpen = !VisualViewers::all().isEmpty();
+    m_menu->add(floatingOpen ? "Close the Visual Viewer floater" : "Visual Viewer floater", "eye", {}, [floatingOpen] {
         if (floatingOpen) emit Bus::instance().closeFloatingViewer();
         else emit Bus::instance().openFloatingViewer();
     });
     if (FloatingSettings::load().clickThrough)
-        m_menu->add("Floating viewer: take clicks again", "window", {}, [] {
+        m_menu->add("Visual Viewer floater: take clicks again", "eye", {}, [] {
             FloatingSettings f = FloatingSettings::load();
             f.clickThrough = false;
             f.save();

@@ -22,6 +22,8 @@ WindowInfo foreground();
 QString foregroundExe();
 QString processName(quint32 pid);
 bool foregroundIsSelf();
+WindowInfo behind(quintptr self, const QString& preferExe = {});
+bool handBack(quintptr self, const QString& preferExe = {});
 }
 
 class KeyListener : public QObject {
@@ -67,6 +69,10 @@ public:
     std::atomic<bool> noDoubles{false};
     void releaseHeld(quint64 generation, const QString& only = {});
     void releaseAll();
+    void setPedal(quint32 vk);
+    quint32 pedalKey() const { return m_pedalVk; }
+    std::atomic<bool> pedalHeld{false};
+    QStringList pedalLog;
     void flush() { deliver(); }
     int keysDown() const { return m_count; }
     static constexpr int kHeldLimitMs = 120000;
@@ -81,7 +87,7 @@ signals:
 private:
     KeySender() = default;
     ~KeySender() override;
-    struct Event { enum Kind { Down, Up, Sent } kind; QString keys; qint64 atUs; };
+    struct Event { enum Kind { Down, Up, Sent, Pedal } kind; QString keys; qint64 atUs; };
     void report(Event::Kind kind, const QString& keys);
     void deliver();
     QMutex m_mutex;
@@ -101,6 +107,8 @@ private:
     QHash<quint16, QChar> m_downChar;
     QHash<QChar, quint64> m_simDown;
     quint64 m_generation = 0;
+    quint32 m_pedalVk = 0;
+    quint16 m_pedalScan = 0;
     std::atomic<int> m_count{0};
     static int waitFor(int key, int holdMs, const QVector<int>& each);
     void liftKey(quint16 scan);

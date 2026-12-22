@@ -32,84 +32,30 @@ int positionOf(int x, int y) {
 }
 }
 
-GlassPreview::GlassPreview(QWidget* parent) : QWidget(parent) {
-    setObjectName("glassPreview");
-    setMinimumSize(240, 150);
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(190);
-    auto repaint = [this] { update(); };
-    connect(&Glass::instance(), &Glass::changed, this, repaint);
-    connect(&Glass::instance(), &Glass::frameChanged, this, repaint);
-    connect(&Theme::instance(), &Theme::changed, this, repaint);
+QString GlassSection::named(const char* name) { return QStringLiteral("editor-") + QLatin1String(name); }
+
+void GlassSection::change(const GlassSettings& s, bool moving) {
+    if (s == m_now && moving) return;
+    m_now = s;
+    if (edited) edited(s, moving);
+    sync();
 }
 
-void GlassPreview::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    Glass& g = Glass::instance();
-    const Palette& in = Theme::instance().base();
-    const Palette t = g.adjust(in);
-    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    using Layer = Glass::Layer;
-    g.paintSample(p, r, 10, rect(), in, in.bg, Layer::Chrome);
-    auto control = [&](const QColor& c) { return g.tint(c, Layer::Control, in); };
-    const double side = std::min(120.0, width() * 0.24);
-    for (int i = 0; i < 5; ++i) {
-        const QRectF item(12, 34 + i * 22, side - 24, 14);
-        if (i == 1) roundRect(p, item.adjusted(-4, -4, 4, 4), 6, control(t.raised));
-        p.fillRect(QRectF(item.left(), item.center().y() - 2, item.width() * (0.5 + 0.08 * (i % 3)), 4), withAlpha(i == 1 ? t.text : t.text2, 0.8));
-    }
-    p.fillRect(QRectF(12, 14, 34, 6), withAlpha(t.accent, 0.9));
-    const QRectF ws(side, 10, width() - side - 10, height() - 20);
-    roundRect(p, ws, 9, g.tint(t.sheet, Layer::Workspace, in), t.border);
-    const double cw = (ws.width() - 36) / 2;
-    for (int i = 0; i < 2; ++i) {
-        const QRectF card(ws.left() + 12 + i * (cw + 12), ws.top() + 34, cw, ws.height() - 46);
-        roundRect(p, card, 8, g.tint(t.panel, Layer::Card, in), t.border);
-        if (t.edgeLight > 0) {
-            p.save();
-            p.setClipRect(QRectF(card.left(), card.top(), card.width(), 6));
-            roundRect(p, card, 8, QColor(), withAlpha(Qt::white, t.edgeLight));
-            p.restore();
-        }
-        p.fillRect(QRectF(card.left() + 12, card.top() + 14, card.width() * 0.5, 6), withAlpha(t.text, 0.9));
-        for (int l = 0; l < 3; ++l)
-            p.fillRect(QRectF(card.left() + 12, card.top() + 32 + l * 13, card.width() * (0.7 - 0.12 * l), 4), withAlpha(t.text2, 0.7));
-        roundRect(p, QRectF(card.left() + 12, card.bottom() - 26, 50, 16), 5, t.accent);
-        roundRect(p, QRectF(card.left() + 68, card.bottom() - 26, 42, 16), 5, control(t.raised), t.borderStrong);
-    }
-    p.fillRect(QRectF(ws.left() + 14, ws.top() + 14, ws.width() * 0.3, 7), withAlpha(t.text, 0.95));
-    if (const QRectF menu(ws.right() - 112, ws.top() + 12, 100, 74); ws.width() > 260) {
-        g.paintSample(p, menu, 8 * t.radius, rect(), in, in.menu, Layer::Floating);
-        roundRect(p, menu, 8, QColor(), t.borderStrong);
-        roundRect(p, QRectF(menu.left() + 5, menu.top() + 6, menu.width() - 10, 18), 5, t.hover);
-        for (int i = 0; i < 3; ++i)
-            p.fillRect(QRectF(menu.left() + 13, menu.top() + 13 + i * 21, 58 - 12 * i, 4), withAlpha(i ? t.text2 : t.text, 0.85));
-    }
-    roundRect(p, r, 10, QColor(), t.borderStrong);
-    if (!g.active()) {
-        const QString note = QStringLiteral("Preview · Glass is off");
-        p.setFont(uiFont(11, QFont::Medium));
-        const QRectF pill(width() - 10 - p.fontMetrics().horizontalAdvance(note) - 16, height() - 30, p.fontMetrics().horizontalAdvance(note) + 16, 20);
-        roundRect(p, pill, 10, withAlpha(t.menu, 0.92), t.borderStrong);
-        p.setPen(t.text2);
-        p.drawText(pill, Qt::AlignCenter, note);
-    }
+void GlassSection::setValue(const GlassSettings& now, const GlassSettings& saved, Glass* look) {
+    m_now = now;
+    m_saved = saved;
+    m_look = look;
+    sync();
 }
 
-QString GlassSection::named(const char* name) const {
-    return m_place == Place::Editor ? QStringLiteral("editor-") + QLatin1String(name) : QString::fromLatin1(name);
-}
-
-GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_place(place) {
+GlassSection::GlassSection(QWidget* parent) : QWidget(parent) {
     setObjectName(named("glassSettings"));
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* group = new SettingsGroup("Glass and background");
     v->addWidget(group);
-    Glass& g = Glass::instance();
-    const GlassSettings s = g.settings();
+    const GlassSettings s = m_now;
     auto heading = [group](const QString& text) {
         auto* box = new QWidget;
         auto* bv = new QVBoxLayout(box);
@@ -121,27 +67,19 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
 
     m_enabled = new Toggle(s.enabled);
     m_enabled->setObjectName(named("glassEnabled"));
-    connect(m_enabled, &QAbstractButton::toggled, this, [](bool on) {
-        GlassSettings n = Glass::instance().settings();
+    connect(m_enabled, &QAbstractButton::toggled, this, [this](bool on) {
+        GlassSettings n = m_now;
         n.enabled = on;
-        Glass::instance().setSettings(n);
-        toast(on ? QStringLiteral("Glass on") : QStringLiteral("Glass off"), "sparkle");
+        change(n);
     });
-    group->add(new SettingRow("Glass", place == Place::Editor
-        ? "Goes with the theme you use: saving and using this theme keeps it as set here, using another theme turns it off, and coming "
-          "back turns it on again. Off by default."
-        : "Surfaces turn see-through over a backdrop: your picture, or the theme's own colors. It stays with this theme: switching to another "
-          "theme turns it off, and switching back turns it on again. Off by default.", m_enabled));
+    group->add(new SettingRow("Glass", "Part of this theme, like its colors: save the theme to keep it. Every theme has its own glass. "
+                                       "Off by default.", m_enabled));
 
     {
         auto* box = new QWidget;
         auto* bv = new QVBoxLayout(box);
         bv->setContentsMargins(20, 6, 20, 12);
         bv->setSpacing(8);
-        if (place == Place::Settings) {
-            m_preview = new GlassPreview;
-            bv->addWidget(m_preview);
-        }
         auto* note = makeLabel(QStringLiteral("The glass shows shhh's own backdrop: your picture or the theme's colors. Menus, notifications, the Control Panel and "
                                               "floaters carry their own piece of it, so whatever is behind them never shows through their text. Other apps "
                                               "aren't shown behind shhh, and the sheet and note editors stay solid."),
@@ -162,10 +100,9 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
             chip->setToolTip(QString::fromUtf8(look.description));
             const int i = int(m_looks.size());
             connect(chip, &QAbstractButton::clicked, this, [this, i] {
-                GlassSettings n = Glass::instance().settings();
+                GlassSettings n = m_now;
                 n.use(GlassSettings::looks()[i]);
-                Glass::instance().setSettings(n);
-                sync();
+                change(n);
             });
             m_looks << chip;
             flow->add(chip);
@@ -187,7 +124,7 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
     const GlassSettings d = GlassSettings::defaults();
     auto slider = [this, group](const char* key, const QString& title, const QString& description, int GlassSettings::* member,
                                 int lo, int hi, int step, int def) {
-        auto* bar = new Slider(lo, hi, Glass::instance().settings().*member, step);
+        auto* bar = new Slider(lo, hi, m_now.*member, step);
         bar->setObjectName(named(key));
         bar->setAccessibleName(title);
         bar->setDefaultValue(def);
@@ -197,15 +134,15 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         number->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         auto show = [number](int v) { number->setText(QStringLiteral("%1%").arg(v)); };
         show(bar->value());
-        connect(bar, &Slider::valueChanged, this, [member, show](int value) {
+        connect(bar, &Slider::valueChanged, this, [this, member, show](int value) {
             show(value);
-            GlassSettings n = Glass::instance().settings();
+            GlassSettings n = m_now;
             n.*member = value;
-            Glass::instance().setSettings(n, true);
+            change(n, true);
         });
-        connect(bar, &Slider::committed, this, [] { Glass::instance().commit(); });
-        m_syncers << [bar, member, show] {
-            const int v = Glass::instance().settings().*member;
+        connect(bar, &Slider::committed, this, [this] { if (settled) settled(); });
+        m_syncers << [this, bar, member, show] {
+            const int v = m_now.*member;
             bar->setValue(v, false);
             show(v);
         };
@@ -230,20 +167,23 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
 
     heading("Background");
     {
-        auto* controls = new QWidget;
-        auto* h = new QHBoxLayout(controls);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
+        auto* controls = new ChipFlow;
+        controls->setOneRowHint(true);
+        controls->setSpacing(8, 8);
         auto* choose = new Button(QStringLiteral("Choose picture…"), "image", Button::Secondary, true);
         choose->setObjectName(named("glassChoosePicture"));
         connect(choose, &QAbstractButton::clicked, this, &GlassSection::choosePicture);
         auto* remove = new Button(QStringLiteral("Remove"), "x", Button::Ghost, true);
         remove->setObjectName(named("glassRemovePicture"));
         remove->setToolTip(QStringLiteral("Back to the theme's own colors (your original file isn't touched)"));
-        connect(remove, &QAbstractButton::clicked, this, [] { Glass::instance().clearPicture(); });
+        connect(remove, &QAbstractButton::clicked, this, [this] {
+            GlassSettings n = m_now;
+            n.picture.clear();
+            change(n);
+        });
         m_remove = remove;
-        h->addWidget(choose);
-        h->addWidget(remove);
+        controls->add(choose);
+        controls->add(remove);
         auto* row = new SettingRow("Background picture", "PNG, JPEG, WebP or GIF (an animated GIF moves). shhh keeps a copy of its own.", controls);
         m_pictureInfo = row->descriptionLabel();
         m_pictureInfo->setObjectName(named("glassPictureInfo"));
@@ -256,20 +196,20 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         m_fit->setObjectName(named("glassFit"));
         m_fit->setOptionTips({"Covers the window; what doesn't fit its shape is past the edges", "The whole picture shows, its own colors carried on around it",
                               "At its own size in the middle, or smaller where the window is smaller"});
-        connect(m_fit, &SegmentedControl::changed, this, [](int i) {
-            GlassSettings n = Glass::instance().settings();
+        connect(m_fit, &SegmentedControl::changed, this, [this](int i) {
+            GlassSettings n = m_now;
             n.fit = GlassSettings::Fit(i);
-            Glass::instance().setSettings(n);
+            change(n);
         });
         m_position = new Dropdown(kPositions, kPositions.value(positionOf(s.focusX, s.focusY)));
         m_position->setObjectName(named("glassPosition"));
         m_position->setToolTip(QStringLiteral("The part of the picture kept in view"));
         connect(m_position, &Dropdown::changed, this, [this] {
-            GlassSettings n = Glass::instance().settings();
+            GlassSettings n = m_now;
             const auto f = focusOf(m_position->currentIndex());
             n.focusX = f.first;
             n.focusY = f.second;
-            Glass::instance().setSettings(n);
+            change(n);
         });
         controls->add(m_fit);
         controls->add(m_position);
@@ -291,10 +231,10 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
     {
         m_animate = new Toggle(s.animate);
         m_animate->setObjectName(named("glassAnimate"));
-        connect(m_animate, &QAbstractButton::toggled, this, [](bool on) {
-            GlassSettings n = Glass::instance().settings();
+        connect(m_animate, &QAbstractButton::toggled, this, [this](bool on) {
+            GlassSettings n = m_now;
             n.animate = on;
-            Glass::instance().setSettings(n);
+            change(n);
         });
         auto* row = new SettingRow("Animate the GIF",
             "It moves only while shhh is in front (it holds still behind your game, sparing the processor), at most about 12 frames a second.", m_animate);
@@ -302,26 +242,28 @@ GlassSection::GlassSection(Place place, QWidget* parent) : QWidget(parent), m_pl
         group->add(row);
     }
 
-    auto* reset = new Button(QStringLiteral("Reset glass"), "undo", Button::Secondary, true);
-    reset->setObjectName(named("glassReset"));
-    connect(reset, &QAbstractButton::clicked, this, [this] {
-        if (!Library::confirm(this, QStringLiteral("Reset glass"), QStringLiteral("Put Glass back as it came?"),
-                              QStringLiteral("Glass turns off, every setting returns to its default and the background picture is removed "
-                                             "(shhh's copy; your original isn't touched). Your theme stays as it is."),
-                              QStringLiteral("Reset")))
-            return;
-        Glass::instance().reset();
-        toast(QStringLiteral("Glass reset"), "undo");
-    });
-    group->add(new SettingRow("Reset", "Every Glass setting back to its default, and no picture.", reset));
-
-    connect(&Glass::instance(), &Glass::changed, this, [this] { if (isVisible()) sync(); });
+    {
+        auto* buttons = new ChipFlow;
+        buttons->setOneRowHint(true);
+        buttons->setSpacing(8, 8);
+        auto* back = new Button(QStringLiteral("Back to saved"), "undo", Button::Ghost, true);
+        back->setObjectName(named("glassBackToSaved"));
+        back->setToolTip(QStringLiteral("The glass as this theme was last saved"));
+        connect(back, &QAbstractButton::clicked, this, [this] {
+            if (backToSaved) backToSaved();
+            else change(m_saved);
+        });
+        m_back = back;
+        auto* reset = new Button(QStringLiteral("Reset glass"), "undo", Button::Secondary, true);
+        reset->setObjectName(named("glassReset"));
+        reset->setToolTip(QStringLiteral("Glass off, every setting at its default and no picture, until you save or discard"));
+        connect(reset, &QAbstractButton::clicked, this, [this] { change(GlassSettings::defaults()); });
+        buttons->add(back);
+        buttons->add(reset);
+        group->add(new SettingRow("Reset", "Every Glass setting back to its default, and no picture. Like any change, it's kept only when you save the theme.",
+                                  buttons));
+    }
     sync();
-}
-
-void GlassSection::showEvent(QShowEvent* e) {
-    sync();
-    QWidget::showEvent(e);
 }
 
 void GlassSection::choosePicture() {
@@ -332,17 +274,18 @@ void GlassSection::choosePicture() {
                                             QStandardPaths::writableLocation(QStandardPaths::PicturesLocation), Glass::fileFilter());
     if (path.isEmpty()) return;
     QString err;
-    if (!Glass::instance().setPicture(path, &err)) { notifyError(err); return; }
-    if (!Glass::instance().active()) {
-        toast(QStringLiteral("Picture chosen: turn Glass on to see it behind shhh"), "image");
-        return;
-    }
-    toast(QStringLiteral("Background picture set"), "image");
+    const QString name = Glass::importPicture(path, &err);
+    if (name.isEmpty()) { notifyError(err); return; }
+    GlassSettings n = m_now;
+    n.picture = name;
+    n.focusX = n.focusY = 50;
+    n.scale = 100;
+    change(n);
+    if (!n.enabled) toast(QStringLiteral("Picture chosen: turn Glass on to see it"), "image");
 }
 
 void GlassSection::sync() {
-    Glass& g = Glass::instance();
-    const GlassSettings& s = g.settings();
+    const GlassSettings& s = m_now;
     m_enabled->setCheckedSilently(s.enabled);
     m_fit->setIndex(int(s.fit), false);
     m_position->setCurrent(kPositions.value(positionOf(s.focusX, s.focusY)), false);
@@ -357,12 +300,15 @@ void GlassSection::sync() {
     say(m_lookNote, look >= 0 ? QString::fromUtf8(GlassSettings::looks()[look].description) : QStringLiteral("Your own mix. A look replaces the sliders' values, not your picture."));
     const bool picture = !s.picture.isEmpty();
     m_remove->setVisible(picture);
-    QString info = g.pictureInfo();
-    if (!g.pictureNote().isEmpty() && !info.contains(g.pictureNote())) info += QStringLiteral(": ") + g.pictureNote();
+    m_back->setVisible(m_now != m_saved);
+    QString info = m_pictureInfo->text();
+    if (m_look && picture) {
+        info = m_look->pictureInfo();
+        if (!m_look->pictureNote().isEmpty() && !info.contains(m_look->pictureNote())) info += QStringLiteral(": ") + m_look->pictureNote();
+    }
     say(m_pictureInfo, picture ? info : QStringLiteral("PNG, JPEG, WebP or GIF (an animated GIF moves). shhh keeps a copy of its own. "
                                                           "Placement, scale, blur and dimming are for a picture."));
     for (QWidget* row : m_pictureRows) row->setEnabled(picture && s.enabled);
     for (QWidget* row : m_glassRows) row->setEnabled(s.enabled);
-    m_animateRow->setVisible(g.animatedPicture());
-    if (m_preview) m_preview->update();
+    if (m_look || !picture) m_animateRow->setVisible(m_look && picture && m_look->animatedPicture());
 }

@@ -673,6 +673,51 @@ static void testSheetLibraryCore(const QString& tmp) {
         lib.load();
         CHECK(lib.loaded() && int(lib.entries().size()) == total);
     }
+    {
+        section("Sheet Library: the first start reads the Trello boards before shhh opens, and later starts download nothing");
+        const QString folder = lib.folder(), aside = folder + "-aside";
+        lib.forget();
+        CHECK(QDir().rename(folder, aside));
+        lib.setAutoRefresh(true);
+        SplashWindow splash;
+        splash.show();
+        int before = fake.requests;
+        CHECK(splash.waitForLibrary(8000, 8000));
+        CHECK(lib.loaded() && !lib.busy() && !lib.needsFirstRead() && lib.find("AAAAAAAA/a1") && fake.requests > before);
+        before = fake.requests;
+        CHECK(splash.waitForLibrary(8000, 8000) && fake.requests == before);
+        lib.forget();
+        CHECK(splash.waitForLibrary(8000, 8000) && fake.requests == before && lib.find("AAAAAAAA/a1"));
+        lib.forget();
+        QDir(folder).removeRecursively();
+        SheetLibrary::fetch = [](const Http::Request&) {
+            Http::Response r;
+            r.error = QStringLiteral("No connection");
+            return r;
+        };
+        CHECK(!splash.waitForLibrary(8000, 8000));
+        CHECK(lib.loaded() && !lib.busy() && lib.lastSummary().offline && lib.needsFirstRead());
+        useFake(&fake);
+        fake.delayMs = 1200;
+        CHECK(!splash.waitForLibrary(200, 200) && lib.busy() && splash.isVisible());
+        fake.delayMs = 0;
+        CHECK(lib.waitIdle(20000) && !lib.needsFirstRead() && lib.find("AAAAAAAA/a1"));
+        lib.forget();
+        QDir(folder).removeRecursively();
+        lib.setAutoRefresh(false);
+        before = fake.requests;
+        CHECK(splash.waitForLibrary(8000, 8000) && fake.requests == before && !lib.busy());
+        splash.setStatus("Getting the Sheet Library. The first time takes a few minutes");
+        splash.setProgress("Getting sheets from Trello", 96, 227);
+        splash.wait(1200);
+        shootWidget(&splash, "splash_library");
+        splash.close();
+        lib.forget();
+        QDir(folder).removeRecursively();
+        CHECK(QDir().rename(aside, folder));
+        lib.load();
+        CHECK(int(lib.entries().size()) == total && lib.favorites() == favs);
+    }
     QFile::remove(QDir(lib.folder()).filePath("boards/AAAAAAAA.bin"));
     CHECK(lib.content("BBBBBBBB/b3").ok && !lib.content("AAAAAAAA/a6").ok);
     const int fullBefore = fake.fullFetches;

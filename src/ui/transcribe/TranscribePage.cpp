@@ -817,7 +817,7 @@ QWidget* TranscribePage::buildReview() {
         connect(exportButton, &QAbstractButton::clicked, this, [this, exportButton] {
             Menu m(this);
             const QString base = nameFor(m_score, m_record, m_settings);
-            m.add(QStringLiteral("MIDI file…"), "sound", {}, [this, base] {
+            m.add(QStringLiteral("MIDI file…"), "midi", {}, [this, base] {
                 const QString path = QFileDialog::getSaveFileName(window(), QStringLiteral("Export MIDI"), QDir(m_settings.midiFolderOrDefault()).filePath(base + QStringLiteral(".mid")),
                                                                   QStringLiteral("MIDI files (*.mid)"));
                 if (path.isEmpty()) return;

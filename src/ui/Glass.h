@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
+#include <QJsonObject>
 #include <QObject>
 #include <QPixmap>
 #include <QPointer>
@@ -13,7 +14,6 @@
 
 class QMovie;
 class QPainter;
-class QTimer;
 struct Palette;
 
 struct GlassSettings {
@@ -31,9 +31,9 @@ struct GlassSettings {
     int scale = 100;
     int focusX = 50, focusY = 50;
     bool animate = true;
-    static GlassSettings load();
+    static GlassSettings forTheme(const QString& themeId);
+    void saveFor(const QString& themeId) const;
     static GlassSettings defaults() { return {}; }
-    void save() const;
     bool operator==(const GlassSettings& o) const = default;
     struct Look { const char* name; const char* description; int overall, intensity, transparency, blur, borders, highlights, dim; };
     static const QVector<Look>& looks();
@@ -46,15 +46,23 @@ class Glass : public QObject {
 public:
     enum class Layer { Chrome, Workspace, Card, Dialog, Floating, Control };
     static Glass& instance();
+    static std::unique_ptr<Glass> sample();
+    ~Glass() override;
     const GlassSettings& settings() const { return m_s; }
     bool active() const { return m_s.enabled; }
-    void setSettings(const GlassSettings& s, bool live = false);
+    void show(const GlassSettings& s, bool moving = false);
+    void setSettings(const GlassSettings& s);
     void followTheme(const QString& themeId);
-    void carryTo(const QString& themeId);
+    void saveFor(const QString& themeId, const GlassSettings& s);
+    void forget(const QString& themeId);
+    void copyTo(const QString& fromThemeId, const QString& toThemeId);
     bool onFor(const QString& themeId) const;
     void commit();
+    void styled() { m_restylePending = false; }
     void reset();
+    void prune(const QStringList& keep = {});
 
+    static QString importPicture(const QString& path, QString* error = nullptr);
     bool setPicture(const QString& path, QString* error = nullptr);
     void clearPicture();
     bool hasPicture() const;
@@ -64,6 +72,9 @@ public:
     bool moving() const;
     static QString fileFilter();
     static QImage readPicture(const QString& path, QString* error = nullptr);
+    static constexpr qint64 kMaxSharedPicture = 24ll * 1024 * 1024;
+    static QJsonObject toJson(const GlassSettings& s, QString* note = nullptr);
+    static GlassSettings fromJson(const QJsonObject& o, QString* note = nullptr);
     static QRectF placement(const QSize& image, const QSizeF& out, const GlassSettings& s, double dpr);
 
     bool covers(const QWidget* w) const;
@@ -88,8 +99,8 @@ signals:
     void frameChanged();
 
 private:
-    Glass();
-    ~Glass() override;
+    explicit Glass(bool app);
+    static QString folder();
     void load() const;
     void loadPicture();
     void stopMovie();
@@ -106,12 +117,12 @@ private:
     QColor over(const QColor& base, Layer layer, const Palette& t) const;
     void sheen(QPainter& p, const QRectF& r, double radius, const Palette& t) const;
     QWidget* home() const;
-    QString folder() const;
 
+    bool m_app = true;
+    bool m_watching = false;
     GlassSettings m_s;
     mutable bool m_loaded = false;
     bool m_restylePending = false;
-    QTimer* m_saveTimer = nullptr;
     QImage m_still;
     bool m_seeThrough = false;
     QString m_format;

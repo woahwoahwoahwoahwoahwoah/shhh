@@ -1,4 +1,6 @@
 #pragma once
+#include "ui/Glass.h"
+
 #include <QWidget>
 #include <functional>
 
@@ -7,22 +9,25 @@ class Dropdown;
 class QLabel;
 class QAbstractButton;
 class SegmentedControl;
-class Slider;
 class Toggle;
 
 class GlassSection : public QWidget {
     Q_OBJECT
 public:
-    enum class Place { Settings, Editor };
-    explicit GlassSection(Place place = Place::Settings, QWidget* parent = nullptr);
+    explicit GlassSection(QWidget* parent = nullptr);
+    void setValue(const GlassSettings& now, const GlassSettings& saved, Glass* look);
+    const GlassSettings& value() const { return m_now; }
+    std::function<void(const GlassSettings&, bool moving)> edited;
+    std::function<void()> settled;
+    std::function<void()> backToSaved;
     std::function<QString()> askPicture;
     void choosePicture();
-protected:
-    void showEvent(QShowEvent* e) override;
 private:
+    void change(const GlassSettings& s, bool moving = false);
     void sync();
-    QString named(const char* name) const;
-    Place m_place;
+    static QString named(const char* name);
+    GlassSettings m_now, m_saved;
+    Glass* m_look = nullptr;
     Toggle* m_enabled = nullptr;
     QList<Chip*> m_looks;
     QLabel* m_lookNote = nullptr;
@@ -30,19 +35,10 @@ private:
     QList<QWidget*> m_glassRows;
     QLabel* m_pictureInfo = nullptr;
     QAbstractButton* m_remove = nullptr;
+    QAbstractButton* m_back = nullptr;
     SegmentedControl* m_fit = nullptr;
     Dropdown* m_position = nullptr;
-    Slider* m_scale = nullptr;
     Toggle* m_animate = nullptr;
     QWidget* m_animateRow = nullptr;
-    QWidget* m_preview = nullptr;
     QList<std::function<void()>> m_syncers;
-};
-
-class GlassPreview : public QWidget {
-public:
-    explicit GlassPreview(QWidget* parent = nullptr);
-    QSize sizeHint() const override { return {420, 190}; }
-protected:
-    void paintEvent(QPaintEvent*) override;
 };

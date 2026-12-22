@@ -33,7 +33,8 @@ QVector<Topic> topics() {
                         "<b>Piano Visualizer</b> and <b>Note Configuration</b>; your sheets in the <b>Sheet Library</b>, <b>Sheets</b> "
                         "and <b>Collections</b>; the four <b>Transcribe</b> tools; <b>Playback History</b> and <b>Statistics</b>; then "
                         "<b>Settings</b>.</p><p><b>Ctrl+K</b> opens the command palette, which finds and runs anything. Ctrl+1 … Ctrl+9 "
-                        "open the pages in order, Ctrl+0 Settings.</p>")},
+                        "open the pages in order, Ctrl+0 Settings.</p><p>The window can be as small as 520 × 400. In a narrow window the "
+                        "sidebar shows icons, and when you open it, it slides over the page until you pick a page or click beside it.</p>")},
         {start, QStringLiteral("The Autoplayer and its tabs"),
          QStringLiteral("<p>The <b>Autoplayer</b> is where sheets are played. On the left, the player: the mode (Automatic, Manual, "
                         "Natural), Start, Pause and Stop, the timeline, and the sheet in a <b>Partial</b> or <b>Full</b> view. On the "
@@ -92,12 +93,13 @@ QVector<Topic> topics() {
                         "<b>Auto Resume</b>, it goes on once your game is back in front.</p>")},
 
         {session, QStringLiteral("The Session box"),
-         QStringLiteral("<p>Beside the player in the Autoplayer, in five tabs, each in groups:</p><ul>"
+         QStringLiteral("<p>Beside the player in the Autoplayer, in five tabs. Each tab has its settings in boxes, with a short "
+                        "description under each one; point at a name to read more:</p><ul>"
                         "<li><b>Playing</b>: Hold \\ to play, Play with any keys, 88 Keys, No Doubles and, in Manual Mode, Key presses; then Note "
-                        "Configuration (configured, or the original timing: the sheet as written); the playback profile last</li>"
-                        "<li><b>Sound</b>: speed (a slider), tempo, then Pitch: transpose, octave and Smart Transpose</li>"
+                        "Configuration (configured, or original: the sheet as written); the playback profile last</li>"
+                        "<li><b>Sound</b>: speed (a slider), tempo, then Pitch: transpose, octave and Smart Transpose, then Sustain</li>"
                         "<li><b>MIDI</b>: MIDI devices (with Bridge MIDI to QWERTY), MIDI playback (Keep MIDI Playing, "
-                        "velocity), MIDI Sustain and MIDI tracks</li>"
+                        "velocity) and MIDI tracks</li>"
                         "<li><b>Sheet</b>: the sheet, the queue and presets</li>"
                         "<li><b>Target</b>: where the notes go, and Auto Resume</li></ul>"
                         "<p>The same Session box also opens as a floater over your game: <b>Session</b> under Settings › Visual "
@@ -105,7 +107,8 @@ QVector<Topic> topics() {
                         "is in the other at once, and opening or closing it never stops playback.</p>")},
         {session, QStringLiteral("Note Configuration"),
          QStringLiteral("<p><b>Configured</b> times the notes with the Note Configuration of the mode you play in (delays, chords, runs, "
-                        "variation, rules). <b>Original</b> plays the sheet's own timing without it. It switches at once, even while "
+                        "variation, rules). <b>Original</b> plays the sheet exactly as it's written, without them; only the playback "
+                        "profile's key hold still applies. Your settings are kept and come back with Configured. It switches at once, even while "
                         "playing. The Note Configuration page edits each mode's.</p>")},
         {session, QStringLiteral("The Sound tab"),
          QStringLiteral("<p><b>Speed</b> and, in Automatic, <b>Tempo</b>. Under <b>Pitch</b>: <b>Transpose</b> (−24 to +24 "
@@ -152,7 +155,8 @@ QVector<Topic> topics() {
          QStringLiteral("<p>How hard each note plays on a MIDI output: 1 is the softest, 127 the hardest (64, mf, is in the middle). "
                         "<b>Constant</b>: every note the same · <b>Randomized</b>: between a lowest and a highest, changing only a "
                         "little from one note to the next · <b>Dynamic</b>: rising, falling, swelling or in waves through the sheet · "
-                        "<b>Curve</b>: your own curve, drawn with as many points as you like · <b>From the sheet</b>: a MIDI sheet's "
+                        "<b>Curve</b>: your own curve, drawn with as many points as you like or started from a preset (Linear, Log, Exp, "
+                        "S-curve), with <b>Smooth</b> to soften sudden jumps · <b>From the sheet</b>: a MIDI sheet's "
                         "own velocities, key by key (the default; notes without one play at the velocity you set) · <b>Playing "
                         "speed</b>: faster playing plays harder, slower plays softer, between a softest and a hardest.</p><p>A note's "
                         "own velocity, set in the Visual Viewer, comes before everything. Keys pressed in a game have no velocity: it's "
@@ -164,9 +168,14 @@ QVector<Topic> topics() {
                         "speed is measured over) and <b>Reset to defaults</b>. A chord's keys share one velocity, and it follows a "
                         "change of speed as quickly as Response speed says.</p>")},
         {session, QStringLiteral("Simulate Sustain"),
-         QStringLiteral("<p>On the MIDI output, a note whose key comes up sounds on for the <b>cutoff</b> (a slider, 0.1 to 30 "
-                        "seconds), like a held pedal, with no key to hold. It works whether the Autoplayer is playing or your MIDI keyboard is. Stopping, pausing, turning it off "
-                        "or disconnecting lets every note go, so nothing is left sounding.</p>")},
+         QStringLiteral("<p>Session › Sound › <b>Sustain</b> makes notes ring on after their keys come up, like a held piano pedal. "
+                        "Choose how in the list beside the switch:</p><p><b>Pedal</b> (the default) presses your game's pedal key, Space unless you choose "
+                        "another, while the music needs it, lifting it for a moment at each chord so chords don't blur, and after the "
+                        "<b>cutoff</b> of silence. <b>Inverted</b>, under the pedal key, holds the key while the pedal is up instead, for games "
+                        "that sustain unless it's down. <b>Hold</b> keeps the notes' own keys down until the pedal lifts, then lets them go "
+                        "together. <b>Always</b> holds the pedal key from the first note to the end.</p><p>Pausing, stopping, the sheet "
+                        "ending or another sheet loading lets the pedal key and every held note go. With a MIDI output connected, notes "
+                        "ring on there instead and no key is pressed. In Natural Mode you play the notes, so only Always applies.</p>")},
         {session, QStringLiteral("88 Keys"),
          QStringLiteral("<p>A game has 61 keys, a piano 88. With <b>88 Keys</b> (Session › Playing) on, the MIDI output plays a sheet imported from a MIDI "
                         "file at its own pitch: the notes that were moved by octaves to fit the 61 keys sound where they were "
@@ -198,9 +207,10 @@ QVector<Topic> topics() {
                         "<b>Don't ask again</b> stops the question, and Settings › General brings it back.</p>")},
         {sheets, QStringLiteral("The Sheet Library"),
          QStringLiteral("<p>The <b>Sheet Library</b> gathers the sheets on the virtual piano community's public Trello boards, and "
-                        "any board you add. The first time you open it, shhh reads every board (a few minutes); after that it only "
-                        "reads boards that changed (once a day, or when you press <b>Refresh</b>), and everything works offline. "
-                        "What it has kept is loaded while shhh starts, with nothing downloaded again.</p>"
+                        "any board you add. The first time shhh starts, it reads every board before its window opens (a few minutes, with "
+                        "the progress on the splash); after that it only reads boards that changed (once a day when you open the page, or "
+                        "when you press <b>Refresh</b>), and everything works offline. What it has kept is loaded while shhh starts, with "
+                        "nothing downloaded again.</p>"
                         "<p>The tabs across the top (<b>All sheets</b>, <b>Favorites</b>, <b>Recently loaded</b>, <b>In my Sheets</b> "
                         "and <b>Sources</b>) switch what's listed; the category tabs below narrow it, each with how many sheets it "
                         "has. Search looks at titles, boards, arrangers and lists; <b>QWERTY</b> (sheets written in keys) "
@@ -294,19 +304,33 @@ QVector<Topic> topics() {
         {views, QStringLiteral("Partial and Full views"),
          QStringLiteral("<p>The Autoplayer shows the sheet in a <b>Partial</b> view (the notes around the one you're on) or a <b>Full</b> "
                         "view (the whole sheet, notes already played faded). Click any note to make it the next one played.</p>")},
-        {views, QStringLiteral("Floating viewer"),
-         QStringLiteral("<p><b>Float</b> (Autoplayer) opens a small window over your game that never takes the keyboard from it: a "
-                        "playback bar, a mini sheet or the expanded note view, with the controls and a mini timeline. Drag it anywhere "
-                        "(it snaps to the edges), resize it, and it remembers where it was.</p>")},
+        {views, QStringLiteral("Visual Viewer floater"),
+         QStringLiteral("<p><b>Float</b> (Autoplayer) or <b>Viewer</b> in the Control Panel opens a Visual Viewer floater over your game "
+                        "that never takes the keyboard from it: a playback bar, a mini sheet or the expanded note view, with the controls and "
+                        "a mini timeline. Open as many as you like, each with its own layout, place and size. Its ⋯ menu has the layouts, "
+                        "Lock position, Let clicks pass through, opacity and always on top.</p>")},
+        {views, QStringLiteral("Compact window"),
+         QStringLiteral("<p>The <b>compact</b> button in the top bar, Compact window in the Control Panel or the tray, or Ctrl+Shift+M "
+                        "swaps shhh's window for a small one of its own with five tabs. <b>Play</b> has Import MIDI, the Viewer and Session floaters, "
+                        "a sheet picker, the sheet and its notes, the playback controls, the mode and speed, then sustain, No Doubles, 88 Keys, "
+                        "transpose, octave, Smart Transpose, the MIDI tracks, velocity and MIDI devices. <b>Library</b> is the whole "
+                        "Sheet Library. <b>Config</b> is Note Configuration for the mode you play in. <b>Transcribe</b> reads a recording and writes the sheet in front of you as it listens; <b>Load</b> plays it. <b>Settings</b> has the hotkeys, "
+                        "System-wide, the target window and Auto Resume.</p>"
+                        "<p>It's the same shhh: a change in one window shows in the other, and switching tabs never stops anything. "
+                        "It stays on top of other windows (the pin turns that off), and Start gives the focus "
+                        "back to the window under it, so playing begins in your game. Its notices show as desktop notifications. Drag its title "
+                        "bar to move it and its bottom edge to change its height (double-click that edge for the usual one); the expand "
+                        "button brings the full window back where it was. Switching never stops or changes what's "
+                        "playing.</p>")},
         {views, QStringLiteral("Floaters"),
          QStringLiteral("<p>Small windows of their own, as many as you like: <b>Next note</b>, <b>Current sheet</b>, <b>Session</b> "
                         "(the Session box), <b>Sheet Library</b>, <b>My sheets</b>, <b>Collections</b> and more (Settings › Visual Viewer › Floaters, or <i>Open floater</i> in the command "
                         "palette). The <b>Recorder</b> floater records a whole session.</p><p>In the Sheet Library and My sheets floaters, "
                         "<b>MIDI Only</b>, beside the ⋯ at the top, lists only the sheets that come from a MIDI file.</p>")},
         {views, QStringLiteral("Customizing floating windows"),
-         QStringLiteral("<p>Settings › Visual Viewer › <b>Floating viewers</b> holds them all: opacity, note size, always on top, lock "
-                        "position, click-through, where each first appears, <b>Hide from screen recordings</b>, and <b>Hide all / "
-                        "Show all</b> with its shortcut.</p>")},
+         QStringLiteral("<p>Each floater's ⋯ menu has its opacity, always on top and <b>Hide from screen capture</b>. Settings › Visual "
+                        "Viewer › <b>Floating viewers</b> holds what they share: the Visual Viewer floater's layout, note size, lock position and "
+                        "click-through, <b>Hide from screen recordings</b>, and <b>Hide all / Show all</b> with its shortcut.</p>")},
 
         {advanced, QStringLiteral("Note Configuration in depth"),
          QStringLiteral("<p>Each mode has its own profiles: delays and patterns (<b>40;60;80</b>, <b>30-50</b>), chord spread, run "
@@ -325,9 +349,10 @@ QVector<Topic> topics() {
                         "across them, or follows a curve you draw. Each note keeps its velocity through later edits.</p><p><b>Note "
                         "Configuration</b> (Advanced) has every velocity setting in full, with the curve drawn in place.</p>")},
         {advanced, QStringLiteral("Sustain simulation"),
-         QStringLiteral("<p>With <b>Simulate Sustain</b> on (Session › MIDI), every note on the MIDI output rings on after its key comes "
-                        "up, for the cutoff. Notes go on sounding only on the MIDI output, never as keys held in the game; Space and "
-                        "your other keys are left to your game.</p>")},
+         QStringLiteral("<p>Sustain plays a pedal along with the music. Pedal and Always press only the <b>pedal key</b> (Session › Sound › "
+                        "Sustain); Hold keeps the notes' keys down too. A pedal key that's also one of your shortcuts is pointed out there. "
+                        "Nothing stays down after playing stops, and the mode, Inverted and the pedal key are saved with presets and "
+                        "configurations.</p>")},
         {advanced, QStringLiteral("Advanced playback behavior"),
          QStringLiteral("<p><b>Instant</b> key presses tap every key in Manual Mode; <b>No Doubles</b> never strikes a key still down; <b>Holding the "
                         "note</b> keeps a note's keys down while you hold the trigger; the <b>Key Repeater</b> repeats a held key; "
@@ -339,8 +364,8 @@ QVector<Topic> topics() {
                         "keeps every session (what played, how long, how well) and <b>Statistics</b> sums it up.</p>")},
         {advanced, QStringLiteral("Themes, glass and layouts"),
          QStringLiteral("<p><b>Settings › Themes &amp; Appearance</b>: built-in themes and your own. Glass and a background picture are "
-                        "in the <b>Theme Editor</b>'s Glass section. Glass stays with the theme you turn it on in: switch to another "
-                        "theme and it goes, switch back and it's there again, with no restart. <b>Layouts</b> keep how the window and its panels are arranged, to switch between at once.</p>")},
+                        "in the <b>Theme Editor</b>'s Glass section, and they're part of the theme: like its colors, they're kept when you save it, "
+                        "and <b>Live in app</b> shows them on shhh while you edit. Each theme has its own glass, shown as soon as you switch to it, with no restart. <b>Layouts</b> keep how the window and its panels are arranged, to switch between at once.</p>")},
         {advanced, QStringLiteral("Extensions and the Control Panel"),
          QStringLiteral("<p><b>Extensions</b> add to shhh (Settings › Application). The <b>Control Panel</b>, from the round button "
                         "at the top right, is a second way around shhh: what's playing, recording, the floaters, and <b>Go to</b> with "
@@ -371,6 +396,63 @@ QVector<Topic> search(const QString& query) {
 
 QVector<Release> changelog() {
     return {
+        {QStringLiteral("0.7.0"), QStringLiteral("A compact window, sustain modes, velocity curve presets and Visual Viewer floaters"),
+         {QStringLiteral("Compact window: a small shhh in a window of its own, with five tabs: Play, Library, Config, Transcribe and Settings. Switch from the top bar, the Control Panel, the tray, the command palette or Ctrl+Shift+M, and back again without stopping what's playing"),
+          QStringLiteral("Play, in the compact window, has Import MIDI and the Viewer and Session floaters on top, then a sheet picker, the sheet and its notes, the playback controls, the mode and speed. A Playback box has Sustain, No Doubles, 88 Keys, Transpose, Octave and Smart Transpose, and a MIDI box has the tracks, the velocity modes and the devices with the MIDI to QWERTY bridge"),
+          QStringLiteral("Library, in the compact window, is the whole Sheet Library: search, favorites, genres, sorting and MIDI only. Click a sheet to load it and go to Play"),
+          QStringLiteral("Config, in the compact window, is Note Configuration for the mode you play in: it shows the Automatic, Manual or Natural settings by itself, with Configuration (Configured or Original) and the profile on top and a box for each group of settings"),
+          QStringLiteral("Transcribe, in the compact window, reads a recording and writes the sheet in front of you while it listens. When it's done, listen to the notes, press Load to play the sheet, or save it as a sheet or a MIDI file"),
+          QStringLiteral("Settings, in the compact window, has the playback hotkeys, System-wide, the target window and Auto Resume"),
+          QStringLiteral("Exported themes take their glass with them, background picture included, and importing one brings it back"),
+          QStringLiteral("The Sheet Library is ready when shhh opens: the first start reads the community's boards, with the progress on the splash, and later starts use what was saved. Without a connection shhh opens anyway"),
+          QStringLiteral("Sustain modes in Session › Sound › Sustain: Pedal presses your game's pedal key with the music, Hold keeps the notes down until the pedal lifts, and Always holds the pedal key for the whole sheet"),
+          QStringLiteral("The pedal key is Space by default and can be any key your sheets don't use; Inverted holds it while the pedal is up, for games that sustain unless the key is down"),
+          QStringLiteral("Velocity curve presets: Linear, Log, Exp and S-curve, as a starting point you can still drag, in the curve editor and in Note Configuration"),
+          QStringLiteral("Smooth for the velocity curve softens sudden jumps between points, in the picture and in what plays"),
+          QStringLiteral("The Visual Viewer is a floater like the others: open as many as you like from the Control Panel, each with its own layout, place and size, and close them one by one or all together"),
+          QStringLiteral("Glass belongs to each theme: changing it in the Theme Editor is part of the theme, kept with Save, dropped with Discard and shown across shhh with Live in app"),
+          QStringLiteral("The window resizes freely, down to 520 × 400")},
+         {QStringLiteral("Sustain lifts the pedal for a moment at each chord so chords don't blur, and lets go after the cutoff of silence"),
+          QStringLiteral("Nothing is left held: the pedal key and held notes come up when playing pauses, stops, ends, fails or another sheet loads"),
+          QStringLiteral("Sustain works in Automatic and Manual Mode, for written sheets and imported MIDI alike; Always applies in Natural Mode too"),
+          QStringLiteral("With a MIDI output connected, the sustain modes play on the output and no key is pressed"),
+          QStringLiteral("The sustain mode, Inverted and the pedal key are saved with presets and configurations, and Session › Sound tells you when the pedal key can't work"),
+          QStringLiteral("Visual Viewer floaters show the sheet's name in their title bar, and their ⋯ menu has the layouts, Lock position, Let clicks pass through and Open the full Visual Viewer"),
+          QStringLiteral("Your floating viewer settings move to the new Visual Viewer floaters on their own"),
+          QStringLiteral("Muted text is easier to read in every built-in theme, and the Theme Editor warns when a theme's muted text is hard to read and can fix it"),
+          QStringLiteral("A Visual Viewer floater opens at the size of its layout, so an Expanded one shows its notes right away"),
+          QStringLiteral("Pressing Start in the compact window gives the focus back to the window under it, so playing begins in your game right away, and the player's buttons never take the focus from it"),
+          QStringLiteral("Original plays the sheet exactly as it's written, with none of your Note Configuration settings, so the difference between Configured and Original is easy to hear"),
+          QStringLiteral("The compact window's height is yours: drag its bottom edge, or double-click it for the usual height"),
+          QStringLiteral("The compact window is pinned on top each time you open it, and the full window keeps its own pin setting"),
+          QStringLiteral("In the compact window, notices show as desktop notifications only, once each"),
+          QStringLiteral("The compact window's tabs use the same settings, sheets, readings and MIDI devices as the full window, so a change in one shows in the other, and switching tabs never stops playback, a reading or a MIDI device")},
+         {QStringLiteral("In a narrow window the sidebar slides over the page, with no border and a short fade, and closes when you pick a page or click beside it"),
+          QStringLiteral("In narrow windows, buttons, tabs and dropdowns wrap or shorten, side by side sections stack, and the search box shrinks to an icon"),
+          QStringLiteral("The Dashboard shows the loaded sheet, and its quick actions no longer repeat the sidebar"),
+          QStringLiteral("Statistics is one card, with three large figures and a short list"),
+          QStringLiteral("Note Configuration's tabs are no longer cut off, and one notice shows at a time"),
+          QStringLiteral("The Sheet Library and the MIDI Importer have their own icons, and fewer icons sit in boxes"),
+          QStringLiteral("Sustain moved from Session › MIDI to Session › Sound, since it works with keys too"),
+          QStringLiteral("The Session box is redesigned: each section is a quiet box with a heading, each feature has a short description under its name, with a faint line between them, and each tab has its own tooltip"),
+          QStringLiteral("Sustain in the Session box has its mode beside the switch, then the pedal key, Inverted and Cutoff on their own lines, shown while it's on"),
+          QStringLiteral("Partial, Full, Float and Focus sit at the right of the Autoplayer's box, with Automatic, Manual and Natural at the left, all on one line in a narrow window too"),
+          QStringLiteral("Start has no play icon, and the keys beside it are plain, flat boxes"),
+          QStringLiteral("Humanization comes first in Note Configuration's Automatic and Manual tabs, and in Config"),
+          QStringLiteral("Settings › Visual Viewer floater replaces Piano sheet viewer: opacity, always on top and where it opens are in each floater's ⋯ menu, like the other floaters"),
+          QStringLiteral("The command palette's glass command is Edit glass, and opens the Theme Editor's Glass section"),
+          QStringLiteral("The compact window has rounded corners and a title bar like a floater's, with the shhh logo, Keep on top, Full window, Minimize and Close"),
+          QStringLiteral("The compact window shows your theme's background picture whole, fitted to its size, and its notes are plain and centered"),
+          QStringLiteral("The compact window has simpler sliders, lists and buttons, a short description under each setting, and a scroll bar that lies over the page and never narrows it"),
+          QStringLiteral("Menus have a fixed width: a long item is shortened with … and shows in full when you point at it"),
+          QStringLiteral("The Recorder floater has a new look in your theme's accent color, with no red: a filled button and a dot while recording, an outline and two bars when paused, and a larger timer"),
+          QStringLiteral("Save sheet in the Recorder floater is a filled button in the same style, beside the recording's name"),
+          QStringLiteral("New users see About shhh the first time, in place of the Get Started tour")},
+         {QStringLiteral("Two messages that showed garbled characters read properly again"),
+          QStringLiteral("The MIDI Importer's list of imports no longer runs off the side of a narrow window"),
+          QStringLiteral("Glass no longer saves the moment you touch it, so trying a look out can't change your theme by accident")},
+         {QStringLiteral("Switching between the compact and full window keeps the session, the sheet, the position and every setting as they were"),
+          QStringLiteral("Visual Viewer floaters come back where you left them when Restore session is on, like the other floaters")}},
         {QStringLiteral("0.6.5"), QStringLiteral("Sliders, clear buttons, the Sheet Library floater and smooth dense sheets"),
          {QStringLiteral("The Sheet Library as a floater over your game: search it, star sheets and click one to play it"),
           QStringLiteral("MIDI Only, at the top of the Sheet Library and My sheets floaters, lists only the sheets that come from a MIDI file"),

@@ -44,12 +44,23 @@ public:
     enum class View { Start, Progress, Review, Setup };
     View view() const { return m_view; }
 
+signals:
+    void readingChanged();
+
+public:
     virtual bool startFile(const QString& path, QString* error = nullptr) = 0;
     virtual void chooseFile() = 0;
     Audio::Reading* reading() const { return m_job; }
     Audio::Store& store() const { return m_kind.store; }
     bool openRecord(const QString& id, QString* error = nullptr);
     void closeReview();
+    bool tryAgain(QString* error = nullptr);
+    void leaveProgress();
+    int doubtful() const;
+    void convertFrom(QWidget* host, QWidget* anchor, const std::function<void()>& check, const std::function<void(const QString& sheet)>& made = {}, bool loads = false);
+    void exportFrom(QWidget* host);
+    bool takesFile(const QMimeData* m) const { return takes(m); }
+    QString droppedFile(const QMimeData* m) const { return fileIn(m); }
     QString recordId() const { return m_recordId; }
     const Audio::Record& record() const { return m_record; }
     const Audio::Transcription& transcription() const { return m_t; }
@@ -77,6 +88,7 @@ public:
     bool locateSource(const QString& path, QString* error = nullptr);
     void saveNow();
     QString sheetText() const;
+    bool sheetIsCurrent() const;
 
     enum class Hear { Recording, Both, Notes };
     void setHear(Hear h);
@@ -87,6 +99,7 @@ public:
     void seek(double seconds);
     void playAround(int noteId);
     double position() const;
+    double length() const;
 
 protected:
     void dragEnterEvent(QDragEnterEvent* e) override;

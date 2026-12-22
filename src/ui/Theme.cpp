@@ -42,7 +42,7 @@ Palette midnight() {
     p.id = "midnight"; p.name = "Midnight"; p.blurb = "Graphite surfaces, soft contrast"; p.dark = true;
     p.bg = H("#09090B"); p.sheet = H("#0F1012"); p.panel = H("#141518"); p.raised = H("#1A1B1F"); p.hover = H("#202226");
     p.border = H("#1D1F23"); p.borderStrong = H("#2A2D32"); p.borderHover = H("#3A3D44");
-    p.text = H("#ECEDEF"); p.text2 = H("#A1A4AB"); p.text3 = H("#686B73");
+    p.text = H("#ECEDEF"); p.text2 = H("#A1A4AB"); p.text3 = H("#868991");
     p.accent = H("#F5F5F6"); p.onAccent = H("#0B0C0E");
     p.success = H("#7DD3A0"); p.warning = H("#F0B866"); p.danger = H("#F07A72"); p.info = H("#7EB6F2");
     p.menu = H("#16171B"); p.edgeLight = 0.045;
@@ -54,7 +54,7 @@ Palette onyx() {
     p.id = "onyx"; p.name = "Onyx"; p.blurb = "True black, monochrome"; p.dark = true;
     p.bg = H("#000000"); p.sheet = H("#070707"); p.panel = H("#0D0D0D"); p.raised = H("#151515"); p.hover = H("#1C1C1C");
     p.border = H("#191919"); p.borderStrong = H("#262626"); p.borderHover = H("#383838");
-    p.text = H("#FAFAFA"); p.text2 = H("#A3A3A3"); p.text3 = H("#666666");
+    p.text = H("#FAFAFA"); p.text2 = H("#A3A3A3"); p.text3 = H("#828282");
     p.accent = H("#FFFFFF"); p.onAccent = H("#000000");
     p.success = H("#D9D9D9"); p.warning = H("#B3B3B3"); p.danger = H("#E8837B"); p.info = H("#C4C4C4");
     p.menu = H("#101010"); p.edgeLight = 0.05;
@@ -66,7 +66,7 @@ Palette white() {
     p.id = "white"; p.name = "White"; p.blurb = "Bright, paper-clean"; p.dark = false;
     p.bg = H("#F3F3F4"); p.sheet = H("#FFFFFF"); p.panel = H("#FBFBFB"); p.raised = H("#F1F1F3"); p.hover = H("#EAEAED");
     p.border = H("#E7E7EA"); p.borderStrong = H("#D8D8DD"); p.borderHover = H("#C2C2C9");
-    p.text = H("#111113"); p.text2 = H("#54565D"); p.text3 = H("#8B8D94");
+    p.text = H("#111113"); p.text2 = H("#54565D"); p.text3 = H("#6A6C73");
     p.accent = H("#111113"); p.onAccent = H("#FFFFFF");
     p.success = H("#1F8F55"); p.warning = H("#A86A12"); p.danger = H("#CF3F37"); p.info = H("#2F66C4");
     p.menu = H("#FFFFFF"); p.edgeLight = 0.0;
@@ -148,6 +148,7 @@ QSpinBox:focus { border-color: %FOCUS%; background: %FIELDON%; }
 QSpinBox::up-button, QSpinBox::down-button { width: 0; border: none; }
 QLineEdit:read-only, QLineEdit:read-only:hover { background: transparent; border-color: transparent; padding-left: 0; }
 QPlainTextEdit[viewer="true"] { background: %PANEL%; }
+QPlainTextEdit[bare="true"], QPlainTextEdit[bare="true"]:hover, QPlainTextEdit[bare="true"]:focus { background: transparent; border: none; padding: 0; }
 QLineEdit#Bare, QLineEdit#Bare:hover, QLineEdit#Bare:focus { background: transparent; border: none; padding: 0; min-height: 0; }
 #SearchBox { background: %FIELD%; border: 1px solid %BORDER%; border-radius: 8px; }
 #SearchBox:hover { border-color: %BSTRONG%; }
@@ -305,7 +306,7 @@ QVector<Theme::ContrastIssue> Theme::contrastIssues(const Palette& p) {
     check(QStringLiteral("Primary text on the main background"), p.text, p.sheet, 4.5);
     check(QStringLiteral("Primary text on cards"), p.text, p.panel, 4.5);
     check(QStringLiteral("Secondary text on cards"), p.text2, p.panel, 4.5);
-    check(QStringLiteral("Muted text on cards"), p.text3, p.panel, 2.5);
+    check(QStringLiteral("Muted text on cards"), p.text3, p.panel, 4.5);
     check(QStringLiteral("Sidebar text"), p.text2, p.bg, 4.5);
     check(QStringLiteral("Text on buttons"), p.text, p.raised, 4.5);
     check(QStringLiteral("Accent on the main background"), p.accent, p.sheet, 3.0);
@@ -326,7 +327,7 @@ Palette Theme::fixContrast(Palette p) {
     };
     lift(p.text, {p.sheet, p.panel, p.raised, p.selection}, 4.5);
     lift(p.text2, {p.panel, p.bg}, 4.5);
-    lift(p.text3, {p.panel}, 2.5);
+    lift(p.text3, {p.panel}, 4.5);
     lift(p.accent, {p.sheet}, 3.0);
     for (int i = 0; i < 20 && contrast(p.text, p.selection) < 3.0; ++i) p.selection = mix(p.selection, p.sheet, 0.12);
     return finish(p);
@@ -431,7 +432,9 @@ QString Theme::duplicate(const QString& id, const QString& name) {
     Palette p = *src;
     p.id.clear();
     p.name = uniqueName(name.isEmpty() ? src->name + QStringLiteral(" copy") : name);
-    return saveCustom(p);
+    const QString copy = saveCustom(p);
+    if (!copy.isEmpty()) Glass::instance().copyTo(id, copy);
+    return copy;
 }
 
 bool Theme::rename(const QString& id, const QString& name, QString* error) {
@@ -445,20 +448,21 @@ bool Theme::rename(const QString& id, const QString& name, QString* error) {
     return false;
 }
 
-QByteArray Theme::toFile(const Palette& p, const QHash<int, QColor>& noteColors) {
+QByteArray Theme::toFile(const Palette& p, const QHash<int, QColor>& noteColors, const QJsonObject& glass) {
     QJsonObject notes;
     for (auto it = noteColors.begin(); it != noteColors.end(); ++it)
         if (it.key() >= 0 && it.key() < int(SyntaxRole::Count) && it.value().isValid())
             notes[SyntaxColors::key(SyntaxRole(it.key()))] = it.value().name();
-    const QJsonObject o{{"format", QLatin1String(kFileFormat)}, {"version", kFileVersion}, {"app", "shhh"},
-                        {"name", p.name}, {"dark", p.dark}, {"colors", colorsJson(p)}, {"interface", interfaceJson(p)},
-                        {"noteColors", notes}};
+    QJsonObject o{{"format", QLatin1String(kFileFormat)}, {"version", kFileVersion}, {"app", "shhh"},
+                  {"name", p.name}, {"dark", p.dark}, {"colors", colorsJson(p)}, {"interface", interfaceJson(p)},
+                  {"noteColors", notes}};
+    if (!glass.isEmpty()) o["glass"] = glass;
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
 
 std::optional<ThemeFile> Theme::fromFile(const QByteArray& data, QString* error) {
     auto fail = [error](const QString& why) -> std::optional<ThemeFile> { if (error) *error = why; return std::nullopt; };
-    if (data.size() > 1 << 20) return fail(QStringLiteral("The file is too large to be a theme"));
+    if (data.size() > kMaxFileBytes) return fail(QStringLiteral("The file is too large to be a theme"));
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) return fail(QStringLiteral("It isn't a theme file (it can't be read as JSON)"));
@@ -469,6 +473,7 @@ std::optional<ThemeFile> Theme::fromFile(const QByteArray& data, QString* error)
     if (version > kFileVersion) return fail(QStringLiteral("It was made by a newer shhh (theme format %1): update shhh to import it").arg(version));
     if (o.value("name").toString().simplified().isEmpty()) return fail(QStringLiteral("The theme has no name"));
     if (o.contains("dark") && !o.value("dark").isBool()) return fail(QStringLiteral("“dark” must be true or false"));
+    if (o.contains("glass") && !o.value("glass").isObject()) return fail(QStringLiteral("“glass” must be a group of settings"));
     const QJsonObject colors = o.value("colors").toObject();
     int known = 0;
     for (const ThemeToken& t : tokens()) {
@@ -495,6 +500,7 @@ std::optional<ThemeFile> Theme::fromFile(const QByteArray& data, QString* error)
         if (!c.isValid()) return fail(QStringLiteral("The note color “%1” isn't a valid color").arg(SyntaxColors::key(SyntaxRole(r))));
         f.noteColors.insert(r, c);
     }
+    f.glass = o.value("glass").toObject();
     return f;
 }
 
@@ -525,8 +531,10 @@ bool Theme::removeCustom(const QString& id) {
     if (m_current.id == id) {
         setCurrent(*find("midnight"));
         Paths::settings().setValue("appearance/theme", m_current.id);
+        Glass::instance().followTheme(m_current.id);
         apply();
     }
+    Glass::instance().forget(id);
     emit changed();
     return true;
 }
@@ -587,6 +595,7 @@ void Theme::restyle(bool moving) {
         app->installEventFilter(this);
     }
     syncEffective();
+    if (!moving) Glass::instance().styled();
     app->setPalette(roles(m_effective, Glass::instance().active()));
     static const QString sheet = buildStyleSheet();
     if (app->styleSheet() != sheet) app->setStyleSheet(sheet);
@@ -623,7 +632,7 @@ bool Theme::corners(QWidget* w) {
             const QWidget* in = w->parentWidget() ? w->parentWidget()->parentWidget() : nullptr;
             want = rule("QLineEdit", qobject_cast<const QTableView*>(in) ? 4 : 7);
         } else if (qobject_cast<QAbstractSpinBox*>(w)) want = rule("QSpinBox", 7);
-        else if (qobject_cast<QPlainTextEdit*>(w)) want = rule("QPlainTextEdit", 7);
+        else if (qobject_cast<QPlainTextEdit*>(w)) want = w->property("bare").toBool() ? QString() : rule("QPlainTextEdit", 7);
         else if (qobject_cast<QScrollBar*>(w)) want = rule("QScrollBar::handle", 3);
         else if (qobject_cast<QMenu*>(w)) want = rule("QMenu", 10) + rule("QMenu::item", 6);
         else if (qobject_cast<QPushButton*>(w) && qobject_cast<QDialog*>(w->window())) want = rule("QPushButton", 7);

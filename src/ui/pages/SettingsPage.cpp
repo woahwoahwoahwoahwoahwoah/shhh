@@ -30,6 +30,7 @@
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
+#include "ui/components/BindingEditor.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
 #include "ui/library/LibraryWidgets.h"
@@ -132,92 +133,6 @@ private:
     IconButton* m_reset;
     IconButton* m_remove;
     QLabel* m_error;
-};
-
-class BindingEditor : public QWidget {
-public:
-    explicit BindingEditor(Preferences::Action action) : m_action(action) {
-        setFixedWidth(220);
-        m_layout = new QVBoxLayout(this);
-        m_layout->setContentsMargins(0, 0, 0, 0);
-        m_layout->setSpacing(6);
-        connect(&Preferences::instance(), &Preferences::changed, this, [this] {
-            if (!m_adding && Preferences::instance().keys(m_action) != m_shown) rebuild();
-        });
-        rebuild();
-    }
-
-private:
-    void report(const QString& err, const QString& ok) { toast(err.isEmpty() ? ok : err, err.isEmpty() ? "keyboard" : "info"); }
-
-    void rebuild() {
-        while (QLayoutItem* it = m_layout->takeAt(0)) {
-            if (it->widget()) it->widget()->deleteLater();
-            else if (it->layout()) {
-                while (QLayoutItem* sub = it->layout()->takeAt(0)) { if (sub->widget()) sub->widget()->deleteLater(); delete sub; }
-            }
-            delete it;
-        }
-        auto& prefs = Preferences::instance();
-        const QList<quint32> keys = prefs.keys(m_action);
-        m_shown = keys;
-        const QString what = Preferences::actionName(m_action);
-        for (int i = 0; i < keys.size(); ++i) {
-            auto* row = new QHBoxLayout;
-            row->setSpacing(6);
-            auto* rec = new KeyRecorder(false);
-            rec->setKeyName(Keys::name(keys[i]));
-            rec->setFixedWidth(176);
-            rec->setToolTip("Click, then press a new key");
-            connect(rec, &KeyRecorder::recorded, this, [this, i, what](quint32 vk) {
-                report(Preferences::instance().replaceKey(m_action, i, vk), QStringLiteral("%1 key set to %2").arg(what, Keys::name(vk)));
-            });
-            row->addWidget(rec);
-            auto* remove = new IconButton("x", QStringLiteral("Remove %1").arg(Keys::name(keys[i])), 32, 16);
-            const bool last = m_action == Preferences::Action::Trigger && keys.size() == 1;
-            remove->setEnabled(!last);
-            if (last) remove->setToolTip("Playback needs at least one trigger key");
-            connect(remove, &QAbstractButton::clicked, this, [this, i, what, name = Keys::name(keys[i])] {
-                report(Preferences::instance().removeKey(m_action, i), QStringLiteral("Removed %1 from %2").arg(name, what));
-            });
-            row->addWidget(remove);
-            m_layout->addLayout(row);
-        }
-        if (keys.isEmpty()) m_layout->addWidget(makeLabel("No keys bound", 12, QFont::Normal, "3"));
-        auto* add = new Button("Add bind", "plus", Button::Ghost, true);
-        add->setToolTip(QStringLiteral("Bind another key to %1").arg(what));
-        if (keys.size() >= Preferences::kMaxKeys) {
-            add->setEnabled(false);
-            add->setToolTip(QStringLiteral("%1 can have up to %2 keys").arg(what).arg(Preferences::kMaxKeys));
-            m_layout->addWidget(makeLabel(QStringLiteral("Maximum of %1 keys reached").arg(Preferences::kMaxKeys),
-                                          12, QFont::Normal, "3"), 0, Qt::AlignLeft);
-        }
-        connect(add, &QAbstractButton::clicked, this, [this, add, what] {
-            m_adding = true;
-            add->hide();
-            auto* rec = new KeyRecorder(false);
-            rec->setFixedWidth(176);
-            m_layout->addWidget(rec, 0, Qt::AlignLeft);
-            QPointer<KeyRecorder> guard(rec);
-            connect(rec, &KeyRecorder::recorded, this, [this, what](quint32 vk) {
-                m_adding = false;
-                const QString err = Preferences::instance().addKey(m_action, vk);
-                report(err, QStringLiteral("Added %1 as a %2 key").arg(Keys::name(vk), what));
-                if (!err.isEmpty()) QTimer::singleShot(0, this, [this] { rebuild(); });
-            });
-            connect(rec, &KeyRecorder::cancelled, this, [this] {
-                m_adding = false;
-                QTimer::singleShot(0, this, [this] { rebuild(); });
-            });
-            rec->startRecording();
-        });
-        m_layout->addWidget(add, 0, Qt::AlignLeft);
-    }
-
-    Preferences::Action m_action;
-    QVBoxLayout* m_layout;
-    QList<quint32> m_shown;
-    bool m_adding = false;
 };
 
 QSpinBox* spin(int min, int max, int value, const QString& suffix) {
@@ -493,7 +408,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         daily->setObjectName("libraryAutoRefresh");
         connect(daily, &QAbstractButton::toggled, this, [](bool on) { SheetLibrary::instance().setAutoRefresh(on); });
         general->add(new SettingRow("Check the Sheet Library's boards daily",
-            "When you open the Sheet Library and it hasn't checked for a day, shhh looks for new and changed sheets on the Trello boards. "
+            "shhh reads the Trello boards once, the first time it starts. After that, when you open the Sheet Library and it hasn't checked for a day, it looks for new and changed sheets. "
             "Off: it only checks when you press Refresh.", daily));
     }
     {
@@ -533,12 +448,12 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         on->setObjectName("desktopNotifications");
         connect(on, &QAbstractButton::toggled, this, [](bool v) {
             DesktopNotices::instance().setEnabled(v);
-            toast(v ? "Desktop notifications are on" : "Desktop notifications are off: notices show in shhh's window only", "bell");
+            toast(v ? "Desktop notifications are on" : "Desktop notifications are off: notices show in the full window only", "bell");
         });
         group->add(new SettingRow("Desktop notifications",
             "While shhh's window isn't in front (minimized, in the tray, or behind your game), its notices (paused, stopped, "
             "finished, the queue moving on, …) show in the corner of the screen instead. They never take the focus from your game; "
-            "a click closes one. Off: they show in shhh's window only.", on));
+            "a click closes one. The compact window always uses them. Off: notices show in the full window only, and the compact window stays quiet.", on));
         auto* stream = new Toggle(dn.streamable());
         stream->setObjectName("notificationsStreamable");
         stream->setEnabled(DesktopNotices::captureHidingSupported());
@@ -1017,7 +932,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     original->setObjectName("settingsOriginalTiming");
     connect(original, &QAbstractButton::toggled, this, [](bool on) {
         Preferences::instance().setOriginalTiming(on);
-        toast(on ? "Playing the original timing: Note Configuration is off" : "Playing the configured timing", "sparkle");
+        toast(on ? "Original: Note Configuration is off" : "Configured: Note Configuration is on", "sparkle");
     });
     connect(&prefs, &Preferences::changed, original, [original] { original->setCheckedSilently(Preferences::instance().originalTiming()); });
     human->add(new SettingRow("Play the original timing", "No Note Configuration at all: the sheet's own timing, to compare with the configured one.", original));
@@ -1230,7 +1145,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     keysGroup->add(new SettingRow("Labels", "What the keys are labelled with, on both pianos (only where there's room).", keyLabels));
     place("viewer", keysGroup);
 
-    auto* floating = new SettingsGroup("Piano sheet viewer");
+    auto* floating = new SettingsGroup("Visual Viewer floater");
     m_anchors.insert("floating", floating);
     const FloatingSettings fs = FloatingSettings::load();
     auto changeFloating = [](const std::function<void(FloatingSettings&)>& fn) {
@@ -1243,17 +1158,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(layout, &Dropdown::changed, this, [layout, changeFloating] {
         changeFloating([&](FloatingSettings& f) { f.layout = FloatingSettings::Layout(std::max(0, layout->currentIndex())); });
     });
-    floating->add(new SettingRow("Layout", "Playback bar: one line · Mini sheet: the notes around the current one · Expanded: the note view.", layout));
-    auto* opacity = new QSpinBox;
-    opacity->setRange(30, 100);
-    opacity->setValue(qRound(fs.opacity * 100));
-    opacity->setSuffix("%");
-    opacity->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    opacity->setFixedWidth(96);
-    opacity->setAlignment(Qt::AlignRight);
-    opacity->setKeyboardTracking(false);
-    connect(opacity, &QSpinBox::valueChanged, this, [changeFloating](int v) { changeFloating([v](FloatingSettings& f) { f.opacity = v / 100.0; }); });
-    floating->add(new SettingRow("Opacity", "", opacity));
+    floating->add(new SettingRow("Layout", "Playback bar: one line · Mini sheet: the notes around the current one · Expanded: the note view. "
+                                 "New Visual Viewer floaters open like this; each can still be changed from its own grid button.", layout));
     auto* density = new SegmentedControl({"Roomy", "Normal", "Dense"}, fs.density);
     connect(density, &SegmentedControl::changed, this, [changeFloating](int i) { changeFloating([i](FloatingSettings& f) { f.density = i; }); });
     floating->add(new SettingRow("Note size", "Dense fits more notes.", density));
@@ -1269,30 +1175,15 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     floatToggle("Show controls", "Play, pause, previous, next, restart, stop and the playback mode.", &FloatingSettings::showControls, "floatControls");
     floatToggle("Show the mini timeline", "The whole sheet as a small waveform; click or drag it to move through the sheet.",
                 &FloatingSettings::showTimeline, "floatTimeline");
-    floatToggle("Always on top", "Stay above other windows, including the game.", &FloatingSettings::onTop, "floatOnTop");
     floatToggle("Lock position", "Can't be dragged or resized by accident.", &FloatingSettings::locked, "floatLocked");
     auto* through = floatToggle("Let clicks pass through", "Clicks go to the window underneath. Turn it off here or from the tray menu.",
                                 &FloatingSettings::clickThrough, "floatClickThrough");
     connect(&Bus::instance(), &Bus::floatingSettingsChanged, through, [through] {
         through->setCheckedSilently(FloatingSettings::load().clickThrough);
     });
-    const QStringList corners = {"top-right", "top-left", "bottom-right", "bottom-left"};
-    const QStringList cornerNames = {"Top right", "Top left", "Bottom right", "Bottom left"};
-    auto* corner = new Dropdown(cornerNames, cornerNames[std::max(0, int(corners.indexOf(fs.corner)))]);
-    connect(corner, &Dropdown::changed, this, [corner, corners, changeFloating] {
-        changeFloating([&](FloatingSettings& f) { f.corner = corners[std::max(0, corner->currentIndex())]; f.geometry = QRect(); });
-    });
-    floating->add(new SettingRow("Where it appears", "Choosing a corner moves it there the next time it opens.", corner));
     auto* floaters = new SettingsGroup("Floating viewers");
     m_anchors.insert("floaters", floaters);
     auto& fm = FloaterManager::instance();
-    auto* openFloat = new Button("Open", "window", Button::Secondary, true);
-    openFloat->setObjectName("openPianoViewer");
-    connect(openFloat, &QAbstractButton::clicked, [] { emit Bus::instance().openFloatingViewer(); });
-    auto* pianoRow = new SettingRow("Piano sheet", "The sheet itself, in a small window that stays on screen over your game, even when "
-                                    "shhh's own window is hidden. It never takes the keyboard from the game. Its options are below.", openFloat);
-    floaters->add(pianoRow);
-    m_anchors.insert("floating", pianoRow);
     for (const FloaterKind& k : fm.kinds()) {
         auto* open = new Button("Open", "plus", Button::Secondary, true);
         open->setObjectName("openFloater-" + k.id);
@@ -2050,7 +1941,7 @@ void SettingsPage::rebuildProfiles() {
         if (p.builtin) nameLine->addWidget(new Tag("Built in"), 0, Qt::AlignVCenter);
         nameLine->addStretch();
         text->addLayout(nameLine);
-        text->addWidget(makeLabel(profileSummary(p), 12, QFont::Normal, "3"));
+        text->addWidget(makeLabel(profileSummary(p), 12, QFont::Normal, "3", true));
         h->addLayout(text, 1);
         if (!p.builtin) {
             auto* edit = new IconButton("pen", QStringLiteral("Edit %1").arg(p.name), 30, 15);
@@ -2150,7 +2041,7 @@ void SettingsPage::rebuildBackups() {
         auto* text = new QVBoxLayout;
         text->setSpacing(1);
         const QString when = b.created.isValid() ? b.created.toString("d MMM yyyy, HH:mm") : QFileInfo(b.path).fileName();
-        text->addWidget(makeLabel(QStringLiteral("%1 · %2").arg(when, b.reason.isEmpty() ? "Backup" : b.reason), 13, QFont::Medium));
+        text->addWidget(makeLabel(QStringLiteral("%1 · %2").arg(when, b.reason.isEmpty() ? "Backup" : b.reason), 13, QFont::Medium, "1", true));
         text->addWidget(makeLabel(b.valid ? QStringLiteral("%1 sheets · %2 collections · %3 themes · %4 sessions · %5")
                                                 .arg(b.sheets).arg(b.collections).arg(b.themes).arg(b.sessions).arg(formatBytes(b.bytes))
                                           : QStringLiteral("Can't be restored: %1").arg(b.problem),

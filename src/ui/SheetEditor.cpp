@@ -185,7 +185,14 @@ SheetEditor::SheetEditor(QWidget* parent) : QPlainTextEdit(parent) {
     setViewportMargins(gutterWidth(), 0, 0, 0);
 }
 
+void SheetEditor::setNumbers(bool on) {
+    m_numbers = on;
+    m_gutter->setVisible(on);
+    setViewportMargins(gutterWidth(), 0, 0, 0);
+}
+
 int SheetEditor::gutterWidth() const {
+    if (!m_numbers) return 0;
     int digits = 1;
     for (int n = std::max(1, blockCount()); n >= 10; n /= 10) ++digits;
     return 18 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * std::max(2, digits);

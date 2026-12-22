@@ -145,7 +145,7 @@ QWidget* MidiImporterPage::buildStart() {
         z->setContentsMargins(24, 28, 24, 24);
         z->setSpacing(8);
         z->addStretch(1);
-        z->addWidget(new IconTile("sound", 52, 26), 0, Qt::AlignHCenter);
+        z->addWidget(new IconTile("midi", 52, 26), 0, Qt::AlignHCenter);
         z->addSpacing(4);
         auto* t = label(QStringLiteral("Drop a MIDI file here"), 17, QFont::DemiBold);
         t->setAlignment(Qt::AlignCenter);
@@ -340,9 +340,10 @@ void MidiImporterPage::rebuildHistory() {
         const SheetEntry* e = SheetStore::instance().find(id);
         if (!e) continue;
         ++shown;
-        auto* row = new QWidget;
+        auto* row = new ResponsiveRow(560, 10);
         row->setObjectName("midiHistoryRow");
-        auto* h = new QHBoxLayout(row);
+        auto* lead = new QWidget;
+        auto* h = new QHBoxLayout(lead);
         h->setContentsMargins(4, 4, 0, 4);
         h->setSpacing(10);
         h->addWidget(new IconView("sheets", 15, "2"));
@@ -352,7 +353,13 @@ void MidiImporterPage::rebuildHistory() {
         const QDateTime at = QDateTime::fromString(o.value("at").toString(), Qt::ISODate);
         t->addWidget(label(QStringLiteral("%1 · %2 · %3").arg(o.value("file").toString(), Library::noteCount(*e), Library::relativeTime(at)), 11, QFont::Normal, "3"));
         h->addLayout(t, 1);
-        addSheetButtons(h, this, [id] { return id; }, true);
+        row->box()->addWidget(lead, 1);
+        auto* buttons = new QWidget;
+        auto* bh = new QHBoxLayout(buttons);
+        bh->setContentsMargins(0, 0, 0, 0);
+        bh->setSpacing(10);
+        addSheetButtons(bh, this, [id] { return id; }, true);
+        row->addSide(buttons, 0, Qt::AlignVCenter, 29);
         m_historyList->addWidget(row);
     }
     m_historyClear->setVisible(shown > 0);

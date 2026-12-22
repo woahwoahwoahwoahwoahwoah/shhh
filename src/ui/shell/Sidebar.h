@@ -61,8 +61,12 @@ public:
     void setActive(const QString& key);
     QString active() const { return m_active; }
     NavItem* item(const QString& key) const { return m_items.value(key); }
+    void setFloating(bool on);
+    double openness() const;
+    bool floating() const { return m_floating; }
 protected:
     void resizeEvent(QResizeEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;
 
 signals:
     void navigated(const QString& key);
@@ -71,6 +75,7 @@ private:
     NavItem* addNav(const QString& key, const QString& text, const QString& icon);
     SidebarHeading* addHeading(const QString& text);
     void applyWidth(double w);
+    bool m_floating = false;
     void placeIndicator(bool animate);
 
     bool m_collapsed = false;

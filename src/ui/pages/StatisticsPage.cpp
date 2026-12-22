@@ -341,27 +341,61 @@ private:
     int m_hover = -1, m_hoverBand = -1;
 };
 
-class StatTile : public Card {
+struct Figure {
+    QString value, label, note;
+};
+
+QLabel* figureValue(const QString& value, int px) {
+    auto* v = makeLabel(value, px, QFont::DemiBold, "1", false, true, px > 20 ? -0.5 : 0.0);
+    v->setObjectName("statValue");
+    return v;
+}
+
+class LeadFigure : public QWidget {
 public:
-    StatTile(const QString& icon, const QString& value, const QString& label, const QString& note = {})
-        : Card(QMargins(18, 16, 18, 16), false, 0) {
-        auto* h = new QHBoxLayout;
-        h->setSpacing(8);
-        h->addWidget(new IconView(icon, 15, "3"));
-        h->addWidget(makeLabel(label, 12, QFont::Medium, "3"), 1);
-        body()->addLayout(h);
-        body()->addSpacing(8);
-        auto* v = makeLabel(value, 24, QFont::DemiBold, "1", false, true, -0.4);
-        v->setObjectName("statValue");
-        body()->addWidget(v);
-        if (!note.isEmpty()) {
-            body()->addSpacing(2);
-            auto* n = makeLabel(note, 12, QFont::Normal, "3", true);
-            n->setToolTip(note);
-            body()->addWidget(n);
-        }
+    explicit LeadFigure(const Figure& f) {
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(2);
+        v->addWidget(makeLabel(f.label, 13, QFont::Medium, "2"));
+        v->addWidget(figureValue(f.value, 32));
+        if (!f.note.isEmpty()) v->addWidget(makeLabel(f.note, 12, QFont::Normal, "3", true));
+        v->addStretch();
     }
 };
+
+class FigureRow : public QWidget {
+public:
+    explicit FigureRow(const Figure& f) {
+        auto* h = new QHBoxLayout(this);
+        h->setContentsMargins(0, 7, 0, 7);
+        h->setSpacing(12);
+        auto* text = new QVBoxLayout;
+        text->setSpacing(1);
+        text->addWidget(makeLabel(f.label, 13, QFont::Medium, "2"));
+        if (!f.note.isEmpty()) text->addWidget(makeLabel(f.note, 12, QFont::Normal, "3", true));
+        h->addLayout(text, 1);
+        h->addWidget(figureValue(f.value, 15), 0, Qt::AlignRight | Qt::AlignVCenter);
+    }
+};
+
+QWidget* figures(const char* name, const QVector<Figure>& lead, const QVector<Figure>& rest = {}) {
+    auto* card = new Card(QMargins(22, 20, 22, rest.isEmpty() ? 20 : 12), false, 0);
+    card->setObjectName(QString::fromLatin1(name));
+    auto* top = new ResponsiveGrid(150, int(lead.size()), 24);
+    for (const Figure& f : lead) top->add(new LeadFigure(f));
+    card->body()->addWidget(top);
+    if (!rest.isEmpty()) {
+        card->body()->addSpacing(18);
+        card->body()->addWidget(new Divider);
+        card->body()->addSpacing(6);
+        auto* rows = new ResponsiveGrid(280, 2, 0);
+        rows->setGap(40, 0);
+        for (const Figure& f : rest) rows->add(new FigureRow(f));
+        card->body()->addWidget(rows);
+    }
+    return card;
+}
 
 QWidget* section(const QString& title, QWidget* content, const QString& note = {}) {
     auto* w = new QWidget;
@@ -426,26 +460,20 @@ void StatisticsPage::buildAnalysis() {
     v->addWidget(makeLabel(QStringLiteral("“%1”, timed as Automatic playback plays it%2 at %3% speed. Every figure comes from the timing plan.")
                                .arg(ap.sheetName(), original ? QStringLiteral(" (original timing, no Note Configuration)") : QStringLiteral(" (configured)"))
                                .arg(Preferences::instance().speedPercent()), 12, QFont::Normal, "3", true));
-    auto* tiles = new ResponsiveGrid(150, 4, 12);
-    tiles->setObjectName("analysisTiles");
-    tiles->add(new StatTile("piano", QLocale().toString(r.notes), "Notes",
-                            QStringLiteral("%1 single · %2 chords · %3 runs").arg(r.singles).arg(r.chords).arg(r.runs)));
-    tiles->add(new StatTile("clock", PlaybackHistory::formatDuration(r.durationMs), "Playback duration",
-                            r.originalDurationMs != r.durationMs ? QStringLiteral("%1 as written").arg(PlaybackHistory::formatDuration(r.originalDurationMs))
-                                                                 : QStringLiteral("%1 notes a second").arg(r.notesPerSecond, 0, 'f', 1)));
-    tiles->add(new StatTile("activity", Analysis::formatMs(r.gaps.median), "Usual delay",
-                            QStringLiteral("average %1 · %2–%3").arg(Analysis::formatMs(r.gaps.mean), Analysis::formatMs(r.gaps.min), Analysis::formatMs(r.gaps.max))));
-    tiles->add(new StatTile("target", QStringLiteral("%1%").arg(qRound(r.gaps.consistency)), "Timing consistency",
-                            QStringLiteral("delays vary by ± %1").arg(Analysis::formatMs(r.gaps.stdDev))));
-    tiles->add(new StatTile("sound", Analysis::formatMs(r.lengths.mean), "Average note length",
-                            QStringLiteral("key hold, chord spread and runs")));
-    tiles->add(new StatTile("sparkle", original ? QStringLiteral("Off") : Analysis::formatMs(r.humanizedShiftMs), "Configuration change",
-                            original ? QStringLiteral("playing the original timing") : QStringLiteral("average change to each delay")));
-    tiles->add(new StatTile("layers", QString::number(r.patterns.size()), "Repeated phrases",
-                            r.patternNotes ? QStringLiteral("%1 of the notes").arg(QStringLiteral("%1%").arg(qRound(100.0 * r.patternNotes / r.notes))) : QStringLiteral("none found")));
-    tiles->add(new StatTile("info", QString::number(r.unusual.size()), "Unusual stretches",
-                            r.unusual.isEmpty() ? QStringLiteral("delays are even throughout") : QStringLiteral("highlighted below")));
-    v->addWidget(tiles);
+    v->addWidget(figures("analysisTiles",
+        {{QLocale().toString(r.notes), "Notes", QStringLiteral("%1 single · %2 chords · %3 runs").arg(r.singles).arg(r.chords).arg(r.runs)},
+         {PlaybackHistory::formatDuration(r.durationMs), "Playback duration",
+          r.originalDurationMs != r.durationMs ? QStringLiteral("%1 as written").arg(PlaybackHistory::formatDuration(r.originalDurationMs))
+                                               : QStringLiteral("%1 notes a second").arg(r.notesPerSecond, 0, 'f', 1)},
+         {Analysis::formatMs(r.gaps.median), "Usual delay",
+          QStringLiteral("average %1 · %2–%3").arg(Analysis::formatMs(r.gaps.mean), Analysis::formatMs(r.gaps.min), Analysis::formatMs(r.gaps.max))}},
+        {{QStringLiteral("%1%").arg(qRound(r.gaps.consistency)), "Timing consistency", QStringLiteral("delays vary by ± %1").arg(Analysis::formatMs(r.gaps.stdDev))},
+         {Analysis::formatMs(r.lengths.mean), "Average note length", "key hold, chord spread and runs"},
+         {original ? QStringLiteral("Off") : Analysis::formatMs(r.humanizedShiftMs), "Configuration change",
+          original ? "playing the original timing" : "average change to each delay"},
+         {QString::number(r.patterns.size()), "Repeated phrases",
+          r.patternNotes ? QStringLiteral("%1% of the notes").arg(qRound(100.0 * r.patternNotes / r.notes)) : QStringLiteral("none found")},
+         {QString::number(r.unusual.size()), "Unusual stretches", r.unusual.isEmpty() ? "delays are even throughout" : "highlighted below"}}));
     m_content->addWidget(box);
 
     if (!r.gapSeries.isEmpty())
@@ -545,14 +573,12 @@ void StatisticsPage::buildAnalysis() {
         auto* pv2 = new QVBoxLayout(played);
         pv2->setContentsMargins(0, 0, 0, 0);
         pv2->setSpacing(14);
-        auto* t2 = new ResponsiveGrid(150, 4, 12);
-        t2->add(new StatTile("history", QString::number(mine.sessions), "Sessions with timing"));
-        t2->add(new StatTile("activity", Analysis::formatMs(mine.intervals.median), "Your usual gap",
-                             QStringLiteral("average %1").arg(Analysis::formatMs(mine.intervals.mean))));
-        t2->add(new StatTile("target", QStringLiteral("%1%").arg(qRound(mine.intervals.consistency)), "Your consistency",
-                             QStringLiteral("± %1").arg(Analysis::formatMs(mine.intervals.stdDev))));
-        t2->add(new StatTile("piano", QLocale().toString(mine.intervals.count), "Gaps measured"));
-        pv2->addWidget(t2);
+        pv2->addWidget(new SectionLabel("How you play it"));
+        pv2->addWidget(figures("playingTiles",
+            {{QString::number(mine.sessions), "Sessions with timing", {}},
+             {Analysis::formatMs(mine.intervals.median), "Your usual gap", QStringLiteral("average %1").arg(Analysis::formatMs(mine.intervals.mean))},
+             {QStringLiteral("%1%").arg(qRound(mine.intervals.consistency)), "Your consistency", QStringLiteral("± %1").arg(Analysis::formatMs(mine.intervals.stdDev))},
+             {QLocale().toString(mine.intervals.count), "Gaps measured", {}}}));
         auto* r4 = new ResponsiveRow(860, 16);
         r4->box()->addWidget(section("Your gaps between notes", histogramChart(mine.histogram, "gaps", "playingHistogram"),
                                      "Manual sessions of this sheet: the time from one note you played to the next."), 1, Qt::AlignTop);
@@ -562,7 +588,7 @@ void StatisticsPage::buildAnalysis() {
                                          QStringLiteral("Each gap, in order. Usual gap %1.").arg(Analysis::formatMs(rs.median))), 1, Qt::AlignTop);
         }
         pv2->addWidget(r4);
-        m_content->addWidget(section("How you play it", played));
+        m_content->addWidget(played);
     }
 }
 
@@ -577,18 +603,12 @@ void StatisticsPage::rebuild() {
     int completed = 0;
     for (const auto& s : sessions) { notes += s.notesPlayed; completed += s.completed; }
 
-    auto* tiles = new ResponsiveGrid(140, 5, 12);
-    tiles->setObjectName("usageTiles");
-    tiles->add(new StatTile("history", QString::number(sessions.size()), "Sessions",
-                            completed ? QStringLiteral("%1 played to the end").arg(completed) : QString()));
-    tiles->add(new StatTile("clock", sessions.isEmpty() ? QStringLiteral("0s") : PlaybackHistory::formatDuration(history.totalActiveMs()),
-                            "Listening time"));
-    tiles->add(new StatTile("piano", QLocale().toString(notes), "Notes played"));
-    tiles->add(new StatTile("sheets", QString::number(sheets), "Sheets in library"));
-    tiles->add(new StatTile("layers", QString::number(collections), "Collections"));
-    auto* usageHead = new SectionLabel(QStringLiteral("Your use of shhh"));
-    m_content->addWidget(usageHead);
-    m_content->addWidget(tiles);
+    m_content->addWidget(new SectionLabel(QStringLiteral("Your use of shhh")));
+    m_content->addWidget(figures("usageTiles",
+        {{QString::number(sessions.size()), "Sessions", completed ? QStringLiteral("%1 played to the end").arg(completed) : QString()},
+         {sessions.isEmpty() ? QStringLiteral("0s") : PlaybackHistory::formatDuration(history.totalActiveMs()), "Listening time", {}},
+         {QLocale().toString(notes), "Notes played", {}}},
+        {{QString::number(sheets), "Sheets in library", {}}, {QString::number(collections), "Collections", {}}}));
 
     if (sessions.isEmpty()) {
         auto* go = new Button("Open Autoplayer", "play", Button::Primary);

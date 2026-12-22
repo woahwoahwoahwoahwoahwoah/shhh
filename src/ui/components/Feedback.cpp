@@ -24,6 +24,7 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
+#include <QActionEvent>
 #include <QWidgetAction>
 #include <algorithm>
 #include <private/qmenu_p.h>
@@ -209,11 +210,34 @@ void Menu::updateBands() {
 
 bool Menu::event(QEvent* e) {
     const bool done = QMenu::event(e);
+    if (e->type() == QEvent::ActionAdded || e->type() == QEvent::ActionChanged) fit(static_cast<QActionEvent*>(e)->action());
     if (e->type() == QEvent::Polish || e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange) {
         if (auto* d = QMenuPrivate::get(this); !d->scroll) d->scroll = new QMenuPrivate::QMenuScroller;
         updateCap();
     }
     return done;
+}
+
+void Menu::fit(QAction* a) {
+    if (m_fitting || !a || a->isSeparator() || qobject_cast<QWidgetAction*>(a)) return;
+    const QString text = a->text();
+    if (text.isEmpty() || text == a->property("menuShortText").toString()) return;
+    const int tab = int(text.indexOf(QLatin1Char('\t')));
+    const QString name = tab >= 0 ? text.left(tab) : text;
+    const QString keys = tab >= 0 ? text.mid(tab) : QString();
+    const QFontMetrics fm(font());
+    int room = std::max(int(kMaxWidth), minimumWidth()) - 76 - (a->menu() ? 16 : 0);
+    if (!keys.isEmpty()) room -= fm.horizontalAdvance(keys.mid(1)) + 24;
+    const QString shown = fm.elidedText(name, Qt::ElideRight, std::max(80, room));
+    if (shown == name) return;
+    m_fitting = true;
+    const QString tip = a->toolTip();
+    if (tip.isEmpty() || tip == QString(text).remove(QLatin1Char('&')).trimmed() || tip == QString(name).remove(QLatin1Char('&')).trimmed())
+        a->setToolTip(QString(name).replace(QStringLiteral("&&"), QStringLiteral("&")));
+    a->setProperty("menuShortText", shown + keys);
+    a->setText(shown + keys);
+    m_fitting = false;
+    setToolTipsVisible(true);
 }
 
 bool Menu::scrolls() const { return moreAbove() || moreBelow(); }
@@ -416,7 +440,8 @@ Toast::Toast(QWidget* parent, int kind, const QString& message, const QString& i
     : QWidget(parent), m_kind(kind), m_message(message), m_icon(icon) {
     if (m_icon.isEmpty()) m_icon = kind == Bus::Success ? "check" : kind == Bus::Error ? "x" : "info";
     const QFontMetrics fm(uiFont(13, QFont::Medium));
-    setFixedSize(std::min(fm.horizontalAdvance(message), 460) + 70 + 2 * Shadow, 44 + 2 * Shadow);
+    const int room = parent ? std::max(100, parent->width() - 104) : 460;
+    setFixedSize(std::min({fm.horizontalAdvance(message), 460, room}) + 70 + 2 * Shadow, 44 + 2 * Shadow);
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAccessibleName(message);
     auto* fx = new QGraphicsOpacityEffect(this);

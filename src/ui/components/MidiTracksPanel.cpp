@@ -65,6 +65,9 @@ void MidiTracksPanel::sync() {
     const QVector<TrackInfo> tracks = e ? tracksOf(*e) : QVector<TrackInfo>{};
     const QString key = tracks.isEmpty() ? QString() : id + QString::fromUtf8(QJsonDocument(e->timing.value("muted").toArray()).toJson());
     m_note->setVisible(tracks.isEmpty());
+    m_tracks = int(tracks.size());
+    m_playing = 0;
+    if (e) for (const TrackInfo& t : tracks) m_playing += !SheetPlan::mutedTracks(e->timing).contains(t.index);
     if (key == m_shownFor) return;
     m_shownFor = key;
     while (QLayoutItem* item = m_list->takeAt(0)) {

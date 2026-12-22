@@ -16,7 +16,9 @@ class CommandPalette;
 class SheetWindow;
 class Tray;
 class Tween;
-class FloatingViewer;
+class FloaterWindow;
+class CompactView;
+class CompactWindow;
 struct Command;
 struct RecoveryDraft;
 
@@ -51,11 +53,16 @@ public:
     SheetWindow* openSheetWindow(const QString& id);
     QList<SheetWindow*> sheetWindows() const;
 
-    FloatingViewer* floatingViewer() const;
+    FloaterWindow* floatingViewer() const;
     void setFloatingViewer(bool open);
 
     void setFocusMode(bool on);
     bool focusMode() const { return m_focus; }
+    void setCompact(bool on, bool animate = true);
+    bool compact() const { return m_compactOn; }
+    CompactView* compactView() const;
+    CompactWindow* compactWindow() const { return m_compactWin; }
+    void setVisible(bool visible) override;
 
     QJsonObject captureLayout() const;
     void applyLayout(const QJsonObject& layout);
@@ -79,9 +86,12 @@ protected:
     void showEvent(QShowEvent* e) override;
     void closeEvent(QCloseEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void addPage(Page* page);
+    void placeSidebar();
+    void closeFloatingSidebar();
     void styleTitleBar();
     void runExtensionCommand(const QString& action, const QString& argument);
     QString startPage() const;
@@ -89,8 +99,11 @@ private:
     QWidget* m_root;
     TopBar* m_topbar;
     Sidebar* m_sidebar;
+    QWidget* m_sidebarSlot = nullptr;
+    QWidget* m_scrim = nullptr;
+    bool m_placing = false;
     Workspace* m_sheet;
-    ToastHost* m_toasts;
+    ToastHost* m_toasts = nullptr;
     CommandPalette* m_palette = nullptr;
     Tray* m_tray = nullptr;
     bool m_exiting = false;
@@ -102,6 +115,10 @@ private:
     bool m_syncing = false;
     int m_wasNarrow = -1;
     bool m_focus = false;
+    CompactWindow* m_compactWin = nullptr;
+    bool m_compactOn = false;
+    bool m_started = false;
+    void handleClose();
     Tween* m_focusTween;
     double m_focusT = 0;
     int m_sidebarWidth = 0;

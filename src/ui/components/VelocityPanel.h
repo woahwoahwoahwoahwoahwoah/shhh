@@ -19,6 +19,8 @@ public:
     explicit VelocityCurve(bool editable, QWidget* parent = nullptr);
     QVector<Velocity::Point> points() const { return m_points; }
     void setPoints(const QVector<Velocity::Point>& points);
+    bool smooth() const { return m_smooth; }
+    void setSmooth(bool on);
     QSize sizeHint() const override { return m_editable ? QSize(520, 260) : QSize(200, 56); }
 signals:
     void changed();
@@ -35,6 +37,7 @@ private:
     int pointAt(const QPointF& pos) const;
     Velocity::Point valueAt(const QPointF& pos) const;
     bool m_editable;
+    bool m_smooth = false;
     QVector<Velocity::Point> m_points;
     int m_drag = -1;
 };
@@ -42,10 +45,15 @@ private:
 class VelocityCurveDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit VelocityCurveDialog(const QVector<Velocity::Point>& points, QWidget* parent = nullptr);
+    VelocityCurveDialog(const QVector<Velocity::Point>& points, bool smooth, QWidget* parent = nullptr);
     QVector<Velocity::Point> points() const;
+    bool smooth() const;
 private:
+    void showPreset();
+    void readout();
     VelocityCurve* m_curve;
+    Dropdown* m_preset;
+    Toggle* m_smooth;
     QLabel* m_readout;
 };
 
@@ -70,6 +78,8 @@ private:
     SliderField* m_from = nullptr;
     SliderField* m_to = nullptr;
     VelocityCurve* m_curve = nullptr;
+    Dropdown* m_curvePreset = nullptr;
+    Toggle* m_curveSmooth = nullptr;
     SliderField* m_speedMin = nullptr;
     SliderField* m_speedMax = nullptr;
     QWidget* m_moreBox = nullptr;

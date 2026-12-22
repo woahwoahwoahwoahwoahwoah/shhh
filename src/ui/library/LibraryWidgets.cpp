@@ -328,7 +328,33 @@ void noteCardImport(const QString& card, const QString& sheet, const QString& ur
     lib.noteImported(card, sheet, url);
 }
 
-void playCard(const QString& card, QWidget* parent) {
+void importMidiFile(const QString& chosen, QWidget* parent, const std::function<QString(MidiImportDialog&)>& run) {
+    QWidget* host = parent->window();
+    QString path = chosen;
+    if (path.isEmpty())
+        path = QFileDialog::getOpenFileName(host, QStringLiteral("Import MIDI"), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                            QStringLiteral("MIDI files (*.mid *.midi)"));
+    if (path.isEmpty()) return;
+    MidiImportDialog dlg(path, host);
+    if (!dlg.loaded()) {
+        notifyError(QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), dlg.error()));
+        return;
+    }
+    const QString id = run ? run(dlg) : (dlg.exec() == QDialog::Accepted ? dlg.importedId() : QString());
+    if (id.isEmpty()) return;
+    const SheetEntry* e = SheetStore::instance().find(id);
+    if (!e) return;
+    const QString name = e->name;
+    if (!loadIntoAutoplayer(id, parent, false)) {
+        notifyInfo(QStringLiteral("“%1” was added to your library; the sheet here stays as it was").arg(name));
+        return;
+    }
+    const bool timed = Autoplayer::instance().hasSourceTiming();
+    toast(timed && !Autoplayer::instance().automatic() ? QStringLiteral("“%1” imported. Automatic playback follows the file's timing").arg(name)
+                                                       : QStringLiteral("“%1” imported and ready").arg(name), "sound");
+}
+
+void playCard(const QString& card, QWidget* parent, const std::function<void()>& loaded) {
     static quint64 picks = 0;
     const quint64 pick = ++picks;
     auto& lib = SheetLibrary::instance();
@@ -340,17 +366,17 @@ void playCard(const QString& card, QWidget* parent) {
         const QString sheet = lib.addToMySheets(card, &error);
         if (sheet.isEmpty()) { notifyError(error); return; }
         lib.noteLoaded(card);
-        loadIntoAutoplayer(sheet, parent, false);
+        if (loadIntoAutoplayer(sheet, parent, false) && loaded) loaded();
         return;
     }
     if (const QString had = lib.mySheetFor(card); !had.isEmpty()) {
         lib.noteLoaded(card);
-        loadIntoAutoplayer(had, parent, false);
+        if (loadIntoAutoplayer(had, parent, false) && loaded) loaded();
         return;
     }
     toast(QStringLiteral("Getting “%1”…").arg(c.title), "download");
     const QString before = Autoplayer::instance().sheetId();
-    lib.fetchMidi(c.midi.first(), &lib, [card, pick, before, title = c.title, url = c.midi.first(), host = QPointer<QWidget>(parent)]
+    lib.fetchMidi(c.midi.first(), &lib, [card, pick, before, loaded, title = c.title, url = c.midi.first(), host = QPointer<QWidget>(parent)]
                   (const QString& path, const QString& error) {
         if (pick != picks || Autoplayer::instance().sheetId() != before) return;
         if (path.isEmpty()) { notifyError(error); return; }
@@ -365,7 +391,7 @@ void playCard(const QString& card, QWidget* parent) {
         if (sheet.isEmpty()) { notifyError(why); return; }
         noteCardImport(card, sheet, url);
         SheetLibrary::instance().noteLoaded(card);
-        loadIntoAutoplayer(sheet, host, false);
+        if (loadIntoAutoplayer(sheet, host, false) && loaded && host) loaded();
     });
 }
 
@@ -483,7 +509,7 @@ void exportMidi(const QString& id, QWidget* parent) {
     const QByteArray bytes = Midi::write(sheet, Timing::resolve(in), e->name, Preferences::instance().holdMs());
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) { notifyError("Couldn't write the MIDI file"); return; }
-    toast(QStringLiteral("Exported “%1” as MIDI").arg(e->name), "sound");
+    toast(QStringLiteral("Exported “%1” as MIDI").arg(e->name), "midi");
 }
 
 void toggleFavorite(const QString& id) {
@@ -645,7 +671,7 @@ void showMenu(const QString& id, QWidget* parent, const QPoint& globalPos) {
     m.addSeparator();
     m.add(QStringLiteral("Rename…"), "pen", {}, [id, parent] { rename(id, parent); });
     m.add(QStringLiteral("Export…"), "download", {}, [id, parent] { exportSheet(id, parent); });
-    m.add(QStringLiteral("Export as MIDI…"), "sound", {}, [id, parent] { exportMidi(id, parent); });
+    m.add(QStringLiteral("Export as MIDI…"), "midi", {}, [id, parent] { exportMidi(id, parent); });
     m.addSeparator();
     m.add(QStringLiteral("Delete…"), "trash", {}, [id, parent] { remove(id, parent); }, true);
     m.exec(globalPos);
@@ -783,7 +809,6 @@ void SheetItem::paintEvent(QPaintEvent*) {
     else if (const SheetEntry* e = SheetStore::instance().find(m_id); e && !e->thumbnail.isEmpty())
         p.drawPixmap(artRect, m_art, QRectF(0, 0, m_art.width(), m_art.height()));
     else {
-        roundRect(p, artRect.adjusted(0.5, 0.5, -0.5, -0.5), 7, t.panel, t.borderStrong);
         Icons::draw(p, "sheets", sel ? t.text : t.text2, artRect.center().x() - 9, artRect.center().y() - 9, 18);
     }
     double right = width() - 16 - m_star->width();

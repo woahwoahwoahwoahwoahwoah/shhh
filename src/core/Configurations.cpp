@@ -81,6 +81,9 @@ QJsonObject capture(Scope scope) {
     c["noDoubles"] = p.noDoubles();
     c["sustain"] = p.simulateSustain();
     c["sustainCutoffMs"] = p.sustainCutoffMs();
+    c["sustainMode"] = Preferences::sustainModeKey(p.sustainMode());
+    c["sustainInverted"] = p.sustainInverted();
+    c["pedalKey"] = int(p.pedalKey());
     c["keys88"] = p.fullKeyboard();
     c["keepMidiPlaying"] = p.keepMidiPlaying();
     c["pitchSmartTranspose"] = p.smartTranspose();
@@ -185,6 +188,9 @@ QStringList apply(const QJsonObject& c) {
     if (c.contains("noDoubles")) p.setNoDoubles(c.value("noDoubles").toBool());
     if (c.contains("sustain")) p.setSimulateSustain(c.value("sustain").toBool());
     if (c.contains("sustainCutoffMs")) p.setSustainCutoffMs(c.value("sustainCutoffMs").toInt(4000));
+    if (c.contains("sustainMode")) p.setSustainMode(Preferences::sustainModeFromKey(c.value("sustainMode").toString()));
+    if (c.contains("sustainInverted")) p.setSustainInverted(c.value("sustainInverted").toBool());
+    if (c.contains("pedalKey")) p.setPedalKey(quint32(c.value("pedalKey").toInt(int(Keys::kSpace))));
     if (c.contains("keys88")) p.setFullKeyboard(c.value("keys88").toBool());
     if (c.contains("keepMidiPlaying")) p.setKeepMidiPlaying(c.value("keepMidiPlaying").toBool(true));
     if (c.contains("pitchSmartTranspose")) p.setSmartTranspose(c.value("pitchSmartTranspose").toBool());
@@ -281,15 +287,20 @@ QVector<Row> describe(const QJsonObject& c) {
         add(nat, "Note Assist", n.assist.enabled ? QStringLiteral("On · strength %1%").arg(n.assist.strength) : QStringLiteral("Off"));
     }
     if (c.contains("speed")) add(play, "Speed", QStringLiteral("%1%").arg(c.value("speed").toInt()));
-    if (c.contains("originalTiming")) add(play, "Timing", c.value("originalTiming").toBool() ? "Original (no Note Configuration)" : "Configured");
+    if (c.contains("originalTiming")) add(play, "Configuration", c.value("originalTiming").toBool() ? "Original (no Note Configuration)" : "Configured");
     if (c.contains("transpose")) add(play, "Transpose", signedValue(c.value("transpose").toInt(), "semitones"));
     if (c.contains("octave")) add(play, "Octave", signedValue(c.value("octave").toInt(), "octaves"));
     if (c.contains("keepInRange")) add(play, "Notes out of range", c.value("keepInRange").toBool() ? "Moved by octaves into range" : "Left out");
     if (c.contains("chordKeyLengths")) add(play, "Keep each chord key's own length", onOff(c.value("chordKeyLengths").toBool()));
     if (c.contains("noDoubles")) add(play, "No Doubles", onOff(c.value("noDoubles").toBool()));
-    if (c.contains("sustain"))
-        add(play, "Simulate Sustain", c.value("sustain").toBool() ? QStringLiteral("On, %1 s at most").arg(c.value("sustainCutoffMs").toInt(4000) / 1000.0, 0, 'g', 3)
-                                                                 : QStringLiteral("Off"));
+    if (c.contains("sustain")) {
+        QString mode = Preferences::sustainModeName(Preferences::sustainModeFromKey(c.value("sustainMode").toString()));
+        if (c.value("sustainInverted").toBool() && mode == QLatin1String("Pedal")) mode += QStringLiteral(", inverted");
+        const quint32 key = quint32(c.value("pedalKey").toInt(int(Keys::kSpace)));
+        add(play, "Sustain", c.value("sustain").toBool() ? QStringLiteral("%1, %2, %3 s at most").arg(mode, key ? Keys::name(key) : QStringLiteral("no key"))
+                                                               .arg(c.value("sustainCutoffMs").toInt(4000) / 1000.0, 0, 'g', 3)
+                                                         : QStringLiteral("Off"));
+    }
     if (c.contains("keys88")) add(play, "88 Keys", onOff(c.value("keys88").toBool()));
     if (c.contains("keepMidiPlaying")) add(play, "Keep MIDI Playing", onOff(c.value("keepMidiPlaying").toBool()));
     if (c.contains("pitchSmartTranspose")) add(play, "Smart Transpose", onOff(c.value("pitchSmartTranspose").toBool()));

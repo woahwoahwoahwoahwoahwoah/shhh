@@ -22,6 +22,7 @@ protected:
     QVBoxLayout* body() const { return m_body; }
     PageHeader* header() const { return m_header; }
     void finish();
+    void setCompact();
     void resizeEvent(QResizeEvent* e) override;
 
 private:
@@ -33,5 +34,7 @@ private:
     QGraphicsOpacityEffect* m_fx = nullptr;
     Tween* m_enter;
     int m_side = 40;
+    int m_top = Top, m_bottom = 48;
+    bool m_compact = false;
     static constexpr int Top = 32;
 };

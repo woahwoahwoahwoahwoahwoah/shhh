@@ -181,7 +181,6 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     v->setSpacing(6);
     auto* head = new QHBoxLayout;
     head->setSpacing(6);
-    head->addWidget(new IconView("list", 14, "2"), 0, Qt::AlignVCenter);
     m_title = makeLabel("Queue", 13, QFont::DemiBold, "1");
     head->addWidget(m_title);
     m_count = makeLabel("", 12, QFont::Normal, "3");
@@ -274,7 +273,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     m_rows->setContentsMargins(0, 0, 0, 0);
     m_rows->setSpacing(1);
     v->addWidget(m_list);
-    m_empty = makeLabel("Queue sheets to play them one after another: when one finishes, the next starts by itself.", 12, QFont::Normal, "3", true);
+    m_empty = makeLabel("Plays sheets one after another. Add one with the plus.", 11, QFont::Normal, "3", true);
     v->addWidget(m_empty);
 
     auto& ap = Autoplayer::instance();

@@ -74,7 +74,7 @@ QWidget* AudioReaderPage::buildStart() {
         m_choose->setObjectName("audioChoose");
         connect(m_choose, &QAbstractButton::clicked, this, &AudioReaderPage::chooseFile);
         z->addWidget(m_choose, 0, Qt::AlignHCenter);
-        auto* formats = label(QStringLiteral("MP3, WAV, FLAC, M4A, AAC, OGG, Opus, WMA, AIFF · videos: MP4, MOV, MKV, WebM, AVI (their sound is used)"),
+        auto* formats = label(formatsLine(),
                               11, QFont::Normal, "3", true);
         formats->setAlignment(Qt::AlignCenter);
         z->addSpacing(4);
@@ -215,6 +215,7 @@ void AudioReaderPage::refreshReady() {
                                                                   : QStringLiteral("Heard by Basic Pitch, Spotify's open note model, on this computer · nothing is sent anywhere"));
     m_choose->setEnabled(there);
     m_choose->setToolTip(there ? QStringLiteral("An audio file, or a video (its sound is used)") : QStringLiteral("The engine chosen below isn't installed"));
+    emit readingChanged();
 }
 
 void AudioReaderPage::setEngine(Engine e) {
@@ -225,9 +226,15 @@ void AudioReaderPage::setEngine(Engine e) {
     refreshFinding();
 }
 
-void AudioReaderPage::chooseFile() {
+QString AudioReaderPage::formatsLine() {
+    return QStringLiteral("MP3, WAV, FLAC, M4A, AAC, OGG, Opus, WMA, AIFF · videos: MP4, MOV, MKV, WebM, AVI (their sound is used)");
+}
+
+void AudioReaderPage::chooseFile() { chooseFileFrom(window()); }
+
+void AudioReaderPage::chooseFileFrom(QWidget* host) {
     const QString start = Paths::settings().value("audioReader/lastFolder", QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).toString();
-    const QString path = QFileDialog::getOpenFileName(window(), QStringLiteral("Choose a recording"), start, mediaFilter());
+    const QString path = QFileDialog::getOpenFileName(host, QStringLiteral("Choose a recording"), start, mediaFilter());
     if (path.isEmpty()) return;
     Paths::settings().setValue("audioReader/lastFolder", QFileInfo(path).absolutePath());
     QString err;

@@ -10,6 +10,7 @@
 class QLayout;
 class QMimeData;
 class Menu;
+class MidiImportDialog;
 struct SheetEntry;
 
 namespace Library {
@@ -37,7 +38,8 @@ bool resetSheetsFolder(QWidget* parent);
 
 bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go = true);
 void noteCardImport(const QString& card, const QString& sheet, const QString& url);
-void playCard(const QString& card, QWidget* parent);
+void playCard(const QString& card, QWidget* parent, const std::function<void()>& loaded = {});
+void importMidiFile(const QString& path, QWidget* parent, const std::function<QString(MidiImportDialog&)>& run = {});
 void rename(const QString& id, QWidget* parent);
 void remove(const QString& id, QWidget* parent);
 void exportSheet(const QString& id, QWidget* parent);

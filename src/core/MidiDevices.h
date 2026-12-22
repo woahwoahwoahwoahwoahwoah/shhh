@@ -77,6 +77,7 @@ public:
     void setSpeed(const Velocity::Settings& s);
     std::atomic<bool> noDoubles{false};
     std::atomic<bool> sustain{false};
+    std::atomic<bool> pedal{true};
     std::atomic<int> sustainCutoffMs{4000};
     std::atomic<int> defaultVelocity{100};
     std::atomic<bool> speedVelocity{false};

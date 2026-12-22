@@ -6,7 +6,7 @@
 **An open-source premium C++ virtual piano autoplayer for Windows and Roblox that plays sheets in your piano game, automatically, or you play yourself with note-assistance. It includes a library of over 30,000 sheets, MIDI-to-key bridging, customizable MIDI velocity and a low-latency playback engine, with 50+ features in all.**
 
 
-![Version](https://img.shields.io/badge/version-0.6.5-informational)
+![Version](https://img.shields.io/badge/version-0.7.0-informational)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
 [![Download](https://img.shields.io/badge/download-Windows%2010%20%7C%2011-brightgreen)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
 ![Built with](https://img.shields.io/badge/built%20with-C%2B%2B20%20%C2%B7%20Qt%206-41cd52)
@@ -97,8 +97,8 @@
 
 ### Floating Windows
 
-- Floaters are small windows that stay on top of your game, so you can see or control shhh without switching away from it. You can open several at once, such as Next note, Current sheet, Session (the Autoplayer's settings), Piano, Recorder and Transpose & octave. They are accessible via the control panel and search bar, currently 9 floaters exist.
-- **Visual Viewer Floater**: a piano roll of the sheet, with sections to help you improve it.
+- Floaters are small windows that stay on top of your game, so you can see or control shhh without switching away from it. You can open several at once, such as Next note, Current sheet, Session (the Autoplayer's settings), Piano, Recorder and Transpose & octave. They are accessible via the control panel and search bar, currently 10 floaters exist.
+- **Visual Viewer Floater**: the notes around the one playing, with playback controls, as a bar, a mini sheet or the full note view. Open as many as you like.
 - **Piano Visualizer Floater**: falling or rising notes on a 61-key piano.
 
 </td>
@@ -111,8 +111,8 @@
 - **MIDI output**: send notes to a MIDI device, or to any game or app that reads MIDI, instead of pressing keys.
 - **MIDI input**: connect a MIDI keyboard and play along in Natural mode.
 - **Bridge MIDI to QWERTY**: your MIDI keyboard presses the matching keys in your game, chords included.
-- **Custom velocity**: choose how hard notes play: from the sheet, constant, randomized, dynamic, by playing speed, or with a curve you draw. You can also set it for selected notes.
-- **Simulate Sustain** and **88 Keys** for a fuller piano sound on the MIDI output.
+- **Custom velocity**: choose how hard notes play: from the sheet, constant, randomized, dynamic, by playing speed, or with a curve you draw or start from a preset (Linear, Log, Exp, S-curve), smoothed if you like. You can also set it for selected notes.
+- **Sustain**: Pedal, Hold or Always, with your game's pedal key (Space by default) or on the MIDI output, and **88 Keys** for a fuller piano sound.
 - **Virtual MIDI outputs**: create a MIDI device of shhh's own for other apps to use (needs the loopMIDI driver).
 
 </td>
@@ -121,7 +121,7 @@
 ### Themes and appearance
 
 - **Themes**: use a built-in theme, or make your own in the Theme Editor with a live preview.
-- **Glass**: an optional translucent look for shhh's interface, off by default.
+- **Glass**: an optional translucent look, saved with each theme, off by default.
 - **Background picture**: put your own image or GIF behind the app.
 - **Custom colors**: change the accent, text, surfaces and note colors, along with corner roundness and edge lighting.
 - **Fix contrast**: checks that your text is easy to read and adjusts the colors if it isn't.

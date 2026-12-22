@@ -299,14 +299,11 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         auto* grid = new QGridLayout;
         grid->setHorizontalSpacing(4);
         grid->setVerticalSpacing(4);
-        auto* fv = new Tile("window-stack", QStringLiteral("Viewer"), QStringLiteral("Floating viewer: the sheet in a small window of its own"));
-        fv->setObjectName("panelFloatingViewer");
-        connect(fv, &QAbstractButton::clicked, this, [this] { act([] { emit Bus::instance().openFloatingViewer(); }); });
-        grid->addWidget(fv, 0, 0);
-        int i = 1;
+        int i = 0;
         for (const FloaterKind& k : FloaterManager::instance().kinds()) {
             const QString shortName = k.id == QLatin1String("pitch") ? QStringLiteral("Transpose")
-                                    : k.id == QLatin1String("current-sheet") ? QStringLiteral("Sheet") : k.title;
+                                    : k.id == QLatin1String("current-sheet") ? QStringLiteral("Sheet")
+                                    : k.id == QLatin1String("visual-viewer") ? QStringLiteral("Viewer") : k.title;
             auto* tile = new Tile(k.icon, shortName, k.title + QStringLiteral(": ") + k.description);
             tile->setObjectName(QStringLiteral("panelFloater-%1").arg(k.id));
             int open = 0;
@@ -355,6 +352,9 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         m_onTop = new Button(QStringLiteral("Keep on top"), "pin", Button::Ghost, true);
         m_onTop->setObjectName("panelOnTop");
         auto* focus = new Button(QStringLiteral("Focus Mode"), "focus", Button::Ghost, true);
+        auto* compact = new Button(QStringLiteral("Compact window"), "compact", Button::Ghost, true);
+        compact->setObjectName("panelCompact");
+        compact->setToolTip(QStringLiteral("A small player with just the essentials"));
         auto* sheetsFolder = new Button(QStringLiteral("Sheets folder"), "folder", Button::Ghost, true);
         sheetsFolder->setObjectName("panelSheetsFolder");
         sheetsFolder->setToolTip(QStringLiteral("Open your sheets folder in File Explorer"));
@@ -362,7 +362,7 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
         dataFolder->setToolTip(QStringLiteral("Open shhh's data folder"));
         auto* themes = new Button(QStringLiteral("Themes"), "appearance", Button::Ghost, true);
         auto* backups = new Button(QStringLiteral("Backups"), "archive", Button::Ghost, true);
-        const QList<Button*> all{m_onTop, focus, sheetsFolder, dataFolder, themes, backups};
+        const QList<Button*> all{m_onTop, compact, focus, themes, sheetsFolder, dataFolder, backups};
         for (int i = 0; i < all.size(); ++i) {
             all[i]->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             grid->addWidget(all[i], i / 2, i % 2);
@@ -373,6 +373,9 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
             sync();
         });
         connect(focus, &QAbstractButton::clicked, this, [this] { act([] { emit Bus::instance().setFocusMode(true); }); });
+        connect(compact, &QAbstractButton::clicked, this, [this] {
+            act([] { emit Bus::instance().setCompactWindow(!Paths::settings().value(QStringLiteral("window/compact"), false).toBool()); });
+        });
         connect(sheetsFolder, &QAbstractButton::clicked, this, [this] { act([] { Library::openSheetsFolder(); }); });
         connect(dataFolder, &QAbstractButton::clicked, this, [this] { act([] { QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::dataDir())); }); });
         connect(themes, &QAbstractButton::clicked, this, [this] { act([] { navigateTo("settings"); emit Bus::instance().revealSetting("appearance"); }); });
@@ -527,8 +530,13 @@ bool ControlPanel::eventFilter(QObject* o, QEvent* e) {
             if (f > 0) { p.setBrush(t.accent); p.drawRoundedRect(QRectF(0, 0, std::max(3.0, w->width() * f), w->height()), 1.5, 1.5); }
         } else {
             const auto s = Recorder::instance().state();
-            p.setBrush(s == Recorder::State::Recording ? t.danger : s == Recorder::State::Paused ? t.warning : withAlpha(t.text, 0.25));
-            p.drawEllipse(QRectF(1, 1, 8, 8));
+            if (s == Recorder::State::Paused) {
+                p.setPen(QPen(t.accent, 1.5));
+                p.drawEllipse(QRectF(1.75, 1.75, 6.5, 6.5));
+            } else {
+                p.setBrush(s == Recorder::State::Recording ? t.accent : withAlpha(t.text, 0.25));
+                p.drawEllipse(QRectF(1, 1, 8, 8));
+            }
         }
         return true;
     }

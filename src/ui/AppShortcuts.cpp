@@ -37,6 +37,7 @@ const QVector<AppShortcuts::Def>& AppShortcuts::all() {
         {"pages", "Go to a page (in sidebar order)", kAnywhere, QKeySequence("Ctrl+1"), false, true},
         {"focus", "Focus Mode", kAnywhere, QKeySequence("F11")},
         {"focusAlt", "Focus Mode (second shortcut)", kAnywhere, QKeySequence("Ctrl+Shift+F")},
+        {"compact", "Compact window (on or off)", kAnywhere, QKeySequence("Ctrl+Shift+M")},
         {"newSheet", "New sheet", kAnywhere, QKeySequence("Ctrl+N")},
         {"import", "Import sheets", kAnywhere, QKeySequence("Ctrl+O")},
         {"save", "Save the sheet being edited", kAnywhere, QKeySequence("Ctrl+S")},

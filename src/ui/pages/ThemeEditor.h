@@ -1,10 +1,12 @@
 #pragma once
+#include "ui/Glass.h"
 #include "ui/Theme.h"
 
 #include <QHash>
 #include <QTimer>
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 class Button;
 class IconButton;
@@ -32,6 +34,8 @@ public:
     bool dirty() const;
     const Palette& draft() const { return m_draft; }
     const QHash<int, QColor>& draftNotes() const { return m_draftNotes; }
+    const GlassSettings& draftGlass() const { return m_draftGlass; }
+    const GlassSettings& savedGlass() const { return m_savedGlass; }
     bool modified(const QString& property) const;
 
     void setName(const QString& name);
@@ -40,6 +44,7 @@ public:
     void setDark(bool dark);
     void setRadius(double radius);
     void setEdgeLight(double strength);
+    void setGlass(const GlassSettings& glass, bool moving = false);
     void revert(const QString& property);
     void discardChanges();
     void fixContrast();
@@ -54,6 +59,10 @@ public:
     void stopLivePreview();
     void showSection(int index);
     void setCompareSaved(bool saved);
+
+protected:
+    void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
 
 signals:
     void closeRequested();
@@ -74,6 +83,9 @@ private:
     QString m_editingId, m_basedOn;
     Palette m_draft, m_saved;
     QHash<int, QColor> m_draftNotes, m_savedNotes;
+    GlassSettings m_draftGlass, m_savedGlass;
+    std::unique_ptr<Glass> m_look;
+    bool m_colorsMoved = true, m_colorsRest = true;
     void showLive();
     void syncPreview();
     void showReadability(bool atRest = false);

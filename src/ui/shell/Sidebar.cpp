@@ -5,6 +5,7 @@
 #include "core/Autoplayer.h"
 #include "core/Keys.h"
 #include "core/Preferences.h"
+#include "ui/Glass.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
@@ -13,6 +14,7 @@
 #include <QFontMetrics>
 #include <QLinearGradient>
 #include <QPainter>
+#include <algorithm>
 #include <cmath>
 #include <QTimer>
 #include <QScrollBar>
@@ -323,6 +325,25 @@ void Sidebar::setCollapsed(bool collapsed, bool animate) {
     m_toggle->setText(collapsed ? "Expand sidebar" : "Collapse sidebar");
     m_tween->to(width(), collapsed ? Collapsed : Expanded, animate ? -1 : 0);
     emit Bus::instance().sidebarCollapsed(collapsed);
+}
+
+void Sidebar::setFloating(bool on) {
+    if (on == m_floating) return;
+    m_floating = on;
+    update();
+}
+
+double Sidebar::openness() const {
+    return std::clamp((width() - double(Collapsed)) / double(Expanded - Collapsed), 0.0, 1.0);
+}
+
+void Sidebar::paintEvent(QPaintEvent*) {
+    if (!m_floating) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setOpacity(std::min(1.0, openness() * 2.5));
+    const Palette& t = Theme::p();
+    Glass::instance().paint(p, this, QRectF(rect()), 12, t.bg, QColor(), Glass::Layer::Floating);
 }
 
 void Sidebar::applyWidth(double w) {

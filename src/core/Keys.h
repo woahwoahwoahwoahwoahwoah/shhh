@@ -10,6 +10,7 @@ constexpr quint32 kRepeat = 0xDB;
 constexpr quint32 kPrevious = 0xDD;
 constexpr quint32 kPause = 0xDC;
 constexpr quint32 kStart = 0x70;
+constexpr quint32 kSpace = 0x20;
 constexpr quint32 kNone = 0;
 constexpr quint32 kMidiNote = 0x10000;
 inline bool isMidiNote(quint32 vk) { return vk >= kMidiNote && vk < kMidiNote + 128; }

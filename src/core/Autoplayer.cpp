@@ -178,6 +178,11 @@ void Autoplayer::publish() {
     l.consumeStart = p.consumeTrigger();
     for (const quint32 vk : p.keys(Action::Start)) if (vk < 256) l.start.set(vk);
     l.startable = !l.session && !scheduled() && canStart();
+    l.sustain = p.simulateSustain();
+    l.sustainMode = p.sustainMode();
+    l.sustainInverted = p.sustainInverted();
+    l.pedalVk = p.pedalKey();
+    l.sustainCutoffMs = p.sustainCutoffMs();
     if (l.session) {
         l.consumeTrigger = p.consumeTrigger();
         l.holdToRun = p.holdToRun();
@@ -209,6 +214,7 @@ void Autoplayer::publish() {
         const bool letGo = !l.midiToKeys || l.mode != m_engine->live.mode;
         m_engine->live = l;
         if (letGo) m_engine->midiAllUp();
+        m_engine->pedalLive();
     });
 }
 

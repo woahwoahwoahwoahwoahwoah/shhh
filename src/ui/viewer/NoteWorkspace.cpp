@@ -316,10 +316,10 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     barRow->setObjectName("workspaceToolbar");
     auto* bar = new ChipFlow;
     bar->setSpacing(8, 8);
-    auto* barRight = new QWidget;
-    auto* tools = new QHBoxLayout(barRight);
-    tools->setContentsMargins(0, 0, 0, 0);
-    tools->setSpacing(8);
+    auto* tools = new ChipFlow;
+    tools->setOneRowHint(true);
+    tools->setSpacing(8, 8);
+    QWidget* barRight = tools;
     d->viewEdit = new SegmentedControl({"View", "Edit"}, 0);
     d->viewEdit->setObjectName("editMode");
     d->viewEdit->setToolTip("View: look and navigate, nothing changes · Edit: change notes");
@@ -373,41 +373,40 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     d->redoBtn = new IconButton("refresh", "Redo  (Ctrl+Y)", 32, 16);
     connect(d->undoBtn, &QAbstractButton::clicked, this, [this] { undo(); });
     connect(d->redoBtn, &QAbstractButton::clicked, this, [this] { redo(); });
-    tools->addWidget(d->undoBtn);
-    tools->addWidget(d->redoBtn);
+    tools->add(d->undoBtn);
+    tools->add(d->redoBtn);
     if (!embedded) {
         d->pitchBtn = new SheetPitchButton;
         d->pitchBtn->sheetText = [this] { return d->doc->state().text; };
         d->pitchBtn->shift = [this](int semitones) { return shiftSheet(semitones); };
         d->pitchBtn->setVisible(false);
-        tools->addWidget(d->pitchBtn);
+        tools->add(d->pitchBtn);
     }
     d->delays = new Button("Delays", "activity", Button::Ghost, true);
     d->delays->setCheckable(true);
     d->delays->setChecked(true);
     d->delays->setToolTip("Show how long each note waits: orange and red for long waits, blue for short ones");
-    tools->addWidget(d->delays);
+    tools->add(d->delays);
     d->keyboardBtn = new Button("Piano", "piano", Button::Ghost, true);
     d->keyboardBtn->setObjectName("viewerKeyboard");
     d->keyboardBtn->setCheckable(true);
     d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
     d->keyboardBtn->setToolTip("A piano along the side of the notes: a key for each row, lit as it sounds. Which side, its width and "
                                "labels: Settings › Visual Viewer › Visual Viewer piano");
-    tools->addWidget(d->keyboardBtn);
+    tools->add(d->keyboardBtn);
     if (!embedded) {
         d->follow = new Button("Follow", "play", Button::Ghost, true);
         d->follow->setCheckable(true);
         d->follow->setChecked(true);
         d->follow->setToolTip("Keep the next note in view while playing");
-        tools->addWidget(d->follow);
+        tools->add(d->follow);
     }
     auto* zoomOut = new IconButton("minus", "Zoom out  (−, or Ctrl+wheel)", 32, 16);
     auto* zoomIn = new IconButton("plus", "Zoom in  (+, or Ctrl+wheel)", 32, 16);
     auto* fit = new IconButton("focus", "Fit the whole sheet", 32, 16);
-    tools->addWidget(zoomOut);
-    tools->addWidget(zoomIn);
-    tools->addWidget(fit);
-    tools->addStretch(1);
+    tools->add(zoomOut);
+    tools->add(zoomIn);
+    tools->add(fit);
     root->addWidget(barRow);
     auto* noteRow = new QHBoxLayout;
     noteRow->setSpacing(8);
@@ -489,10 +488,12 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     });
     lv->addWidget(canvas);
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this] { d->activity->setVisible(ViewerStyle::current().waveform); });
-    auto* transport = new QHBoxLayout;
-    transport->setSpacing(6);
+    auto* transportRow = new ResponsiveRow(560, 6);
+    auto* transport = new ChipFlow;
+    transport->setOneRowHint(true);
+    transport->setSpacing(6, 6);
     if (!embedded) {
-        d->play = new Button("Start", "play", Button::Primary, true);
+        d->play = new Button("Start", "", Button::Primary, true);
         connect(d->play, &QAbstractButton::clicked, this, [] {
             auto& a = Autoplayer::instance();
             if (a.inSession()) { a.stop(); return; }
@@ -511,18 +512,22 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
             auto& a = Autoplayer::instance();
             a.seek(std::min(a.position() + 1, a.total() - 1));
         });
-        transport->addWidget(d->play);
-        transport->addWidget(d->pause);
-        transport->addWidget(prev);
-        transport->addWidget(next);
-        transport->addSpacing(8);
+        transport->add(d->play);
+        transport->add(d->pause);
+        transport->add(prev);
+        transport->add(next);
     }
     d->position = makeLabel("", 12, QFont::Medium, "2");
-    transport->addWidget(d->position);
+    d->position->setMinimumHeight(30);
+    transport->add(d->position);
+    transportRow->box()->addWidget(transport);
     d->timingInfo = makeLabel("", 12, QFont::Normal, "3", true);
     d->timingInfo->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    transport->addWidget(d->timingInfo, 1);
-    lv->addLayout(transport);
+    transportRow->box()->addWidget(d->timingInfo, 1);
+    connect(transportRow, &ResponsiveRow::directionChanged, d->timingInfo, [info = d->timingInfo](bool wide) {
+        info->setAlignment((wide ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+    });
+    lv->addWidget(transportRow);
     lv->addStretch(1);
     row->box()->addWidget(left, 3);
 
@@ -928,7 +933,7 @@ void NoteWorkspace::Impl::refreshTransport() {
     auto& ap = Autoplayer::instance();
     if (play) {
         play->setText(ap.inSession() ? "Stop" : ap.automatic() ? "Play" : "Start");
-        play->setIconName(ap.inSession() ? "stop" : "play");
+        play->setIconName(ap.inSession() ? "stop" : "");
         pause->setEnabled(ap.inSession());
         pause->setText(ap.paused() ? "Resume" : "Pause");
     }

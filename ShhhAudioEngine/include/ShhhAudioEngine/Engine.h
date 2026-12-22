@@ -38,6 +38,7 @@ class Transcriber {
     int sampleRate() const;
     double lookahead() const;
     void add(const float* samples, int64_t frames, int channels);
+    Notes soFar() const;
     Notes finish();
 
   private:

@@ -24,17 +24,11 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
-#include <QRadialGradient>
 
 namespace {
 const QStringList kDefaultOrder = {"welcome", "actions", "recent", "favorites", "discover", "overview", "collections"};
 const QStringList kDefaultHidden = {"collections"};
 const QStringList kDefaultHalf = {"recent", "favorites", "collections"};
-
-QString pageShortcut(const QString& key) {
-    return AppShortcuts::instance().digitHint(QStringLiteral("pages"), MainWindow::digitForPage(key));
-}
 
 class EditShield : public QWidget {
 public:
@@ -86,25 +80,6 @@ private:
     EditShield* m_shield = nullptr;
 };
 
-class WelcomeCard : public Card {
-public:
-    WelcomeCard() : Card(QMargins(28, 26, 28, 26), false, 0) {}
-protected:
-    void paintEvent(QPaintEvent* e) override {
-        Card::paintEvent(e);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const Palette& t = Theme::p();
-        QRadialGradient g(QPointF(54, height() / 2.0), std::max(160.0, height() * 1.6));
-        g.setColorAt(0, withAlpha(t.accent, t.dark ? 0.10 : 0.08));
-        g.setColorAt(1, withAlpha(t.accent, 0.0));
-        QPainterPath clip;
-        clip.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 12, 12);
-        p.setClipPath(clip);
-        p.fillRect(rect(), g);
-    }
-};
-
 class ActionTile : public Interactive {
 public:
     ActionTile(const QString& icon, const QString& title, const QString& sub, std::function<void()> fn)
@@ -125,10 +100,8 @@ protected:
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         Glass::instance().paint(p, this, r, 10, mix(t.panel, t.hover, 0.7 * m_hover), mix(t.border, t.borderStrong, m_hover), Glass::Layer::Card);
         drawFocus(p, r, 10);
-        const QRectF tile(14, (height() - 34) / 2.0, 34, 34);
-        roundRect(p, tile.adjusted(0.5, 0.5, -0.5, -0.5), 8, controlFill(t.raised, this), t.borderStrong);
-        Icons::draw(p, m_icon, mix(t.text2, t.accent, m_hover), tile.left() + 8, tile.top() + 8, 18);
-        const double x = tile.right() + 12, w = width() - x - 12;
+        Icons::draw(p, m_icon, mix(t.text2, t.accent, m_hover), 16, (height() - 18) / 2.0, 18);
+        const double x = 48, w = width() - x - 12;
         p.setFont(uiFont(13, QFont::Medium));
         p.setPen(t.text);
         p.drawText(QRectF(x, 13, w, 18), Qt::AlignVCenter, QFontMetrics(p.font()).elidedText(text(), Qt::ElideRight, int(w)));
@@ -157,12 +130,6 @@ public:
     }
 };
 
-QString greeting() {
-    const int h = QTime::currentTime().hour();
-    return h < 5 ? QStringLiteral("Good evening") : h < 12 ? QStringLiteral("Good morning")
-         : h < 18 ? QStringLiteral("Good afternoon") : QStringLiteral("Good evening");
-}
-
 QLabel* emptyNote(const QString& text) {
     auto* l = makeLabel(text, 12, QFont::Normal, "3", true);
     l->setContentsMargins(6, 6, 6, 6);
@@ -174,13 +141,13 @@ QStringList DashboardPage::allWidgets() { return kDefaultOrder; }
 
 QString DashboardPage::widgetTitle(const QString& key) {
     static const QHash<QString, QString> titles = {
-        {"welcome", "Welcome"}, {"actions", "Quick actions"}, {"recent", "Recently opened"},
+        {"welcome", "Loaded sheet"}, {"actions", "Quick actions"}, {"recent", "Recently opened"},
         {"favorites", "Favorites"}, {"discover", "From the Sheet Library"}, {"overview", "Playback overview"},
         {"collections", "Collections"}};
     return titles.value(key, key);
 }
 
-DashboardPage::DashboardPage() : Page("dashboard", "Dashboard", "Your sheets, recent playing and shortcuts, at a glance.") {
+DashboardPage::DashboardPage() : Page("dashboard", "Dashboard", "The loaded sheet, what you played last, and sheets to try next.") {
     m_customize = new Button("Customize", "dashboard", Button::Secondary);
     m_customize->setToolTip("Rearrange, hide or add dashboard sections");
     connect(m_customize, &QAbstractButton::clicked, this, [this] { setCustomizing(!m_customizing); });
@@ -373,31 +340,41 @@ QWidget* DashboardPage::build(const QString& key) {
     auto& history = PlaybackHistory::instance();
 
     if (key == "welcome") {
-        auto* card = new WelcomeCard;
-        auto* h = new QHBoxLayout;
+        auto* card = new Card(QMargins(28, 26, 28, 26), false, 0);
+        auto* row = new ResponsiveRow(600, 18);
+        auto* lead = new QWidget;
+        auto* h = new QHBoxLayout(lead);
+        h->setContentsMargins(0, 0, 0, 0);
         h->setSpacing(18);
         h->addWidget(new LogoMark(44), 0, Qt::AlignTop);
         auto* text = new QVBoxLayout;
         text->setSpacing(4);
-        text->addWidget(makeLabel(greeting(), 20, QFont::DemiBold, "1", false, true, -0.3));
         const auto& ap = Autoplayer::instance();
-        QString line = QStringLiteral("shhh plays virtual piano sheets for you, one note per press of your trigger key. "
-                                      "Load a sheet, press Start, then play it in your piano game.");
-        if (!ap.sheetName().isEmpty())
-            line = QStringLiteral("“%1” is loaded in the Autoplayer. Press Start, then play it with %2.")
-                       .arg(ap.sheetName(), Preferences::instance().keyNames(Preferences::Action::Trigger));
+        const auto mode = ap.mode();
+        const bool loaded = !ap.sheetName().isEmpty();
+        auto* title = makeLabel(loaded ? ap.sheetName() : QStringLiteral("No sheet loaded"), 20, QFont::DemiBold, "1", true, true, -0.3);
+        title->setObjectName("welcomeTitle");
+        text->addWidget(title);
+        QString line = QStringLiteral("Pick a sheet from your Sheets or the Sheet Library, press Start, then play it in your piano game.");
+        if (loaded) {
+            const QString how = mode == Autoplayer::Mode::Automatic ? QStringLiteral("Press Start and shhh plays it for you.")
+                              : mode == Autoplayer::Mode::Natural   ? QStringLiteral("Press Start, then play it yourself and shhh follows along.")
+                                                                    : QStringLiteral("Press Start, then play it with %1.").arg(Preferences::instance().keyNames(Preferences::Action::Trigger));
+            line = QStringLiteral("%1 notes, about %2. %3").arg(QLocale().toString(ap.total()), Autoplayer::formatEstimate(ap.plan().totalMs), how);
+        }
         text->addWidget(makeLabel(line, 13, QFont::Normal, "2", true));
         auto* facts = new ChipFlow;
         facts->setObjectName("welcomeFacts");
         const auto& prefs = Preferences::instance();
-        const bool automatic = ap.automatic();
         auto fact = [facts](const QString& text, const QString& tip) {
             auto* t = new Tag(text, Tag::Neutral);
             t->setToolTip(tip);
             facts->add(t);
         };
-        fact(automatic ? QStringLiteral("Automatic") : QStringLiteral("Manual"), "Playback mode");
-        fact(automatic ? HumanizerStore::instance().automatic().name : HumanizerStore::instance().manual().name, "configuration profile in use");
+        fact(Preferences::modeName(mode), "Playback mode");
+        if (mode != Autoplayer::Mode::Natural)
+            fact(mode == Autoplayer::Mode::Automatic ? HumanizerStore::instance().automatic().name : HumanizerStore::instance().manual().name,
+                 "Note Configuration profile in use");
         fact(prefs.activeProfile().name, "Playback profile: how keys are pressed");
         if (prefs.speedPercent() != 100) fact(QStringLiteral("%1% speed").arg(prefs.speedPercent()), "Playback speed");
         if (prefs.originalTiming()) fact(QStringLiteral("Original timing"), "Note Configuration is off");
@@ -405,27 +382,27 @@ QWidget* DashboardPage::build(const QString& key) {
         text->addSpacing(6);
         text->addWidget(facts);
         h->addLayout(text, 1);
-        auto* buttons = new QHBoxLayout;
+        row->box()->addWidget(lead, 1);
+        auto* buttonBox = new QWidget;
+        auto* buttons = new QHBoxLayout(buttonBox);
+        buttons->setContentsMargins(0, 0, 0, 0);
         buttons->setSpacing(8);
-        auto* browse = new Button("Sheet Library", "grid", Button::Secondary);
+        auto* browse = new Button("Sheet Library", "library", Button::Secondary);
         connect(browse, &QAbstractButton::clicked, [] { navigateTo("library"); });
         auto* open = new Button("Open Autoplayer", "play", Button::Primary);
         connect(open, &QAbstractButton::clicked, [] { navigateTo("autoplayer"); });
         buttons->addWidget(browse);
         buttons->addWidget(open);
-        h->addLayout(buttons);
-        card->body()->addLayout(h);
+        row->addSide(buttonBox);
+        card->body()->addWidget(row);
         return frame(key, card);
     }
 
     if (key == "actions") {
         auto* grid = new ResponsiveGrid(170, 3, 10);
-        grid->add(new ActionTile("play", "Autoplayer", pageShortcut("autoplayer"), [] { navigateTo("autoplayer"); }));
-        grid->add(new ActionTile("grid", "Sheet Library", pageShortcut("library"), [] { navigateTo("library"); }));
-        grid->add(new ActionTile("sheets", "My sheets", pageShortcut("sheets"), [] { navigateTo("sheets"); }));
         grid->add(new ActionTile("plus", "New sheet", AppShortcuts::instance().hint("newSheet"), [] { emit Bus::instance().createSheet(); }));
-        grid->add(new ActionTile("history", "Playback history", pageShortcut("history"), [] { navigateTo("history"); }));
-        grid->add(new ActionTile("gear", "Settings", AppShortcuts::instance().hint("settings"), [] { navigateTo("settings"); }));
+        grid->add(new ActionTile("upload", "Import sheets", AppShortcuts::instance().hint("import"), [] { emit Bus::instance().importSheets(); }));
+        grid->add(new ActionTile("midi", "Import MIDI", ".mid or .midi", [] { emit Bus::instance().importMidi({}); }));
         return frame(key, grid);
     }
 

@@ -24,9 +24,10 @@ signals:
     void importSheets();
     void editTheme(const QString& id);
     void setFocusMode(bool on);
+    void setCompactWindow(bool on);
+    void compactWindowChanged(bool on);
     void openFloatingViewer();
     void closeFloatingViewer();
-    void floatingViewerChanged(bool open);
     void floatingSettingsChanged();
     void viewerStyleChanged();
     void showNotes(const QList<int>& notes);

@@ -436,7 +436,12 @@ static int misfits(Page* page, const QString& where) {
             if (!w->isVisible() || need < page->viewport()->width() * 2 / 5) continue;
             bool inner = true;
             for (const QWidget* c : w->findChildren<QWidget*>()) inner &= !(c->isVisible() && std::max(c->minimumWidth(), c->minimumSizeHint().width()) >= need - 60);
-            if (inner) std::printf("    %s '%s' in '%s' needs %d, has %d\n", w->metaObject()->className(), qPrintable(w->objectName()), qPrintable(w->parentWidget()->objectName()), need, w->width());
+            if (!inner) continue;
+            QString text;
+            if (auto* own = qobject_cast<const QLabel*>(w)) text = own->text();
+            for (const QLabel* l : w->findChildren<QLabel*>()) if (text.isEmpty() && l->isVisible()) text = l->text();
+            for (const QAbstractButton* b : w->findChildren<QAbstractButton*>()) if (text.isEmpty() && b->isVisible()) text = b->text();
+            std::printf("    %s '%s' in '%s' needs %d, has %d  \"%s\"\n", w->metaObject()->className(), qPrintable(w->objectName()), qPrintable(w->parentWidget()->objectName()), need, w->width(), qPrintable(text.left(40)));
         }
     }
     for (const QString& c : clippedText(page->widget())) { ++wrong; std::printf("  CLIPPED %s: %s\n", qPrintable(where), qPrintable(c)); }
@@ -453,12 +458,15 @@ static void testResizing() {
     QString err;
     const QString sid = SheetStore::instance().create("Resizing check", "t y u i o p [qe] t\nq w e r t y u i o p", &err);
     CHECK(Autoplayer::instance().loadSheet(sid, &err));
+    const QVariant midiHistory = Paths::settings().value("midi/history");
+    QJsonObject imported{{"sheet", sid}, {"file", "a-rather-long-file-name-for-the-check.mid"}, {"at", QDateTime::currentDateTime().toString(Qt::ISODate)}};
+    Paths::settings().setValue("midi/history", QString::fromUtf8(QJsonDocument(QJsonArray{imported, imported}).toJson(QJsonDocument::Compact)));
     MainWindow window;
     window.askRecover = [](const RecoveryDraft&) { return 1; };
     window.show();
     const QString shots = qEnvironmentVariable("SHHH_SHOTS");
     int problems = 0;
-    for (const QSize size : {QSize(900, 640), QSize(1080, 700), QSize(1280, 760), QSize(1600, 900)})
+    for (const QSize size : {QSize(520, 400), QSize(640, 480), QSize(900, 640), QSize(1080, 700), QSize(1280, 760), QSize(1600, 900)})
         for (const bool folded : {false, true}) {
             window.resize(size);
             window.sidebar()->setCollapsed(folded, false);
@@ -482,7 +490,10 @@ static void testResizing() {
                         auto* side = page->findChild<QWidget*>("configurationSide");
                         CHECK(left && side);
                         if (!left || !side) continue;
-                        CHECK(side->geometry().left() > left->geometry().right() && side->y() == left->y());
+                        auto* row = qobject_cast<ResponsiveRow*>(left->parentWidget());
+                        if (row && row->horizontal()) CHECK(side->geometry().left() > left->geometry().right() && side->y() == left->y());
+                        else CHECK(side->geometry().top() > left->geometry().bottom() && side->x() == left->x());
+                        CHECK(size.width() < 900 || (row && row->horizontal()));
                         CHECK(side->geometry().right() <= side->parentWidget()->width());
                         problems += misfits(page, where + (automatic ? " (automatic)" : " (manual)"));
                         if (!shots.isEmpty()) window.grab().save(QStringLiteral("%1/config_%2_%3_%4.png").arg(shots).arg(automatic ? "auto" : "manual").arg(size.width()).arg(folded ? "folded" : "open"));
@@ -491,9 +502,9 @@ static void testResizing() {
             }
         }
     auto grab = [&](const QString& name) { if (!shots.isEmpty()) { wait(120); window.grab().save(shots + "/" + name + ".png"); } };
-    for (const QSize size : {QSize(900, 640), QSize(1080, 700)}) {
+    for (const QSize size : {QSize(520, 400), QSize(640, 480), QSize(900, 640), QSize(1080, 700)}) {
         window.resize(size);
-        window.sidebar()->setCollapsed(false, false);
+        window.sidebar()->setCollapsed(size.width() < 820, false);
         window.go("settings", false);
         auto* settings = static_cast<SettingsPage*>(window.page("settings"));
         for (const QString& c : SettingsPage::categoryKeys()) {
@@ -530,6 +541,8 @@ static void testResizing() {
     }
     CHECK_EQ(problems, 0);
     window.sidebar()->setCollapsed(false, false);
+    if (midiHistory.isValid()) Paths::settings().setValue("midi/history", midiHistory);
+    else Paths::settings().remove("midi/history");
     Autoplayer::instance().unload();
     SheetStore::instance().remove(sid);
 }
@@ -642,6 +655,21 @@ static void testGlass(const QString& tmp) {
     auto& glass = Glass::instance();
     auto& th = Theme::instance();
     const QString wasTheme = th.currentId();
+    {
+        QSettings& st = Paths::settings();
+        const QString inUse = st.value("appearance/theme", "midnight").toString();
+        const GlassSettings keepInUse = GlassSettings::forTheme(inUse), keepOnyx = GlassSettings::forTheme("onyx");
+        st.setValue("glass/inThemes", false);
+        st.setValue("glass/enabled", true);
+        st.setValue("glass/blur", 77);
+        st.setValue("glass/themes", QStringList{"onyx"});
+        const GlassSettings moved = GlassSettings::forTheme("onyx");
+        CHECK(moved.enabled && moved.blur == 77 && st.value("glass/inThemes").toBool());
+        CHECK(inUse == "onyx" || (!GlassSettings::forTheme(inUse).enabled && GlassSettings::forTheme(inUse).blur == 77));
+        for (const char* key : {"glass/enabled", "glass/blur", "glass/themes"}) st.remove(key);
+        keepOnyx.saveFor("onyx");
+        keepInUse.saveFor(inUse);
+    }
     glass.reset();
     const QString shots = qEnvironmentVariable("SHHH_SHOTS");
     QImage pic(1600, 1000, QImage::Format_RGB32);
@@ -798,14 +826,15 @@ static void testGlass(const QString& tmp) {
         CHECK(sliders >= 7 && fixed == sliders);
         if (fixed != sliders) std::printf("  FAILINFO %d of %d glass slider numbers have a fixed size\n", fixed, sliders);
     }
-    if (auto* chip = window.findChild<QAbstractButton*>("editor-glassLook-Frosted")) {
+    if (auto* chip = window.findChild<QAbstractButton*>("editor-glassLook-Frosted"); chip && window.findChild<ThemeEditor*>("themeCreator")) {
+        auto* editor = window.findChild<ThemeEditor*>("themeCreator");
         chip->click();
-        CHECK(glass.settings().lookIndex() == 2 && chip->isChecked());
+        CHECK(editor->draftGlass().lookIndex() == 2 && chip->isChecked());
         chip->click();
         CHECK(chip->isChecked());
         window.findChild<Slider*>("editor-glassIntensity")->setValue(12);
-        CHECK(glass.settings().lookIndex() == -1 && !chip->isChecked());
-        glass.commit();
+        CHECK(editor->draftGlass().lookIndex() == -1 && !chip->isChecked());
+        editor->discardChanges();
     } else CHECK(false);
     shoot(&window, "glass_settings_window");
 
@@ -820,32 +849,61 @@ static void testGlass(const QString& tmp) {
         auto* bar = window.findChild<Slider*>("editor-glassTransparency");
         CHECK(bar && bar->isVisible());
         if (bar) {
+            const GlassSettings saved = glass.settings();
+            CHECK(saved == GlassSettings::forTheme("midnight") && ed->draftGlass() == saved && !ed->dirty());
             bar->setValue(35);
+            CHECK(ed->draftGlass().transparency == 35 && ed->dirty() && ed->modified("glass"));
+            CHECK(glass.settings() == saved && GlassSettings::forTheme("midnight") == saved);
+            ed->setLivePreview(true);
+            wait(300);
+            CHECK(glass.settings().transparency == 35 && GlassSettings::forTheme("midnight") == saved);
+            ed->setLivePreview(false);
+            wait(60);
+            CHECK(glass.settings() == saved);
+            ed->discardChanges();
+            CHECK(!ed->dirty() && ed->draftGlass() == saved);
+            bar->setValue(35);
+            ed->setName(th.uniqueName("Glass check"));
+            QString why;
+            CHECK(ed->save(true, &why));
+            const QString made = ed->editingId();
+            CHECK(!made.isEmpty() && th.currentId() == made);
+            CHECK(GlassSettings::forTheme(made).transparency == 35 && glass.settings().transparency == 35);
+            CHECK(GlassSettings::forTheme("midnight") == saved && !ed->dirty());
+            th.setTheme("midnight");
+            wait(60);
+            CHECK(glass.settings() == saved);
+            th.setTheme(made);
+            wait(60);
             CHECK(glass.settings().transparency == 35);
-            CHECK(!ed->dirty());
-            glass.commit();
+            th.setTheme("midnight");
+            CHECK(th.removeCustom(made) && GlassSettings::forTheme(made) == GlassSettings::defaults());
+            emit Bus::instance().editTheme(QString());
+            wait(300);
+            ed->showSection(3);
+            wait(100);
         }
         auto* preview = window.findChild<QWidget*>("themePreview");
         CHECK(preview);
         if (preview) {
             const QImage on = preview->grab().toImage();
-            GlassSettings off = glass.settings();
-            off.enabled = false;
-            glass.setSettings(off);
+            GlassSettings off = ed->draftGlass();
+            off.enabled = !off.enabled;
+            ed->setGlass(off);
             wait(60);
-            CHECK(preview->grab().toImage() != on);
-            off.enabled = true;
-            glass.setSettings(off);
+            CHECK(preview->grab().toImage() != on && glass.settings() == GlassSettings::forTheme("midnight"));
+            ed->discardChanges();
             wait(60);
         }
         shoot(&window, "theme_editor_glass");
         for (const bool on : {true, false}) {
-            GlassSettings g = glass.settings();
+            GlassSettings g = ed->draftGlass();
             g.enabled = on;
-            glass.setSettings(g);
+            ed->setGlass(g);
             ed->showSection(0);
             ed->setLivePreview(true);
             wait(300);
+            CHECK(glass.active() == on);
             paced(on ? "theme color, live, glass on" : "theme color, live, glass off", 30, 60, [&](int i) {
                 ed->setColor("accent", QColor::fromHsv((i * 12) % 360, 180, 230));
                 ed->setColor("text", QColor::fromHsv((i * 9) % 360, 20, 235 - i));

@@ -1,4 +1,5 @@
 #include "AudioMidi.h"
+#include "core/Midi.h"
 
 #include <QFileInfo>
 #include <QHash>
@@ -198,6 +199,22 @@ Transcribe::SheetConversion toSheet(const Transcription& t, const Record& r, con
     o.title = nameFor(r);
     return Transcribe::sheetFromMidi(toMidi(t, o), r.sourceName.isEmpty() ? QStringLiteral("recording") : r.sourceName, nameFor(r),
                                      s.foldOutOfRange, s.transpose, replaceSheetId, s.brackets, s.keys);
+}
+
+Midi::Conversion written(const Transcription& t, const Record& r, const Settings& s) {
+    if (t.notes.isEmpty()) return {};
+    MidiOptions o;
+    o.followBeat = s.followBeat;
+    o.title = nameFor(r);
+    Midi::File f;
+    QString err;
+    if (!Midi::parse(toMidi(t, o), &f, &err)) return {};
+    Midi::Options mo;
+    mo.foldOutOfRange = s.foldOutOfRange;
+    mo.keys = s.keys;
+    mo.transpose = s.transpose;
+    mo.brackets = s.brackets;
+    return Midi::convert(f, mo, r.sourceName);
 }
 
 int quantize(Transcription* t, const QList<int>& ids, int division, double strength) {

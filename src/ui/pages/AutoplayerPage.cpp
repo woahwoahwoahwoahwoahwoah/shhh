@@ -441,18 +441,7 @@ protected:
 
         const QPointF c(body.left() + 26, body.center().y());
         p.setPen(Qt::NoPen);
-        if (!m_active) {
-            p.setBrush(t.onAccent);
-            p.drawEllipse(c, 16, 16);
-            QPainterPath tri;
-            tri.moveTo(c.x() - 4.5, c.y() - 7);
-            tri.lineTo(c.x() + 7.5, c.y());
-            tri.lineTo(c.x() - 4.5, c.y() + 7);
-            tri.closeSubpath();
-            p.setBrush(t.accent);
-            p.setPen(QPen(t.accent, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.drawPath(tri);
-        } else {
+        if (m_active) {
             if (Theme::motion() && !m_paused) {
                 const double phase = std::fmod(m_clock.elapsed() / 1600.0, 1.0);
                 p.setBrush(Qt::NoBrush);
@@ -466,7 +455,7 @@ protected:
             p.drawRoundedRect(QRectF(c.x() - 5.5, c.y() - 5.5, 11, 11), 2.5, 2.5);
         }
 
-        const double tx = c.x() + 26;
+        const double tx = m_active ? c.x() + 26 : body.left() + 18;
         const QFont title = uiFont(15, QFont::DemiBold);
         const QFont small = uiFont(11, QFont::Medium);
         p.setFont(title);
@@ -494,7 +483,7 @@ AutoplayerPage::AutoplayerPage()
     auto& prefs = Preferences::instance();
     auto* library = new Button("Sheets", "sheets", Button::Secondary);
     connect(library, &QAbstractButton::clicked, [] { navigateTo("sheets"); });
-    m_importMidi = new Button("Import MIDI", "sound", Button::Secondary);
+    m_importMidi = new Button("Import MIDI", "midi", Button::Secondary);
     m_importMidi->setObjectName("autoplayerImportMidi");
     m_importMidi->setToolTip("Turn a .mid or .midi file into a sheet (notes, chords and timing), save it to your library and play it here");
     connect(m_importMidi, &QAbstractButton::clicked, this, [this] { importMidi(); });
@@ -610,6 +599,7 @@ AutoplayerPage::AutoplayerPage()
     toolbar->fit = [this] { fitToolbar(); };
     toolbar->setObjectName("autoplayerToolbar");
     toolbar->setSpacing(16, 10);
+    toolbar->setLastAtRight(true);
     m_toolbar = toolbar;
     auto* modeGroup = new QWidget;
     modeGroup->setObjectName("autoplayerModeGroup");
@@ -683,7 +673,6 @@ AutoplayerPage::AutoplayerPage()
     vg->addWidget(m_viewMode);
     vt->addWidget(viewGroup);
     vt->addWidget(toolGroup);
-    m_modeGroup = modeGroup;
     m_toolWords = m_floatButton->sizeHint().width() + m_focusButton->sizeHint().width();
     toolbar->add(modeGroup);
     toolbar->add(m_viewAndTools);
@@ -854,20 +843,24 @@ AutoplayerPage::AutoplayerPage()
     controlsFlow->setSpacing(8, 10);
     auto* transport = new QWidget;
     auto* controls = new QHBoxLayout(transport);
-    controls->setContentsMargins(0, 0, 0, 0);
+    controls->setContentsMargins(0, 0, 4, 0);
     controls->setSpacing(8);
     controls->setSizeConstraint(QLayout::SetFixedSize);
     m_startStop = new StartStopButton;
     connect(m_startStop, &QAbstractButton::clicked, this, &AutoplayerPage::toggle);
     controls->addWidget(m_startStop);
-    controls->addSpacing(4);
+    auto* steps = new QWidget;
+    auto* stepRow = new QHBoxLayout(steps);
+    stepRow->setContentsMargins(0, 0, 0, 0);
+    stepRow->setSpacing(8);
+    stepRow->setSizeConstraint(QLayout::SetFixedSize);
     m_pause = new Button("Pause", "pause", Button::Secondary);
     m_pause->setToolTip("Stop listening for a moment without losing your place");
     connect(m_pause, &QAbstractButton::clicked, this, &AutoplayerPage::togglePause);
-    controls->addWidget(m_pause, 0, Qt::AlignVCenter);
+    stepRow->addWidget(m_pause, 0, Qt::AlignVCenter);
     m_restart = new IconButton("skip-back", "Back to the first note (or the loop start)", 36, 18);
     connect(m_restart, &QAbstractButton::clicked, this, [] { Autoplayer::instance().restart(); });
-    controls->addWidget(m_restart, 0, Qt::AlignVCenter);
+    stepRow->addWidget(m_restart, 0, Qt::AlignVCenter);
     m_scheduling = new Button("Scheduling", {}, Button::Ghost, true);
     m_scheduling->setObjectName("autoScheduling");
     m_scheduling->setCheckStyle(true);
@@ -899,6 +892,7 @@ AutoplayerPage::AutoplayerPage()
     sg->addWidget(m_scheduling, 0, Qt::AlignVCenter);
     sg->addWidget(m_schedule, 0, Qt::AlignVCenter);
     controlsFlow->add(transport);
+    controlsFlow->add(steps);
     controlsFlow->add(m_scheduleGroup);
     controlsFlow->add(m_skip);
     player->body()->addWidget(controlsFlow);
@@ -1071,18 +1065,36 @@ void AutoplayerPage::setFocusMode(bool on) {
 }
 
 void AutoplayerPage::fitToolbar() {
-    constexpr int kGap = 16, kToolGap = 12, kButtonGap = 6;
-    const int gear = kButtonGap + m_naturalSettings->sizeHint().expandedTo(m_naturalSettings->minimumSize()).width();
-    const int modes = m_playMode->besideWidth() + gear;
-    const int view = m_viewMode->besideWidth();
+    constexpr int kButtonGap = 6, kTightPad = 7;
+    auto* bar = static_cast<ToolbarFlow*>(m_toolbar);
     const int width = m_toolbar->width();
-    const int wordy = modes + kGap + view + kToolGap + m_toolWords + kButtonGap;
-    const bool words = m_focus || width >= wordy || width < modes + kGap + view + kToolGap + 2 * kToolIcon + kButtonGap;
-    m_floatButton->setText(words ? QStringLiteral("Float") : QString());
-    m_focusButton->setText(words ? QStringLiteral("Focus") : QString());
-    const int rest = view + kToolGap + (words ? m_toolWords : 2 * kToolIcon) + kButtonGap;
-    const bool reserve = !m_focus && m_naturalSettings->isHidden() && modes + kGap + rest > width && modes - gear + kGap + rest <= width;
-    m_modeGroup->layout()->setContentsMargins(0, 0, reserve ? gear : 0, 0);
+    const int gear = kButtonGap + m_naturalSettings->sizeHint().expandedTo(m_naturalSettings->minimumSize()).width();
+    const int wideModes = m_playMode->besideWidth(), wideView = m_viewMode->besideWidth();
+    const QFontMetrics fm(uiFont(12, QFont::Medium));
+    auto tight = [&](const SegmentedControl* c) {
+        int text = 0;
+        for (const QString& o : c->options()) text = std::max(text, fm.horizontalAdvance(o));
+        return std::min(c->besideWidth(), (text + kTightPad) * int(c->options().size()) + 6);
+    };
+    const int leastModes = tight(m_playMode), leastView = tight(m_viewMode);
+    const int icons = 2 * kToolIcon + kButtonGap;
+    const int words = m_focus ? m_exitFocus->sizeHint().width() : m_toolWords + kButtonGap;
+    const bool gearShown = !m_naturalSettings->isHidden();
+    int gap = 16, toolGap = 12, keep = gear, tools = words;
+    auto spare = [&](int modes, int view) { return width - modes - keep - gap - view - toolGap - tools; };
+    if (spare(wideModes, wideView) < 0 && !m_focus) tools = icons;
+    if (spare(wideModes, wideView) < 0) gap = toolGap = 8;
+    if (spare(leastModes, leastView) < 0) gap = toolGap = 6;
+    if (spare(leastModes, leastView) < 0 && !gearShown) keep = 0;
+    const int over = spare(leastModes, leastView);
+    const int slack = (wideModes - leastModes) + (wideView - leastView);
+    const double open = slack > 0 ? std::clamp(double(over) / slack, 0.0, 1.0) : 1.0;
+    m_playMode->setFixedWidth(leastModes + int((wideModes - leastModes) * open));
+    m_viewMode->setFixedWidth(leastView + int((wideView - leastView) * open));
+    m_floatButton->setText(tools == icons ? QString() : QStringLiteral("Float"));
+    m_focusButton->setText(tools == icons ? QString() : QStringLiteral("Focus"));
+    m_viewAndTools->layout()->setSpacing(toolGap);
+    bar->setSpacing(gap, 10);
 }
 
 void AutoplayerPage::setViewerHeight(double t) {
@@ -1414,28 +1426,7 @@ void AutoplayerPage::refreshKeys() {
 
 void AutoplayerPage::importMidi(const QString& chosen) {
     if (m_editing) { notifyInfo("Press Done or Cancel in the editor first"); return; }
-    QString path = chosen;
-    if (path.isEmpty())
-        path = QFileDialog::getOpenFileName(window(), "Import MIDI", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                                            "MIDI files (*.mid *.midi)");
-    if (path.isEmpty()) return;
-    MidiImportDialog dlg(path, window());
-    if (!dlg.loaded()) {
-        notifyError(QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), dlg.error()));
-        return;
-    }
-    const QString id = runMidiImport ? runMidiImport(dlg) : (dlg.exec() == QDialog::Accepted ? dlg.importedId() : QString());
-    if (id.isEmpty()) return;
-    const SheetEntry* e = SheetStore::instance().find(id);
-    if (!e) return;
-    const QString name = e->name;
-    if (!Library::loadIntoAutoplayer(id, this, false)) {
-        notifyInfo(QStringLiteral("“%1” was added to your library; the sheet here stays as it was").arg(name));
-        return;
-    }
-    const bool timed = Autoplayer::instance().hasSourceTiming();
-    toast(timed && !Autoplayer::instance().automatic() ? QStringLiteral("“%1” imported. Automatic playback follows the file's timing").arg(name)
-                                                       : QStringLiteral("“%1” imported and ready").arg(name), "sound");
+    Library::importMidiFile(chosen, this, runMidiImport);
 }
 
 void AutoplayerPage::importDropped(const QStringList& paths) {

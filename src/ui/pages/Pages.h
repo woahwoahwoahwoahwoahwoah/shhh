@@ -213,7 +213,6 @@ private:
     QLabel* m_startTitle = nullptr;
     QWidget* m_startKeys = nullptr;
     QWidget* m_actionKeys = nullptr;
-    QWidget* m_modeGroup = nullptr;
     QWidget* m_viewAndTools = nullptr;
     QWidget* m_scheduleGroup = nullptr;
     Button* m_floatButton = nullptr;
@@ -305,6 +304,13 @@ public:
     bool playNow(const QString& id);
     bool fixInSheets(const QString& id);
     bool importMidi(const QString& id, int which = 0);
+    struct Away {
+        QPointer<QWidget> host;
+        std::function<void()> loaded;
+        std::function<void(int source)> browse;
+    };
+    void previewFor(const QString& id, const Away& away);
+    void menuFor(const QString& id, QWidget* anchor, const Away& away);
     bool addSource(const QString& link);
     std::function<QString(MidiImportDialog&)> runMidiImport;
     void refreshNow(bool everything = false);
@@ -321,6 +327,9 @@ private:
     void updateChips();
     void packsMenu();
     void cardMenu(const QString& id, QWidget* anchor);
+    QWidget* host() const;
+    bool playSheet(const QString& sheet, const std::shared_ptr<Away>& away);
+    std::shared_ptr<Away> m_away;
     Pager* m_pager = nullptr;
     QWidget* m_chips;
     QVector<QAbstractButton*> m_chipButtons;
@@ -753,7 +762,7 @@ private:
 class HumanizerPage : public Page {
     Q_OBJECT
 public:
-    HumanizerPage();
+    explicit HumanizerPage(bool compact = false);
     ~HumanizerPage() override;
     void activated() override;
     bool showingAutomatic() const;
@@ -761,6 +770,8 @@ public:
     void showAutomatic(bool automatic);
     void showNaturalMode();
     void showNatural();
+protected:
+    void showEvent(QShowEvent* e) override;
 private:
     struct Impl;
     std::unique_ptr<Impl> d;

@@ -258,7 +258,10 @@ LibraryPage::LibraryPage()
 
     m_status = new Card(QMargins(18, 14, 18, 14), false, 8);
     m_status->setObjectName("libraryStatus");
-    auto* statusRow = new QHBoxLayout;
+    auto* statusLine = new ResponsiveRow(460, 14);
+    auto* statusLead = new QWidget;
+    auto* statusRow = new QHBoxLayout(statusLead);
+    statusRow->setContentsMargins(0, 0, 0, 0);
     statusRow->setSpacing(14);
     statusRow->addWidget(new IconTile("layers", 36, 17), 0, Qt::AlignTop);
     auto* statusText = new QVBoxLayout;
@@ -270,16 +273,22 @@ LibraryPage::LibraryPage()
     statusText->addWidget(m_statusTitle);
     statusText->addWidget(m_statusText);
     statusRow->addLayout(statusText, 1);
+    statusLine->box()->addWidget(statusLead, 1);
+    auto* statusButtons = new QWidget;
+    auto* sb = new QHBoxLayout(statusButtons);
+    sb->setContentsMargins(0, 0, 0, 0);
+    sb->setSpacing(14);
     m_statusGet = new Button("Get sheets", "download", Button::Primary);
     m_statusGet->setObjectName("libraryGet");
     connect(m_statusGet, &QAbstractButton::clicked, this, [this] { refreshNow(); });
-    statusRow->addWidget(m_statusGet, 0, Qt::AlignVCenter);
+    sb->addWidget(m_statusGet, 0, Qt::AlignVCenter);
     m_statusCancel = new Button("Cancel", "x", Button::Ghost, true);
     m_statusCancel->setObjectName("libraryCancel");
     m_statusCancel->setToolTip("Stop reading the boards; what's read so far is kept");
     connect(m_statusCancel, &QAbstractButton::clicked, this, [] { SheetLibrary::instance().cancel(); });
-    statusRow->addWidget(m_statusCancel, 0, Qt::AlignVCenter);
-    m_status->body()->addLayout(statusRow);
+    sb->addWidget(m_statusCancel, 0, Qt::AlignVCenter);
+    statusLine->addSide(statusButtons, 0, Qt::AlignVCenter, 50);
+    m_status->body()->addWidget(statusLine);
     auto* bar = new TranscribeUi::ProgressLine;
     bar->setObjectName("libraryProgress");
     m_statusBar = bar;
@@ -329,24 +338,25 @@ LibraryPage::LibraryPage()
     }
     body()->addWidget(m_chips);
 
-    m_filterRow = new QWidget;
-    auto* filters = new QHBoxLayout(m_filterRow);
-    filters->setContentsMargins(0, 0, 0, 0);
-    filters->setSpacing(8);
+    auto* filterRow = new ResponsiveRow(500, 8);
+    m_filterRow = filterRow;
+    auto* filters = new ChipFlow;
+    filters->setOneRowHint(true);
+    filters->setSpacing(8, 8);
     m_format = new Dropdown({"Any format", "QWERTY", "MIDI"}, "Any format", "sheets");
     m_format->setObjectName("libraryFormat");
     m_format->setDescriptions({"Every card", "Sheets written in keys, played as they are", "Cards with a MIDI file to import"});
     connect(m_format, &Dropdown::changed, this, [this] { filtersChanged(); });
-    filters->addWidget(m_format);
+    filters->add(m_format);
     m_sort = new Dropdown({"Best match", "Title", "Newest", "Board", "Most notes"}, "Best match", "list");
     m_sort->setObjectName("librarySort");
     connect(m_sort, &Dropdown::changed, this, [this] { filtersChanged(); });
-    filters->addWidget(m_sort);
+    filters->add(m_sort);
     m_sourceChip = new Button("", "x", Button::Secondary, true);
     m_sourceChip->setObjectName("librarySourceFilter");
     m_sourceChip->setToolTip("Show sheets from every board again");
     connect(m_sourceChip, &QAbstractButton::clicked, this, [this] { setSourceFilter(-1); });
-    filters->addWidget(m_sourceChip);
+    filters->add(m_sourceChip);
     m_clearRecent = new Button("Clear list", "trash", Button::Ghost, true);
     m_clearRecent->setObjectName("libraryClearRecent");
     m_clearRecent->setToolTip("Empty Recently loaded. The sheets stay in the library and in your Sheets");
@@ -355,17 +365,22 @@ LibraryPage::LibraryPage()
         SheetLibrary::instance().clearRecent();
         toast("Recently loaded is empty. No sheet was deleted", "trash");
     });
-    filters->addWidget(m_clearRecent);
-    filters->addStretch();
+    filters->add(m_clearRecent);
+    filterRow->box()->addWidget(filters, 1);
+    auto* filterEnd = new QWidget;
+    auto* fe = new QHBoxLayout(filterEnd);
+    fe->setContentsMargins(0, 0, 0, 0);
+    fe->setSpacing(8);
     m_count = makeLabel("", 12, QFont::Medium, "3");
     m_count->setObjectName("libraryCount");
-    filters->addWidget(m_count);
+    fe->addWidget(m_count);
     m_grid = Paths::settings().value("library/view", "grid").toString() != QLatin1String("list");
     m_viewToggle = new SegmentedControl({"Grid", "List"}, m_grid ? 0 : 1);
     m_viewToggle->setObjectName("libraryView");
     m_viewToggle->setIcons({"grid", "list"});
     connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 0); });
-    filters->addWidget(m_viewToggle);
+    fe->addWidget(m_viewToggle);
+    filterRow->addSide(filterEnd);
     body()->addWidget(m_filterRow);
 
     m_gridHost = new ResponsiveGrid(250, 4, 12);
@@ -622,6 +637,7 @@ void LibraryPage::updateStatus() {
     m_statusBar->setVisible(busy);
     const bool never = loaded && boards == 0;
     m_statusGet->setVisible(!busy && never);
+    m_statusGet->parentWidget()->setVisible(busy || never);
     m_status->setVisible(busy || never);
     bool userPacks = false;
     for (const CatalogPack& p : SheetCatalog::instance().packs()) userPacks |= !p.builtin;
@@ -691,7 +707,7 @@ QWidget* LibraryPage::card(int index, bool grid) {
         connect(fix, &QAbstractButton::clicked, this, [this, id] { fixInSheets(id); });
         primary = fix;
     } else if (e.midi) {
-        auto* midi = new Button("Import MIDI", "sound", Button::Secondary, true);
+        auto* midi = new Button("Import MIDI", "midi", Button::Secondary, true);
         midi->setToolTip("Get the card's MIDI file and open it in the MIDI Importer");
         connect(midi, &QAbstractButton::clicked, this, [this, id] { importMidi(id); });
         primary = midi;
@@ -939,14 +955,33 @@ void LibraryPage::packsMenu() {
     m.popupBelow(m_packsButton, true);
 }
 
+QWidget* LibraryPage::host() const {
+    return m_away && m_away->host ? m_away->host.data() : const_cast<LibraryPage*>(this);
+}
+
+void LibraryPage::previewFor(const QString& id, const Away& away) {
+    const auto before = m_away;
+    m_away = std::make_shared<Away>(away);
+    preview(id);
+    m_away = before;
+}
+
+void LibraryPage::menuFor(const QString& id, QWidget* anchor, const Away& away) {
+    const auto before = m_away;
+    m_away = std::make_shared<Away>(away);
+    cardMenu(id, anchor);
+    m_away = before;
+}
+
 void LibraryPage::cardMenu(const QString& id, QWidget* anchor) {
     auto& lib = SheetLibrary::instance();
     const LibraryEntry* e = lib.find(id);
     if (!e) return;
-    Menu m(this);
+    Menu m(host());
     m.add("Preview", "eye", {}, [this, id] { preview(id); });
     const bool sheet = e->format == Format::Text || e->format == Format::Problem;
     if (e->format == Format::Text) m.add("Play now", "play", {}, [this, id] { playNow(id); });
+    if (m_away && e->midi) m.add("Import MIDI…", "midi", {}, [this, id] { importMidi(id); });
     if (sheet) {
         const QString mine = lib.mySheetFor(id);
         if (mine.isEmpty()) m.add("Add to my Sheets", "plus", {}, [this, id] { addToMySheets(id); });
@@ -965,7 +1000,10 @@ void LibraryPage::cardMenu(const QString& id, QWidget* anchor) {
     m.addSeparator();
     if (const LibrarySource* src = lib.sourceOf(*e)) {
         const int s = e->source;
-        m.add(QStringLiteral("More from %1").arg(src->shownName().left(40)), "grid", {}, [this, s] { setSourceFilter(s); });
+        m.add(QStringLiteral("More from %1").arg(src->shownName().left(40)), "grid", {}, [this, s] {
+            if (m_away && m_away->browse) m_away->browse(s);
+            else setSourceFilter(s);
+        });
         if (src->kind == LibrarySource::Kind::Trello)
             m.add("Open on Trello", "arrow-up-right", {}, [id] { openUrl(QStringLiteral("https://trello.com/c/") + id.section(QLatin1Char('/'), 1)); });
     }
@@ -986,7 +1024,14 @@ bool LibraryPage::playNow(const QString& id) {
     const QString sheet = addToMySheets(id, true);
     if (sheet.isEmpty()) return false;
     SheetLibrary::instance().noteLoaded(id);
-    return Library::loadIntoAutoplayer(sheet, this, true);
+    return playSheet(sheet, m_away);
+}
+
+bool LibraryPage::playSheet(const QString& sheet, const std::shared_ptr<Away>& away) {
+    if (!away) return Library::loadIntoAutoplayer(sheet, this, true);
+    if (!away->host || !Library::loadIntoAutoplayer(sheet, away->host, false)) return false;
+    if (away->loaded) away->loaded();
+    return true;
 }
 
 bool LibraryPage::fixInSheets(const QString& id) {
@@ -1032,24 +1077,25 @@ bool LibraryPage::importMidi(const QString& id, int which) {
     const QString url = c.midi.value(which, c.midi.first());
     if (const QString had = lib.importedFrom(id, url); !had.isEmpty()) {
         lib.noteLoaded(id);
+        if (m_away) return playSheet(had, m_away);
         navigateTo("sheets");
         emit Bus::instance().openSheet(had);
-        notifyInfo(QStringLiteral("This MIDI file is already in your Sheets as “%1”").arg(SheetStore::instance().find(had)->name), "sound");
+        notifyInfo(QStringLiteral("This MIDI file is already in your Sheets as “%1”").arg(SheetStore::instance().find(had)->name), "midi");
         return true;
     }
     toast("Getting the MIDI file…", "download");
     QPointer<LibraryPage> self(this);
-    lib.fetchMidi(url, this, [self, id, url, c](const QString& path, const QString& error) {
-        if (!self) return;
+    lib.fetchMidi(url, this, [self, id, url, c, away = m_away](const QString& path, const QString& error) {
+        if (!self || (away && !away->host)) return;
         if (path.isEmpty()) { notifyError(error); return; }
-        MidiImportDialog dlg(path, self->window());
+        MidiImportDialog dlg(path, away ? away->host->window() : self->window());
         if (!dlg.loaded()) { notifyError(dlg.error()); return; }
         dlg.view()->setName(c.title);
         const QString sheet = self->runMidiImport ? self->runMidiImport(dlg) : (dlg.exec() == QDialog::Accepted ? dlg.importedId() : QString());
         if (sheet.isEmpty()) return;
         Library::noteCardImport(id, sheet, url);
         SheetLibrary::instance().noteLoaded(id);
-        if (dlg.loadAfter()) Library::loadIntoAutoplayer(sheet, self, true);
+        if (dlg.loadAfter()) self->playSheet(sheet, away);
     });
     return true;
 }
@@ -1061,11 +1107,13 @@ void LibraryPage::preview(const QString& id) {
     const LibraryContent c = lib.content(id);
     if (!c.ok) { notifyError(c.error); return; }
     const LibraryEntry e = *entry;
-    QDialog dlg(window());
+    const auto away = m_away;
+    QWidget* over = host()->window();
+    QDialog dlg(over);
     dlg.setObjectName("libraryPreview");
     dlg.setWindowTitle(c.title);
     dlg.setMinimumWidth(640);
-    const QScreen* screen = window() && window()->screen() ? window()->screen() : QGuiApplication::primaryScreen();
+    const QScreen* screen = over && over->screen() ? over->screen() : QGuiApplication::primaryScreen();
     const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
     dlg.setMaximumSize(std::max(640, std::min(920, int(avail.width() * 0.9))), std::max(420, std::min(840, int(avail.height() * 0.88))));
     auto* v = new QVBoxLayout(&dlg);
@@ -1220,9 +1268,12 @@ void LibraryPage::preview(const QString& id) {
             auto* t = new PreviewChoice(board ? where : x.title, board ? x.list : where, current);
             t->setToolTip(current ? QStringLiteral("The sheet shown now") : QStringLiteral("Preview “%1” from “%2”").arg(x.title, where));
             if (!current)
-                QObject::connect(t, &QAbstractButton::clicked, &dlg, [this, &dlg, xid = x.id] {
+                QObject::connect(t, &QAbstractButton::clicked, &dlg, [this, &dlg, away, xid = x.id] {
                     dlg.done(2);
-                    QTimer::singleShot(0, this, [this, xid] { preview(xid); });
+                    QTimer::singleShot(0, this, [this, away, xid] {
+                        if (away) previewFor(xid, *away);
+                        else preview(xid);
+                    });
                 });
             sh->addWidget(t);
         };
@@ -1292,6 +1343,7 @@ void LibraryPage::preview(const QString& id) {
             const QString sheet = mine.isEmpty() ? addToMySheets(id) : mine;
             if (sheet.isEmpty()) return;
             dlg.accept();
+            if (m_away && mine.isEmpty()) return;
             navigateTo("sheets");
             emit Bus::instance().openSheet(sheet);
         });
@@ -1309,7 +1361,7 @@ void LibraryPage::preview(const QString& id) {
         }
     }
     if (!c.midi.isEmpty()) {
-        auto* midi = new Button(c.midi.size() > 1 ? QStringLiteral("Import MIDI (%1 files)").arg(c.midi.size()) : QStringLiteral("Import MIDI"), "sound",
+        auto* midi = new Button(c.midi.size() > 1 ? QStringLiteral("Import MIDI (%1 files)").arg(c.midi.size()) : QStringLiteral("Import MIDI"), "midi",
                                 c.format == Format::Text ? Button::Secondary : Button::Primary);
         midi->setObjectName("previewImportMidi");
         midi->setToolTip("Get the card's MIDI file and open it in the MIDI Importer, with its tracks, key count and settings");
@@ -1322,7 +1374,7 @@ void LibraryPage::preview(const QString& id) {
             Menu m(&dlg);
             const LibraryContent cc = SheetLibrary::instance().content(id);
             for (int i = 0; i < cc.midi.size(); ++i)
-                m.add(QUrl::fromPercentEncoding(QUrl(cc.midi[i]).fileName().toUtf8()), "sound", {}, [this, &dlg, id, i] {
+                m.add(QUrl::fromPercentEncoding(QUrl(cc.midi[i]).fileName().toUtf8()), "midi", {}, [this, &dlg, id, i] {
                     dlg.accept();
                     importMidi(id, i);
                 });

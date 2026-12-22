@@ -5,6 +5,8 @@
 
 #include <QByteArray>
 
+namespace Midi { struct Conversion; }
+
 namespace Audio {
 
 struct MidiOptions {
@@ -18,6 +20,8 @@ QByteArray toMidi(const Transcription& t, const MidiOptions& options, int* ppqOu
 Transcribe::Performance performance(const Transcription& t);
 
 Transcribe::SheetConversion toSheet(const Transcription& t, const Record& r, const Settings& s, const QString& replaceSheetId = {});
+
+Midi::Conversion written(const Transcription& t, const Record& r, const Settings& s);
 
 QString nameFor(const Record& r);
 

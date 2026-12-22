@@ -11,6 +11,8 @@ class QSizeGrip;
 class QHBoxLayout;
 class QVBoxLayout;
 class IconView;
+class ElidedLabel;
+class Menu;
 
 namespace CaptureExclusion {
 bool supported();
@@ -30,6 +32,7 @@ struct FloaterKind {
     bool takesFocus = false;
     std::function<void(class FloaterWindow*, QVBoxLayout* body)> build;
     bool resizable = true;
+    std::function<void(class FloaterWindow*, Menu& menu)> options;
 };
 
 class FloaterWindow : public QWidget {
@@ -54,6 +57,13 @@ public:
     void saveState() const;
     QVBoxLayout* body() const { return m_body; }
     void addTitleWidget(QWidget* w);
+    void setTitleDetail(const QString& text);
+    bool locked() const { return m_locked; }
+    void setLocked(bool on);
+    bool clickThrough() const { return m_clickThrough; }
+    void setClickThrough(bool on);
+    static QString settingKey(const QString& instanceId, const char* name);
+    void setPreferredSize(const QSize& size) { m_preferred = size; }
 
 signals:
     void closed(const QString& instanceId);
@@ -80,6 +90,8 @@ private:
     int m_number = 1;
     bool m_onTop = true;
     bool m_takesKeyboard = false;
+    bool m_locked = false;
+    bool m_clickThrough = false;
     bool m_hideCapture = false;
     bool m_captureApplied = false;
     QString m_captureNote;
@@ -87,11 +99,13 @@ private:
     QWidget* m_grip = nullptr;
     QHBoxLayout* m_titleRow = nullptr;
     QLabel* m_titleLabel = nullptr;
+    ElidedLabel* m_detail = nullptr;
     IconView* m_captureMark = nullptr;
     QVBoxLayout* m_body = nullptr;
     QSizeGrip* m_sizeGrip = nullptr;
     QPoint m_dragOffset;
     bool m_dragging = false;
+    QSize m_preferred;
     QTimer m_save;
 };
 

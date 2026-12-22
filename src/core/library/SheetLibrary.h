@@ -97,6 +97,7 @@ public:
     void loadAsync(std::function<void()> done = {});
     bool loaded() const { return m_loaded; }
     bool loading() const { return m_loader != nullptr; }
+    bool needsFirstRead() const { return m_loaded && autoRefresh() && !m_summary.at.isValid(); }
     const QVector<LibrarySource>& sources() const { return m_sources; }
     const QVector<LibraryEntry>& entries() const { return m_entries; }
     int sourceIndex(const QString& id) const;

@@ -101,14 +101,17 @@ HistoryPage::HistoryPage()
     });
     header()->add(m_clear);
 
-    auto* tools = new QHBoxLayout;
-    tools->setSpacing(8);
+    auto* tools = new ResponsiveRow(470, 8);
     m_search = new QLineEdit;
     m_search->setPlaceholderText("Search sheets, profiles or targets");
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) { m_query = q.trimmed(); m_limit = 100; m_rebuild.start(); });
-    tools->addWidget(m_search, 1);
+    tools->box()->addWidget(m_search, 1);
+    auto* filters = new QWidget;
+    auto* fh = new QHBoxLayout(filters);
+    fh->setContentsMargins(0, 0, 0, 0);
+    fh->setSpacing(8);
     m_sheet = new Dropdown({"All sheets"}, "All sheets", "sheets");
     m_sheet->setToolTip("Only sessions of one sheet");
     connect(m_sheet, &Dropdown::changed, this, [this] {
@@ -117,11 +120,12 @@ HistoryPage::HistoryPage()
         m_limit = 100;
         rebuild();
     });
-    tools->addWidget(m_sheet);
+    fh->addWidget(m_sheet);
     m_sort = new Dropdown({"Newest first", "Oldest first", "Longest first"}, "Newest first", "arrow-down");
     connect(m_sort, &Dropdown::changed, this, [this] { m_limit = 100; rebuild(); });
-    tools->addWidget(m_sort);
-    body()->addLayout(tools);
+    fh->addWidget(m_sort);
+    tools->addSide(filters);
+    body()->addWidget(tools);
 
     auto* listHead = new QHBoxLayout;
     listHead->addWidget(new SectionLabel("Sessions"));

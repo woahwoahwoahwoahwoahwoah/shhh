@@ -105,17 +105,25 @@ static void testReleaseSession(MainWindow& window) {
         CHECK(speed->slider()->mapTo(box, QPoint(speed->slider()->width(), 0)).x() <= box->width());
     }
 
-    tabs->setIndex(2);
-    wait(250);
+    const bool sustained = prefs.simulateSustain();
+    prefs.setSimulateSustain(true);
+    wait(30);
     auto* cutoff = box->findChild<SliderField*>("sustainCutoff");
-    auto* mode = box->findChild<Dropdown*>("velocityMode");
-    CHECK(cutoff && mode && cutoff->isVisible() && cutoff->slider()->width() >= 84);
-    if (cutoff && mode) {
+    CHECK(cutoff && cutoff->isVisible() && cutoff->slider()->width() >= 84);
+    if (cutoff) {
         cutoff->slider()->setValue(65);
         CHECK(waitUntil([&] { return prefs.sustainCutoffMs() == 6500; }, 1000) && cutoff->spin()->text().startsWith("6.5"));
         prefs.setSustainCutoffMs(4000);
         wait(20);
         CHECK(cutoff->value() == 40 && cutoff->slider()->value() == 40);
+    }
+    prefs.setSimulateSustain(sustained);
+
+    tabs->setIndex(2);
+    wait(250);
+    auto* mode = box->findChild<Dropdown*>("velocityMode");
+    CHECK(mode && mode->isVisible());
+    if (mode) {
         const struct { const char* mode; QStringList fields; } wants[] = {
             {"From the sheet", {"velocityFallback"}},
             {"Randomized", {"velocityMin", "velocityMax"}},

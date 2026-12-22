@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#07080b">
-  <meta name="description" content="SHHH is a virtual piano autoplayer for Windows. Play piano sheets automatically, set the pace note by note, or play by hand with live feedback.">
-  <title>Shhh: Virtual Piano Autoplayer for Windows</title>
+  <meta name="theme-color" content="#08090a">
+  <meta name="description" content="shhh is a virtual piano autoplayer for Windows. Play piano sheets automatically, set the pace note by note, or play by hand with live feedback.">
+  <title>shhh: virtual piano autoplayer for Windows</title>
   <link rel="icon" href="assets/shhh-icon.png">
   <link rel="stylesheet" href="styles.css">
   <script src="site.js" defer></script>
@@ -22,11 +22,12 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="header">
     <div class="wrap bar">
-      <a class="brand" href="#home" aria-label="SHHH home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">Shhh</a>
+      <a class="brand" href="#home" aria-label="shhh home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">shhh</a>
       <nav id="navigation" aria-label="Main">
         <a href="#home" aria-current="location">Home</a>
         <a href="#about">About</a>
         <a href="#preview">Preview</a>
+        <a href="#faq">FAQ</a>
         <a href="#download">Download</a>
       </nav>
       <button type="button" id="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false"><span></span><span></span></button>
@@ -34,102 +35,154 @@
   </header>
   <main id="main">
     <section class="hero" id="home" aria-labelledby="headline">
-      <canvas id="sky" aria-hidden="true"></canvas>
-      <div class="intro">
-        <div class="badge"></span><svg class="icon"><use href="#i-windows"/></svg>Windows 10 &amp; 11</div>
-        <h1 id="headline">Virtual piano, <em>made easy.</em></h1>
-        <p>Shhh is an open-source virtual piano autoplayer for Windows written in C++. It plays sheets automatically, step through each note, or play along yourself. It contains every feature you'd ever need.</p>
+      <div class="wrap intro">
+        <h1 id="headline">Virtual piano, made easy.</h1>
+        <p>shhh is an open-source virtual piano autoplayer for Windows 10 and 11, written in C++. It plays sheets automatically, steps through them note by note, or follows along while you play.</p>
         <div class="actions">
           <a class="button primary" href="#download"><svg class="icon"><use href="#i-download"/></svg>Download</a>
-          <a class="button glass" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/"><svg class="icon"><use href="#i-github"/></svg>GitHub</a>
+          <a class="button" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/"><svg class="icon"><use href="#i-github"/></svg>GitHub</a>
         </div>
       </div>
-      <a class="more" href="#about" aria-label="Scroll to About"><svg class="icon"><use href="#i-next"/></svg></a>
     </section>
 
     <section class="wrap block" id="about" aria-labelledby="about-title">
-      <div class="reveal">
-        <p class="label">About SHHH</p>
+      <div class="heading">
         <h2 id="about-title">Three ways to play</h2>
-        <p class="lead">Choose a sheet from the built-in library or paste your own. Switch between modes as you learn the piece.</p>
+        <p>Choose a sheet from the built-in library or paste your own. Switch between modes as you learn the piece.</p>
       </div>
-      <div class="modes reveal">
+      <div class="modes">
         <article>
-          <svg class="mode-icon icon" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13"/><path d="M13 10.8 21 16l-8 5.2z"/></svg>
-          <h3>Automatic</h3>
-          <p>Start the countdown, or use the starting hotkey and switch to your piano game. Shhh plays the full sheet and can pause when your game loses focus.</p>
-        </article>
-        <article>
-          <svg class="mode-icon icon" viewBox="0 0 32 32"><rect x="2" y="6" width="28" height="20" rx="4"/><path d="M8 12h1m4 0h1m4 0h1m4 0h1M8 16h1m4 0h1m4 0h1m4 0h1m-13 4h10"/></svg>
-          <h3>Manual</h3>
-          <p>Tap a single key to play the next note or chord. Hold a pause, rush a phrase, or take a tricky passage.</p>
-        </article>
-        <article>
-          <svg class="mode-icon icon" viewBox="0 0 32 32"><path d="M3 14v4m5-9v14m5-19v24m6-17v10m5-14v18m5-12v6"/></svg>
-          <h3>Natural</h3>
-          <p>Play the notes yourself on your keyboard. Shhh follows the sheet, gives live feedback, and can correct wrong notes with note-assist.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="preview" class="block" aria-labelledby="preview-title">
-      <div class="wrap reveal">
-        <p class="label">App preview</p>
-        <h2 id="preview-title">Screenshots</h2>
-        <div class="gallery">
-          <div class="choices">
-            <details name="views" open data-image="autoplayer">
-              <summary>Autoplayer</summary>
-              <p>Switch modes, pick a playback profile, and loop a section without losing your place.</p>
-            </details>
-            <details name="views" data-image="piano-visualizer">
-              <summary>Piano Visualizer</summary>
-              <p>Follow falling or rising notes on a 61-key piano. Keep a floating keyboard above your game as you play.</p>
-            </details>
-            <details name="views" data-image="audio-reader">
-              <summary>Audio Reader</summary>
-              <p>Turn a recording into a sheet and check the notes against the original audio. Recognition runs on your PC.</p>
-            </details>
-            <details name="views" data-image="note-configuration">
-              <summary>Note Configuration</summary>
-              <p>Keep the sheet’s original timing or adjust delays, chord spread, and pauses for a more human feel.</p>
-            </details>
+          <div>
+            <h3>Automatic</h3>
+            <p>Start the countdown, or use the starting hotkey and switch to your piano game. shhh plays the full sheet and can pause when your game loses focus.</p>
           </div>
-          <button type="button" class="shot" aria-haspopup="dialog" aria-label="Enlarge app screenshot">
-            <img id="preview-image" src="assets/autoplayer.png" alt="SHHH Autoplayer" loading="lazy">
-            <span class="circle"><svg class="icon"><use href="#i-expand"/></svg></span>
-          </button>
-        </div>
+          <div class="lanes" role="img" aria-label="You press F1 once. Your game gets u, u, i, o, o, i, u, y.">
+            <span>You press</span>
+            <div class="lane yours"><kbd>F1</kbd><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <span>Your game gets</span>
+            <div class="lane"><kbd>u</kbd><kbd>u</kbd><kbd>i</kbd><kbd>o</kbd><kbd>o</kbd><kbd>i</kbd><kbd>u</kbd><kbd>y</kbd></div>
+          </div>
+        </article>
+        <article>
+          <div>
+            <h3>Manual</h3>
+            <p>Tap a single key to play the next note or chord. Hold a pause, rush a phrase, or take a tricky passage slowly.</p>
+          </div>
+          <div class="lanes" role="img" aria-label="You press the equals key eight times. Your game gets u, u, i, o, o, i, u, y.">
+            <span>You press</span>
+            <div class="lane yours"><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd><kbd>=</kbd></div>
+            <span>Your game gets</span>
+            <div class="lane"><kbd>u</kbd><kbd>u</kbd><kbd>i</kbd><kbd>o</kbd><kbd>o</kbd><kbd>i</kbd><kbd>u</kbd><kbd>y</kbd></div>
+          </div>
+        </article>
+        <article>
+          <div>
+            <h3>Natural</h3>
+            <p>Play the notes yourself on your keyboard. shhh follows the sheet, gives live feedback, and can correct wrong notes with Note Assist.</p>
+          </div>
+          <div class="lanes" role="img" aria-label="You press u, u, then p by mistake, then o, o, i, u, y. Note Assist sends your game the right note, i, in its place.">
+            <span>You press</span>
+            <div class="lane yours"><kbd>u</kbd><kbd>u</kbd><kbd class="wrong">p</kbd><kbd>o</kbd><kbd>o</kbd><kbd>i</kbd><kbd>u</kbd><kbd>y</kbd></div>
+            <span>Your game gets</span>
+            <div class="lane"><kbd>u</kbd><kbd>u</kbd><kbd class="fixed">i</kbd><kbd>o</kbd><kbd>o</kbd><kbd>i</kbd><kbd>u</kbd><kbd>y</kbd></div>
+          </div>
+        </article>
       </div>
     </section>
 
-    <section id="download" class="wrap block" aria-labelledby="download-title">
-      <div class="release reveal">
-        <img src="assets/shhh-icon.png" alt="" width="88" height="88">
-        <h2 id="download-title">Download Shhh</h2>
-        <p>Open Source <span>·</span> Windows 10 &amp; 11 <span>·</span> x64</p>
-        <a id="download-link" class="button primary" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest"><svg class="icon"><use href="#i-windows"/></svg>Download for Windows</a>
-        <small id="download-note">The latest release, from GitHub</small>
+    <section id="preview" class="wrap block" aria-labelledby="preview-title">
+      <div class="heading">
+        <h2 id="preview-title">Inside the app</h2>
       </div>
-      <section id="github" aria-labelledby="github-title">
-        <svg class="icon"><use href="#i-github"/></svg>
-        <div>
-          <h3 id="github-title">Shhh is on GitHub</h3>
-          <p>Star the Github, leave a fork & become a contributor</p>
+      <div class="gallery">
+        <div class="choices">
+          <details name="views" open data-image="autoplayer">
+            <summary>Autoplayer<svg class="icon"><use href="#i-next"/></svg></summary>
+            <p>Switch modes, pick a playback profile, and loop a section without losing your place.</p>
+          </details>
+          <details name="views" data-image="piano-visualizer">
+            <summary>Piano Visualizer<svg class="icon"><use href="#i-next"/></svg></summary>
+            <p>Follow falling or rising notes on a 61-key piano. Keep a floating keyboard above your game as you play.</p>
+          </details>
+          <details name="views" data-image="audio-reader">
+            <summary>Audio Reader<svg class="icon"><use href="#i-next"/></svg></summary>
+            <p>Turn a recording into a sheet and check the notes against the original audio. Recognition runs on your PC.</p>
+          </details>
+          <details name="views" data-image="note-configuration">
+            <summary>Note Configuration<svg class="icon"><use href="#i-next"/></svg></summary>
+            <p>Keep the sheet’s original timing or adjust delays, chord spread, and pauses for a more human feel.</p>
+          </details>
         </div>
-        <a class="button glass" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/">View on GitHub</a>
-      </section>
+        <button type="button" class="shot" aria-haspopup="dialog" aria-label="Enlarge app screenshot">
+          <img id="preview-image" src="assets/autoplayer.png" alt="shhh Autoplayer" width="1356" height="673" loading="lazy">
+          <span class="circle"><svg class="icon"><use href="#i-expand"/></svg></span>
+        </button>
+      </div>
+    </section>
+
+    <section id="faq" class="wrap block faq" aria-labelledby="faq-title">
+      <div class="heading">
+        <h2 id="faq-title">Frequently asked questions</h2>
+        <p>Something else, or something not working? <a href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/issues">Ask on GitHub</a>.</p>
+      </div>
+      <div class="answers">
+        <details>
+          <summary>Is shhh free?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>Yes. It’s open source under the GNU GPL v3, so you can use it, read the code and change it.</p>
+        </details>
+        <details>
+          <summary>Which games does it work with?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>Piano games and sites you play with your keyboard, such as Roblox piano games and virtual piano websites. Choose your game’s window as the target, or let shhh play into whichever window is in front.</p>
+        </details>
+        <details>
+          <summary>Does it change or inject anything into my game?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>No. shhh doesn’t inject code, change files or read another app’s memory. It presses ordinary keys, the way you would. Some games have their own rules about autoplayers, so check them first.</p>
+        </details>
+        <details>
+          <summary>Where do I get sheets?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>Search the built-in Sheet Library, which gathers sheets from the community’s public Trello boards, or paste your own. shhh can also make a sheet from a MIDI file, a PDF score, a recording or a video of falling notes.</p>
+        </details>
+        <details>
+          <summary>Can I use my MIDI keyboard?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>Yes. Play along in Natural mode, or turn on Bridge MIDI to QWERTY and every note you play presses the matching key in your game. shhh can also send its notes to a MIDI device.</p>
+        </details>
+        <details>
+          <summary>Does it work offline?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>Yes. The Sheet Library goes online to load and update its sheets, and shhh checks GitHub for new versions. Recordings and scores are read on your PC and aren’t sent anywhere.</p>
+        </details>
+        <details>
+          <summary>Where are my sheets saved?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>In a folder on your PC, as plain files you can copy and back up. You can move the folder in Settings.</p>
+        </details>
+        <details>
+          <summary>Is there a version for Mac, Linux or phones?<svg class="icon"><use href="#i-next"/></svg></summary>
+          <p>No. shhh runs on Windows 10 and 11 (x64).</p>
+        </details>
+      </div>
+    </section>
+
+    <section id="download" class="block" aria-labelledby="download-title">
+      <div class="wrap release">
+        <div>
+          <h2 id="download-title">Download shhh</h2>
+          <p>Open source, for Windows 10 and 11 (x64). Extract the zip anywhere and open shhh.exe. There’s nothing to install.</p>
+        </div>
+        <div class="actions">
+          <a id="download-link" class="button primary" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest"><svg class="icon"><use href="#i-windows"/></svg>Download for Windows</a>
+          <a class="button" href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/"><svg class="icon"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+      </div>
     </section>
   </main>
   <footer>
     <div class="wrap">
-      <a class="brand" href="#home" aria-label="SHHH home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">Shhh</a>
-      <small>Developed by <a href="https://github.com/woahwoahwoahwoahwoahwoah">woah</a> on Github.</small>
+      <a class="brand" href="#home" aria-label="shhh home"><img src="assets/shhh-logo-white.png" width="44" height="44" alt="">shhh</a>
+      <small>Developed by <a href="https://github.com/woahwoahwoahwoahwoahwoah">woah</a>. Star it, fork it or contribute on <a href="https://github.com/woahwoahwoahwoahwoahwoah/shhh/">GitHub</a>.</small>
       <a class="top" href="#home">Back to top <svg class="icon"><use href="#i-next"/></svg></a>
     </div>
   </footer>
   <dialog aria-labelledby="view-title">
-    <img id="full-image" alt="">
+    <img id="full-image" src="assets/autoplayer.png" alt="" loading="lazy">
     <div class="viewer-controls">
       <button type="button" class="circle prev" aria-label="Previous screenshot"><svg class="icon"><use href="#i-next"/></svg></button>
       <span id="view-title" aria-live="polite"></span>

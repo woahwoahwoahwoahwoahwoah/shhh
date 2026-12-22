@@ -1,4 +1,5 @@
 #include "SessionBox.h"
+#include "TargetPicker.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Humanizer.h"
@@ -21,12 +22,13 @@
 #include "ui/viewer/Floaters.h"
 
 #include <QGraphicsOpacityEffect>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QPropertyAnimation>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -38,10 +40,30 @@ QString holdToPlayText() {
 
 QString outputText() {
     return MidiDevices::instance().outputStatus() == MidiDevices::Status::Connected
-               ? QStringLiteral("The notes go only to the MIDI output: no keys are pressed.")
-               : QStringLiteral("No MIDI output is connected, so keys are pressed as usual.");
+               ? QStringLiteral("Notes go only to the MIDI output: no keys are pressed.")
+               : QStringLiteral("No MIDI output is connected, so keys are pressed.");
 }
 
+}
+
+QString sustainWarning() {
+    const Preferences& p = Preferences::instance();
+    const MidiDevices* const midi = MidiDevices::made();
+    if (midi && midi->keysOff()) return QStringLiteral("A MIDI output is connected: the notes ring on there, and no key is pressed.");
+    const quint32 vk = p.pedalKey();
+    QStringList text;
+    if (!vk) text << QStringLiteral("No pedal key: only a MIDI output sustains.");
+    if (Autoplayer::instance().natural() && p.sustainMode() != Preferences::SustainMode::Always)
+        text << QStringLiteral("In Natural Mode only Always applies, since you play the notes.");
+    for (int a = 0; a < Preferences::kActionCount && vk; ++a)
+        if (p.isBound(Preferences::Action(a), vk)) {
+            text << QStringLiteral("%1 is also your %2 key: choose another pedal key.").arg(Keys::name(vk), Preferences::actionName(Preferences::Action(a)));
+            break;
+        }
+    return text.join(QLatin1Char(' '));
+}
+
+namespace {
 class TabScroll : public SteadyScroll {
 public:
     explicit TabScroll(QWidget* content) {
@@ -78,12 +100,14 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_tabs = new TabBar({"Playing", "Sound", "MIDI", "Sheet", "Target"}, 0);
     m_tabs->setObjectName("sessionTabs");
     m_tabs->setFill(true);
-    m_tabs->setToolTip("Playing: how keys are pressed, the playback profile and timing · Sound: speed, tempo and pitch · "
-                              "MIDI: devices, MIDI playback, velocity, sustain and tracks · Sheet: the sheet, the queue and presets · "
-                              "Target: where notes go");
+    m_tabs->setTips({"How keys are pressed, Note Configuration and the playback profile",
+                     "Speed, tempo, pitch and sustain",
+                     "MIDI devices, MIDI playback, velocity and tracks",
+                     "The sheet to play, the queue and your presets",
+                     "Which window the notes go to"});
     connect(m_tabs, &TabBar::changed, this, [this](int i) { showTab(i, true); });
     session->body()->addWidget(m_tabs);
-    session->body()->addSpacing(14);
+    session->body()->addSpacing(12);
     m_pages = new QStackedWidget;
     m_pages->setObjectName("sessionPages");
     auto tabPage = [this](const char* name) {
@@ -91,7 +115,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         w->setObjectName(QString::fromLatin1(name));
         auto* v = new QVBoxLayout(w);
         v->setContentsMargins(0, 0, 0, 2);
-        v->setSpacing(12);
+        v->setSpacing(10);
         m_pages->addWidget(new TabScroll(w));
         return v;
     };
@@ -101,15 +125,24 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     QVBoxLayout* sheetBox = tabPage("sessionTabSheet");
     QVBoxLayout* targetBox = tabPage("sessionTabTarget");
     session->body()->addWidget(m_pages, 1);
-    auto group = [](QVBoxLayout* box, const char* name, const QString& title, const QString& icon, const QString& note = {}) {
-        auto* g = new FieldGroup(title, icon);
+    for (int i = 0; i < m_pages->count(); ++i)
+        if (auto* area = qobject_cast<QScrollArea*>(m_pages->widget(i))) new OverlayScrollBar(area, this);
+    auto group = [](QVBoxLayout* box, const char* name, const QString& title, const QString& subtitle = {}) {
+        auto* g = new FieldGroup(title, subtitle);
         g->setObjectName(QString::fromLatin1(name));
-        if (!note.isEmpty()) g->addNote(note);
         box->addWidget(g);
         return g;
     };
+    auto together = [](const QList<QWidget*>& controls, int gap) {
+        auto* host = new QWidget;
+        auto* line = new QHBoxLayout(host);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->setSpacing(gap);
+        for (QWidget* w : controls) line->addWidget(w, 0, Qt::AlignVCenter);
+        return host;
+    };
 
-    FieldGroup* keysGroup = group(playingBox, "sessionKeysGroup", "Keys", "keyboard", "How keys are pressed in your game.");
+    FieldGroup* keysGroup = group(playingBox, "sessionKeysGroup", "Keys");
     m_pressMode = new SegmentedControl({"Hold", "Instant"}, prefs.instantPress() ? 1 : 0);
     m_pressMode->setObjectName("pressMode");
     m_pressMode->setToolTip("In Manual Mode. Hold: each note's keys stay down for their length (playback profile, Note Configuration) · "
@@ -118,8 +151,6 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         Preferences::instance().setInstantPress(i == 1);
         toast(i == 1 ? QStringLiteral("Keys are pressed and let go at once") : QStringLiteral("Keys are held for each note's length"), "keyboard");
     });
-    m_holdLabel = makeLabel(holdToPlayText(), 12, QFont::Medium, "2");
-    m_holdLabel->setObjectName("holdToRunLabel");
     m_holdToRun = new Toggle(prefs.holdToPlay(Autoplayer::instance().mode()));
     m_holdToRun->setObjectName("holdToRun");
     m_holdToRun->setAccessibleName(holdToPlayText());
@@ -138,42 +169,29 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                      : QStringLiteral("Manual: %1 pauses again").arg(held), "keyboard");
         refresh();
     });
-    m_holdRow = new QWidget;
+    m_holdRow = keysGroup->addRow(holdToPlayText(), QStringLiteral("Notes play on while the key is down"), m_holdToRun);
+    m_holdRow->titleLabel()->setObjectName("holdToRunLabel");
     {
-        auto* line = new QHBoxLayout(m_holdRow);
-        line->setContentsMargins(0, 0, 0, 0);
-        line->setSpacing(10);
-        line->addWidget(m_holdLabel, 1);
-        line->addWidget(m_holdToRun);
-    }
-    keysGroup->body()->addWidget(m_holdRow);
-    m_anyKeysRow = new QWidget;
-    {
-        auto* line = new QHBoxLayout(m_anyKeysRow);
-        line->setContentsMargins(0, 0, 0, 0);
-        line->setSpacing(6);
-        line->addWidget(makeLabel("Play with any keys", 12, QFont::Medium, "2"), 1);
         auto* anyMore = new IconButton("settings", "Which keys, and how chords are recognized (Settings › Playback)", 26, 14);
         anyMore->setObjectName("anyKeysSettings");
         connect(anyMore, &QAbstractButton::clicked, [] {
             navigateTo("settings");
             emit Bus::instance().revealSetting("anyKeys");
         });
-        line->addWidget(anyMore);
+        const QString tip = QStringLiteral("Your own keys stand in for the trigger: keys pressed together play the next note or chord: "
+                                           "Q, I, P and S at once play [qet]. The keys don't reach the game while shhh listens.");
         m_anyKeys = new Toggle(prefs.anyKeys().enabled);
         m_anyKeys->setObjectName("autoplayerAnyKeys");
-        m_anyKeys->setToolTip("Your own keys stand in for the trigger: keys pressed together play the next note or chord: "
-                              "Q, I, P and S at once play [qet]. The keys don't reach the game while shhh listens.");
+        m_anyKeys->setAccessibleName("Play with any keys");
+        m_anyKeys->setToolTip(tip);
         connect(m_anyKeys, &QAbstractButton::toggled, this, [](bool on) {
             AnyKeyInput a = Preferences::instance().anyKeys();
             a.enabled = on;
             Preferences::instance().setAnyKeys(a);
             toast(on ? QStringLiteral("Any keys play the next note") : QStringLiteral("Only the trigger keys play notes"), "keyboard");
         });
-        line->addSpacing(4);
-        line->addWidget(m_anyKeys);
+        m_anyKeysRow = keysGroup->addRow("Play with any keys", "Your own keys stand in for the trigger", together({anyMore, m_anyKeys}, 8), tip);
     }
-    keysGroup->body()->addWidget(m_anyKeysRow);
     m_fullKeyboard = new Toggle(prefs.fullKeyboard());
     m_fullKeyboard->setObjectName("fullKeyboard");
     m_fullKeyboard->setAccessibleName("88 Keys");
@@ -181,7 +199,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         Preferences::instance().setFullKeyboard(on);
         toast(on ? QStringLiteral("88 Keys: MIDI sheets play at their own pitch on the MIDI output") : QStringLiteral("The MIDI output plays the game's 61 keys"), "piano");
     });
-    keysGroup->addRow("88 Keys", m_fullKeyboard,
+    keysGroup->addRow("88 Keys", "MIDI sheets use a full piano on the MIDI output", m_fullKeyboard,
                           "On the MIDI output, a sheet imported from a MIDI file plays every note at its own pitch, across a piano's 88 keys "
                           "(A0–C8), instead of where it was moved to fit the game's 61. The keys pressed in the game stay the same. "
                           "A sheet can have 88 Keys of its own too, in Sheets › Details.");
@@ -192,12 +210,12 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         Preferences::instance().setNoDoubles(on);
         toast(on ? QStringLiteral("No Doubles: a key still down isn't struck again") : QStringLiteral("Keys still down are struck again"), "keyboard");
     });
-    keysGroup->addRow("No Doubles", m_noDoubles,
+    keysGroup->addRow("No Doubles", "A key that's still down isn't struck again", m_noDoubles,
                       "A key that's still down isn't struck again (nor its MIDI note): it stays down, as long as the longer of the "
                       "two. Held notes, restrikes and sustain go on as they are; a key that has come up plays again as usual.");
-    m_pressRow = keysGroup->addRow("Key presses", m_pressMode);
+    m_pressRow = keysGroup->addRow("Key presses", "Held, or let go at once", m_pressMode, m_pressMode->toolTip());
 
-    FieldGroup* timingGroup = group(playingBox, "sessionTimingGroup", "Note Configuration", "clock");
+    FieldGroup* timingGroup = group(playingBox, "sessionTimingGroup", "Note Configuration");
     timingGroup->titleLabel()->setObjectName("autoplayerTimingLabel");
     m_timingMode = new SegmentedControl({"Configured", "Original"}, prefs.originalTiming() ? 1 : 0);
     m_timingMode->setObjectName("autoplayerTiming");
@@ -205,14 +223,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                              "without Note Configuration. Switches at once, even while playing.");
     connect(m_timingMode, &SegmentedControl::changed, this, [](int i) {
         Preferences::instance().setOriginalTiming(i == 1);
-        toast(i == 1 ? QStringLiteral("Original timing: Note Configuration is off") : QStringLiteral("Configured timing"), "sparkle");
+        toast(i == 1 ? QStringLiteral("Original: Note Configuration is off") : QStringLiteral("Configured: Note Configuration is on"), "sparkle");
     });
-    timingGroup->addRow("Timing", m_timingMode);
+    m_timingRow = timingGroup->addRow("Configuration", {}, m_timingMode, m_timingMode->toolTip(), true);
     {
-        auto* line = new QHBoxLayout;
-        line->setSpacing(10);
-        m_humanizerNote = makeLabel("", 11, QFont::Normal, "3", true);
-        line->addWidget(m_humanizerNote, 1);
         auto* editHum = new Button("Edit", "settings", Button::Ghost, true);
         editHum->setObjectName("noteConfigurationOpen");
         editHum->setToolTip("Shape the timing of this playback mode in Note Configuration (Natural: how your playing is followed)");
@@ -220,11 +234,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
             if (Autoplayer::instance().natural()) emit Bus::instance().openNaturalSettings();
             else navigateTo("humanizer");
         });
-        line->addWidget(editHum, 0, Qt::AlignTop);
-        timingGroup->body()->addLayout(line);
+        timingGroup->addHeaderWidget(editHum);
     }
 
-    FieldGroup* profileGroup = group(playingBox, "sessionProfileGroup", "Playback profile", "activity");
+    FieldGroup* profileGroup = group(playingBox, "sessionProfileGroup", "Playback profile", "How long keys are held, and how often they're struck");
     auto* manage = new Button("Choose…", {}, Button::Ghost, true);
     manage->setObjectName("profileChoose");
     manage->setToolTip("All your playback profiles, with what each does. Choose one, or open one to edit");
@@ -240,10 +253,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         Preferences::instance().setActiveProfile(m_profileIds[i]);
         toast(QStringLiteral("Profile: %1").arg(Preferences::instance().activeProfile().name), "activity");
     });
-    profileGroup->body()->addWidget(m_profile);
+    profileGroup->addPlain(m_profile);
     m_profileNote = profileGroup->addNote();
 
-    FieldGroup* speedGroup = group(soundBox, "sessionSpeedGroup", "Speed", "clock", "Scales the timing live; the sheet stays as it is.");
+    FieldGroup* speedGroup = group(soundBox, "sessionSpeedGroup", "Speed", "Faster or slower, at once. The sheet stays as it is.");
     m_speed = new SliderField(Preferences::kSpeedMin, Preferences::kSpeedMax, prefs.speedPercent(), 100, "%", 25);
     m_speed->setObjectName("speedControl");
     m_speed->slider()->setObjectName("speedSlider");
@@ -253,7 +266,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_speed->setTip("Playback speed: 200% plays twice as fast. Applies at once, even while playing.");
     m_speed->setStepButtons(5, "Slower (−5%)", "Faster (+5%)");
     connect(m_speed, &SliderField::valueChanged, this, [](int v) { Preferences::instance().setSpeedPercent(v); });
-    speedGroup->body()->addWidget(m_speed);
+    speedGroup->addPlain(m_speed);
     m_speedReset = new Button("Normal", "undo", Button::Ghost, true);
     m_speedReset->setObjectName("speedReset");
     m_speedReset->setToolTip("Back to 100%");
@@ -274,39 +287,17 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_bpm->setToolTip("Tempo of Automatic playback, in beats per minute, a beat being the sheet's most common gap between notes. "
                       "Changing it changes the speed; the sheet itself stays as it is.");
     connect(m_bpm, &QSpinBox::valueChanged, this, [](int v) { Autoplayer::instance().setBpm(v); });
-    m_bpmLabel = makeLabel("Tempo", 12, QFont::Medium, "2");
-    m_tempoRow = new QWidget;
-    {
-        auto* tempoRow = new QHBoxLayout(m_tempoRow);
-        tempoRow->setContentsMargins(0, 0, 0, 0);
-        tempoRow->setSpacing(12);
-        tempoRow->addWidget(m_bpmLabel, 1);
-        tempoRow->addWidget(m_bpm);
-    }
-    speedGroup->body()->addWidget(m_tempoRow);
+    m_tempoRow = speedGroup->addRow("Tempo", "Changing it changes the speed", m_bpm, m_bpm->toolTip());
 
-    FieldGroup* pitchGroup = group(soundBox, "sessionPitchGroup", "Pitch", "transpose");
-    {
-        auto* pitch = new QWidget;
-        auto* grid = new QGridLayout(pitch);
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(12);
-        grid->setVerticalSpacing(8);
-        m_transpose = new RangeControl(Preferences::kTransposeMin, Preferences::kTransposeMax, prefs.transpose(), 12);
-        m_transpose->setObjectName("transpose");
-        m_transpose->setToolTip("Shift every note by semitones (−24 to +24)");
-        connect(m_transpose, &RangeControl::valueChanged, this, [](int v) { Preferences::instance().setTranspose(v); });
-        m_octave = new RangeControl(Preferences::kOctaveMin, Preferences::kOctaveMax, prefs.octave(), 1);
-        m_octave->setObjectName("octave");
-        m_octave->setToolTip("Shift every note by whole octaves (−4 to +4)");
-        connect(m_octave, &RangeControl::valueChanged, this, [](int v) { Preferences::instance().setOctave(v); });
-        grid->addWidget(makeLabel("Transpose", 12, QFont::Medium, "2"), 0, 0);
-        grid->addWidget(m_transpose, 0, 1);
-        grid->addWidget(makeLabel("Octave", 12, QFont::Medium, "2"), 1, 0);
-        grid->addWidget(m_octave, 1, 1);
-        grid->setColumnStretch(1, 1);
-        pitchGroup->body()->addWidget(pitch);
-    }
+    FieldGroup* pitchGroup = group(soundBox, "sessionPitchGroup", "Pitch");
+    m_transpose = new RangeControl(Preferences::kTransposeMin, Preferences::kTransposeMax, prefs.transpose(), 12);
+    m_transpose->setObjectName("transpose");
+    connect(m_transpose, &RangeControl::valueChanged, this, [](int v) { Preferences::instance().setTranspose(v); });
+    pitchGroup->addRow("Transpose", "Moves notes by semitones", m_transpose, "Shift every note by semitones (−24 to +24), from the next note played");
+    m_octave = new RangeControl(Preferences::kOctaveMin, Preferences::kOctaveMax, prefs.octave(), 1);
+    m_octave->setObjectName("octave");
+    connect(m_octave, &RangeControl::valueChanged, this, [](int v) { Preferences::instance().setOctave(v); });
+    pitchGroup->addRow("Octave", "Moves notes by octaves", m_octave, "Shift every note by whole octaves (−4 to +4), from the next note played");
     m_smartTranspose = new Toggle(prefs.smartTranspose());
     m_smartTranspose->setObjectName("smartTranspose");
     m_smartTranspose->setAccessibleName("Smart Transpose");
@@ -315,18 +306,88 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         toast(on ? QStringLiteral("Smart Transpose: notes past the keyboard play in range") : QStringLiteral("Smart Transpose off: notes keep their written octave"),
               "transpose");
     });
-    pitchGroup->addRow("Smart Transpose", m_smartTranspose,
+    pitchGroup->addRow("Smart Transpose", "Brings notes past the keyboard back into range", m_smartTranspose,
                        "Notes past the keyboard move by whole octaves into range, as you see and as they play, keys and MIDI alike, "
                        "and their octave marks go. With 88 Keys and a MIDI output, the range is a piano's 88 keys. The sheet itself "
                        "doesn't change: turn it off and every note is back as written.");
     m_pitchNote = pitchGroup->addNote();
 
-    FieldGroup* devicesGroup = group(midiBox, "sessionMidiDevicesGroup", "MIDI Devices", "piano");
-    devicesGroup->body()->addWidget(new MidiPanel("session"));
+    FieldGroup* sustainGroup = group(soundBox, "sessionSustainGroup", "Sustain");
+    m_sustain = new Toggle(prefs.simulateSustain());
+    m_sustain->setObjectName("simulateSustain");
+    m_sustain->setAccessibleName("Simulate Sustain");
+    connect(m_sustain, &QAbstractButton::toggled, this, [this, sustainGroup](bool on) {
+        Preferences::instance().setSimulateSustain(on);
+        if (on) showGroup(sustainGroup);
+        toast(on ? QStringLiteral("Sustain on: %1").arg(Preferences::sustainModeName(Preferences::instance().sustainMode()))
+                 : QStringLiteral("Sustain off: notes stop with their keys"), "waveform");
+    });
+    m_sustainMode = new Dropdown(Preferences::sustainModeNames(), Preferences::sustainModeName(prefs.sustainMode()));
+    m_sustainMode->setObjectName("sustainMode");
+    m_sustainMode->setAccessibleName("Sustain mode");
+    m_sustainMode->setDescriptions({QStringLiteral("The pedal key goes down with the music, lifts for a moment at each chord so they don't blur, "
+                                                   "and comes up after the cutoff of silence."),
+                                    QStringLiteral("The notes' own keys stay down while the pedal is down, with the pedal key, and are let go "
+                                                   "together when it lifts."),
+                                    QStringLiteral("The pedal key is held from the first note to the end, and let go when playing pauses, stops or ends.")});
+    connect(m_sustainMode, &Dropdown::changed, this, [this] {
+        const int i = m_sustainMode->currentIndex();
+        if (i < 0) return;
+        Preferences::instance().setSustainMode(Preferences::SustainMode(i));
+        toast(QStringLiteral("Sustain: %1").arg(m_sustainMode->current()), "waveform");
+    });
+    m_sustainMode->setToolTip("Pedal, Hold or Always: open the list to read what each one does");
+    sustainGroup->addRow("Simulate Sustain", "Notes ring on, like a held piano pedal", together({m_sustainMode, m_sustain}, 10),
+                         "Plays the sustain with the music: by your game's pedal key, or on the MIDI output when one is connected. "
+                         "Nothing is left held when playing pauses, stops or ends.");
+    m_sustainNote = sustainGroup->addNote();
+    m_sustainNote->setObjectName("sustainNote");
+    {
+        m_pedalKey = new KeyRecorder(true);
+        m_pedalKey->setObjectName("pedalKey");
+        m_pedalKey->setBrief(true);
+        m_pedalKey->setAccessibleName("Pedal key");
+        m_pedalKey->setToolTip("Click, then press the key your game uses as its sustain pedal. Delete or Backspace: no key");
+        connect(m_pedalKey, &KeyRecorder::recorded, this, [this](quint32 vk) {
+            if (Keys::isNoteKey(vk)) {
+                notifyError(QStringLiteral("%1 plays a note: choose a key your sheets don't use, like Space").arg(Keys::name(vk)));
+                refresh();
+                return;
+            }
+            Preferences::instance().setPedalKey(vk);
+            toast(QStringLiteral("Pedal key: %1").arg(Keys::name(vk)), "keyboard");
+        });
+        connect(m_pedalKey, &KeyRecorder::cleared, this, [] {
+            Preferences::instance().setPedalKey(0);
+            toast(QStringLiteral("No pedal key: only a MIDI output sustains"), "keyboard");
+        });
+        connect(m_pedalKey, &KeyRecorder::cancelled, this, &SessionBox::refresh);
+        BriefRow* pedalRow = sustainGroup->addRow("Pedal key", "The key your game sustains with", m_pedalKey, m_pedalKey->toolTip());
+        m_sustainInverted = new Toggle(prefs.sustainInverted());
+        m_sustainInverted->setObjectName("sustainInverted");
+        m_sustainInverted->setToolTip("For games that sustain unless the key is down: the pedal key is held while the pedal is up, "
+                                      "and let go while it's down");
+        connect(m_sustainInverted, &QAbstractButton::toggled, this, [](bool on) {
+            Preferences::instance().setSustainInverted(on);
+            toast(on ? QStringLiteral("Inverted: the pedal key is held while the pedal is up")
+                     : QStringLiteral("The pedal key is held while the pedal is down"), "waveform");
+        });
+        m_invertedRow = sustainGroup->addRow("Inverted", "For games that sustain until the key is pressed", m_sustainInverted, m_sustainInverted->toolTip());
+        m_sustainRows << pedalRow;
+    }
+    m_sustainCutoff = new SliderField(Preferences::kSustainMinMs / 100, Preferences::kSustainMaxMs / 100, prefs.sustainCutoffMs() / 100, 40, " s", 50);
+    m_sustainCutoff->setDecimals(1);
+    m_sustainCutoff->setObjectName("sustainCutoff");
+    m_sustainCutoff->slider()->setAccessibleName("Sustain cutoff");
+    m_sustainCutoff->setTip("The longest a note rings on after its key comes up: the pedal lifts after this much silence");
+    connect(m_sustainCutoff, &SliderField::valueChanged, this, [](int tenths) { Preferences::instance().setSustainCutoffMs(tenths * 100); });
+    m_sustainRows << sustainGroup->addRow("Cutoff", "How long notes can ring", m_sustainCutoff);
 
-    FieldGroup* midiPlayGroup = group(midiBox, "sessionMidiPlaybackGroup", "MIDI Playback", "play");
-    m_midiModeNote = midiPlayGroup->addNote();
-    m_midiModeNote->setObjectName("sessionMidiModeNote");
+    FieldGroup* devicesGroup = group(midiBox, "sessionMidiDevicesGroup", "MIDI Devices", "Your MIDI keyboard, and where notes go as MIDI");
+    devicesGroup->addPlain(new MidiPanel("session"));
+
+    m_midiPlayGroup = group(midiBox, "sessionMidiPlaybackGroup", "MIDI Playback", outputText());
+    m_midiPlayGroup->subtitleLabel()->setObjectName("sessionMidiModeNote");
     m_keepMidi = new Toggle(prefs.keepMidiPlaying());
     m_keepMidi->setObjectName("keepMidiPlaying");
     m_keepMidi->setAccessibleName("Keep MIDI Playing");
@@ -334,45 +395,19 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         Preferences::instance().setKeepMidiPlaying(on);
         toast(on ? QStringLiteral("MIDI keeps playing whatever window is in front") : QStringLiteral("MIDI playing follows the target window again"), "sound");
     });
-    midiPlayGroup->addRow("Keep MIDI Playing", m_keepMidi,
+    m_midiPlayGroup->addRow("Keep MIDI Playing", "Goes on whatever window is in front", m_keepMidi,
                           "With a MIDI output connected, playback goes on whatever window is in front: shhh, the game or "
                           "anything else. Off: it follows the target window, like keys do.");
-    midiPlayGroup->addDivider();
-    midiPlayGroup->body()->addWidget(makeLabel("Velocity", 12, QFont::Medium, "2"));
-    midiPlayGroup->body()->addWidget(new VelocityPanel(VelocityPanel::Part::Basic));
+    m_midiPlayGroup->addRow("Velocity", "How hard notes are played", new VelocityPanel(VelocityPanel::Part::Basic), {}, true);
 
-    FieldGroup* sustainGroup = group(midiBox, "sessionMidiSustainGroup", "MIDI Sustain", "waveform",
-                                     "Notes ring on after their keys come up, like a held pedal.");
-    m_sustain = new Toggle(prefs.simulateSustain());
-    m_sustain->setObjectName("simulateSustain");
-    m_sustain->setAccessibleName("Simulate Sustain");
-    connect(m_sustain, &QAbstractButton::toggled, this, [](bool on) {
-        Preferences::instance().setSimulateSustain(on);
-        toast(on ? QStringLiteral("Simulate Sustain: MIDI notes ring on after their keys come up") : QStringLiteral("MIDI notes stop with their keys"), "sound");
-    });
-    sustainGroup->addRow("Simulate Sustain", m_sustain,
-                         "On the MIDI output, a note whose key comes up sounds on for the cutoff: no pedal or key needed. Nothing is "
-                         "left sounding when playing stops or the output goes.");
-    m_sustainCutoff = new SliderField(Preferences::kSustainMinMs / 100, Preferences::kSustainMaxMs / 100, prefs.sustainCutoffMs() / 100, 40, " s", 50);
-    m_sustainCutoff->setDecimals(1);
-    m_sustainCutoff->setObjectName("sustainCutoff");
-    m_sustainCutoff->slider()->setAccessibleName("Sustain cutoff");
-    m_sustainCutoff->setTip("How long a note sounds on after its key comes up");
-    connect(m_sustainCutoff, &SliderField::valueChanged, this, [](int tenths) { Preferences::instance().setSustainCutoffMs(tenths * 100); });
+    FieldGroup* tracksGroup = group(midiBox, "sessionMidiTracksGroup", "MIDI Tracks", "Which parts of a MIDI sheet play");
+    tracksGroup->addPlain(new MidiTracksPanel);
+
+    FieldGroup* sheetGroup = group(sheetBox, "sessionSheetGroup", "Sheet", "The one the Autoplayer plays");
     {
-        auto* cutoffRow = new QHBoxLayout;
-        cutoffRow->setSpacing(10);
-        cutoffRow->addWidget(makeLabel("Cutoff", 12, QFont::Medium, "2"));
-        cutoffRow->addWidget(m_sustainCutoff, 1);
-        sustainGroup->body()->addLayout(cutoffRow);
-    }
-
-    FieldGroup* tracksGroup = group(midiBox, "sessionMidiTracksGroup", "MIDI Tracks", "bars");
-    tracksGroup->body()->addWidget(new MidiTracksPanel);
-
-    FieldGroup* sheetGroup = group(sheetBox, "sessionSheetGroup", "Sheet", "sheets");
-    {
-        auto* sheetRow = new QHBoxLayout;
+        auto* sheetLine = new QWidget;
+        auto* sheetRow = new QHBoxLayout(sheetLine);
+        sheetRow->setContentsMargins(0, 0, 0, 0);
         sheetRow->setSpacing(6);
         m_sheets = new Dropdown({}, {}, "sheets");
         m_sheets->setPlaceholder("Choose a sheet");
@@ -390,13 +425,13 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
             if (!Autoplayer::instance().sheetId().isEmpty()) emit Bus::instance().openSheet(Autoplayer::instance().sheetId());
         });
         sheetRow->addWidget(library2);
-        sheetGroup->body()->addLayout(sheetRow);
+        sheetGroup->addPlain(sheetLine);
     }
 
-    FieldGroup* queueGroup = group(sheetBox, "sessionQueueGroup", {}, {});
-    queueGroup->body()->addWidget(new QueuePanel);
+    FieldGroup* queueGroup = group(sheetBox, "sessionQueueGroup", {});
+    queueGroup->addPlain(new QueuePanel);
 
-    FieldGroup* presetGroup = group(sheetBox, "sessionPresetGroup", "Presets", "layers", "Your playback settings, saved together to bring back at once.");
+    FieldGroup* presetGroup = group(sheetBox, "sessionPresetGroup", "Presets", "Your playback settings, saved to bring back at once");
     {
         auto* managePresets = new Button("Manage", {}, Button::Ghost, true);
         managePresets->setToolTip("Rename, update and delete presets in Settings");
@@ -405,7 +440,9 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
             emit Bus::instance().revealSetting("presets");
         });
         presetGroup->addHeaderWidget(managePresets);
-        auto* presetRow = new QHBoxLayout;
+        auto* presetLine = new QWidget;
+        auto* presetRow = new QHBoxLayout(presetLine);
+        presetRow->setContentsMargins(0, 0, 0, 0);
         presetRow->setSpacing(6);
         m_preset = new Dropdown({}, {}, "layers");
         m_preset->setObjectName("preset");
@@ -430,40 +467,22 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
             toast("Preset saved", "save");
         });
         presetRow->addWidget(savePreset);
-        presetGroup->body()->addLayout(presetRow);
+        presetGroup->addPlain(presetLine);
     }
 
-    FieldGroup* sendGroup = group(targetBox, "sessionSendGroup", "Send notes to", "target");
+    FieldGroup* sendGroup = group(targetBox, "sessionSendGroup", "Send notes to");
     m_mode = new SegmentedControl({"System-wide", "Target window"},
                                   prefs.targetMode() == Preferences::TargetMode::Window ? 1 : 0);
     connect(m_mode, &SegmentedControl::changed, this, [](int i) {
         Preferences::instance().setTargetMode(i == 1 ? Preferences::TargetMode::Window : Preferences::TargetMode::SystemWide);
         toast(i == 1 ? "Notes go only to the target window" : "Notes go to whichever window is focused", "target");
     });
-    sendGroup->body()->addWidget(m_mode, 0, Qt::AlignLeft);
-    m_targetBox = new QWidget;
-    {
-        auto* tbox = new QVBoxLayout(m_targetBox);
-        tbox->setContentsMargins(0, 0, 0, 0);
-        tbox->setSpacing(10);
-        m_target = new Dropdown({}, {}, "target");
-        m_target->setPlaceholder("Choose the piano game window");
-        m_target->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        connect(m_target, &Dropdown::aboutToOpen, this, &SessionBox::refreshTargets);
-        connect(m_target, &Dropdown::changed, this, [this] {
-            const int i = m_target->currentIndex();
-            if (i < 0) return;
-            Preferences::instance().setTarget(m_targetExes[i], m_targetTitles[i]);
-            toast(QStringLiteral("Notes will go to %1").arg(m_targetExes[i]), "target");
-        });
-        tbox->addWidget(m_target);
-    }
-    sendGroup->body()->addWidget(m_targetBox);
+    m_mode->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    sendGroup->addPlain(m_mode);
     m_targetNote = sendGroup->addNote();
+    m_targetBox = sendGroup->addRow("Target window", "The only window notes are played into", new TargetPicker, {}, true);
 
-    FieldGroup* resumeGroup = group(targetBox, "sessionResumeGroup", "Auto Resume", "play",
-                                    "Automatic: playback paused because you left the game's window plays on once you're back. "
-                                    "A pause or stop of your own is never undone.");
+    FieldGroup* resumeGroup = group(targetBox, "sessionResumeGroup", "When you leave the game");
     m_autoResume = new Toggle(prefs.autoResume());
     m_autoResume->setObjectName("autoResume");
     connect(m_autoResume, &QAbstractButton::toggled, this, [](bool on) {
@@ -471,13 +490,13 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         toast(on ? "Playback paused by leaving the game plays on when you're back"
                  : "Playback paused by leaving the game waits for Resume", "play");
     });
-    resumeGroup->addRow("Auto Resume", m_autoResume);
+    resumeGroup->addRow("Auto Resume", "Plays on once you're back. Your own pause or stop stays.", m_autoResume,
+                        "Automatic: playback paused because you left the game's window plays on once you're back. "
+                        "A pause or stop of your own is never undone.");
 
     for (QVBoxLayout* box : {playingBox, soundBox, midiBox, sheetBox, targetBox}) box->addStretch(1);
     session->body()->addSpacing(12);
-    session->body()->addWidget(new Divider);
-    session->body()->addSpacing(12);
-    m_restartNote = makeLabel("", 12, QFont::Normal, "3", true);
+    m_restartNote = makeLabel("", 11, QFont::Normal, "3", true);
     m_restartNote->setObjectName("sessionKeyNote");
     session->body()->addWidget(m_restartNote);
     if (!floating) setFixedHeight(kHeight);
@@ -492,7 +511,6 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     connect(&HumanizerStore::instance(), &HumanizerStore::changed, this, [this] { refreshPresets(); refresh(); });
     connect(&SheetStore::instance(), &SheetStore::changed, this, &SessionBox::refreshSheets);
     refreshSheets();
-    refreshTargets();
     refreshProfiles();
     refreshPresets();
     QString lastTab = Paths::settings().value(tabKey()).toString();
@@ -529,6 +547,26 @@ QString SessionBox::tabKey() const {
 
 int SessionBox::tab() const { return m_tabs->index(); }
 
+void SessionBox::showGroup(QWidget* group) {
+    QTimer::singleShot(0, group, [group] {
+        QWidget* up = group->parentWidget();
+        while (up && !qobject_cast<QScrollArea*>(up)) up = up->parentWidget();
+        auto* area = qobject_cast<QScrollArea*>(up);
+        if (!area || !group->isVisible()) return;
+        QScrollBar* bar = area->verticalScrollBar();
+        const int top = group->mapTo(area->widget(), QPoint(0, 0)).y();
+        const int to = std::min(top, std::max(bar->value(), top + group->height() - area->viewport()->height()));
+        if (to == bar->value()) return;
+        if (!Theme::motion()) { bar->setValue(to); return; }
+        auto* slide = new QPropertyAnimation(bar, "value", bar);
+        slide->setDuration(200);
+        slide->setStartValue(bar->value());
+        slide->setEndValue(to);
+        slide->setEasingCurve(QEasingCurve::OutCubic);
+        slide->start(QAbstractAnimation::DeleteWhenStopped);
+    });
+}
+
 void SessionBox::showTab(int i, bool animate) {
     i = std::clamp(i, 0, m_pages->count() - 1);
     if (m_tabs->index() != i) m_tabs->setIndex(i, false);
@@ -556,23 +594,36 @@ void SessionBox::refresh() {
     if (m_autoResume->isChecked() != prefs.autoResume()) m_autoResume->setCheckedSilently(prefs.autoResume());
     const QString pauseName = prefs.keyNames(Preferences::Action::Pause);
     m_holdRow->setVisible(!ap.natural());
-    m_holdLabel->setText(holdToPlayText());
+    m_holdRow->titleLabel()->setText(holdToPlayText());
+    m_holdRow->setDescription(ap.automatic() ? QStringLiteral("Plays only while the key is down") : QStringLiteral("Notes play on while the key is down"));
     m_holdToRun->setAccessibleName(holdToPlayText());
     m_holdToRun->setCheckedSilently(prefs.holdToPlay(ap.mode()));
     m_noDoubles->setCheckedSilently(prefs.noDoubles());
     m_sustain->setCheckedSilently(prefs.simulateSustain());
     m_sustainCutoff->setValue(prefs.sustainCutoffMs() / 100);
+    m_sustainMode->setCurrent(Preferences::sustainModeName(prefs.sustainMode()), false);
+    m_sustainInverted->setCheckedSilently(prefs.sustainInverted());
+    for (QWidget* w : std::as_const(m_sustainRows)) w->setVisible(prefs.simulateSustain());
+    m_invertedRow->setVisible(prefs.simulateSustain() && prefs.sustainMode() == Preferences::SustainMode::Pedal);
+    if (!m_pedalKey->recording()) {
+        const QString key = prefs.pedalKey() ? Keys::name(prefs.pedalKey()) : QStringLiteral("No key");
+        m_pedalKey->setKeyName(key);
+        m_pedalKey->setFixedWidth(std::clamp(QFontMetrics(uiFont(12, QFont::Medium)).horizontalAdvance(key) + 30, 68, 132));
+    }
+    const QString warning = sustainWarning();
+    m_sustainNote->setText(warning);
+    m_sustainNote->setVisible(prefs.simulateSustain() && !warning.isEmpty());
     m_fullKeyboard->setCheckedSilently(prefs.fullKeyboard());
     m_keepMidi->setCheckedSilently(prefs.keepMidiPlaying());
     m_smartTranspose->setCheckedSilently(prefs.smartTranspose());
-    m_midiModeNote->setText(outputText());
+    m_midiPlayGroup->setSubtitle(outputText());
     m_holdToRun->setToolTip(pauseName.isEmpty()
         ? QStringLiteral("Play while the pause key is held: bind one in Settings › Keyboard Shortcuts first")
         : ap.automatic()
             ? QStringLiteral("On: Automatic plays only while %1 is held: letting go stops the notes at once, holding it again carries on").arg(pauseName)
             : QStringLiteral("On: hold %1 and the notes play on in their own time, stopping the moment you let go; %2 still plays one note "
                              "at a time").arg(pauseName, keys));
-    m_holdLabel->setToolTip(m_holdToRun->toolTip());
+    m_holdRow->titleLabel()->setToolTip(m_holdToRun->toolTip());
     m_pressMode->setIndex(prefs.instantPress() ? 1 : 0, false);
     m_pressRow->setVisible(ap.mode() == Autoplayer::Mode::Manual);
     m_speed->setValue(prefs.speedPercent());
@@ -588,14 +639,14 @@ void SessionBox::refresh() {
         }
     }
     m_timingMode->setIndex(prefs.originalTiming() ? 1 : 0, false);
+    m_timingMode->setVisible(!ap.natural());
     m_anyKeys->setCheckedSilently(prefs.anyKeys().enabled);
     m_anyKeysRow->setVisible(ap.mode() == Autoplayer::Mode::Manual);
-    m_humanizerNote->setText(ap.natural()
-        ? QStringLiteral("Natural: you play, shhh follows. Wrong notes, skipping and Note Assist (%1) are set in Note Configuration › Natural.")
-              .arg(prefs.naturalMode().assist.enabled ? QStringLiteral("on") : QStringLiteral("off"))
+    m_timingRow->setDescription(ap.natural()
+        ? QStringLiteral("You play and shhh follows. Note Assist is %1.").arg(prefs.naturalMode().assist.enabled ? QStringLiteral("on") : QStringLiteral("off"))
         : prefs.originalTiming()
-        ? QStringLiteral("Original timing: the sheet as written, no Note Configuration (the playback profile still sets key hold).")
-        : QStringLiteral("%1 Configuration: %2").arg(ap.automatic() ? "Automatic" : "Manual",
+        ? QStringLiteral("As the sheet is written. Note Configuration is off.")
+        : QStringLiteral("Timed by the %1 profile “%2”").arg(ap.automatic() ? "Automatic" : "Manual",
               ap.automatic() ? HumanizerStore::instance().automatic().name : HumanizerStore::instance().manual().name));
     m_sheets->setEnabled(!ap.inSession() && !s_editing);
     m_sheets->setToolTip(ap.inSession() ? QStringLiteral("Stop the autoplayer to switch sheets")
@@ -604,7 +655,7 @@ void SessionBox::refresh() {
     m_mode->setIndex(windowMode ? 1 : 0, false);
     m_targetBox->setVisible(windowMode);
     m_targetNote->setText(!windowMode
-        ? QStringLiteral("System-wide: the trigger works in any app, and notes go to whichever window is focused (never to shhh).")
+        ? QStringLiteral("The trigger works in any app, and notes go to whichever window is focused, never to shhh.")
         : prefs.targetExe().isEmpty()
             ? QStringLiteral("Notes are only sent to this window, and only while it's focused.")
             : QStringLiteral("Notes go to %1 only while it's the focused window.").arg(prefs.targetExe()));
@@ -617,7 +668,8 @@ void SessionBox::refresh() {
         : ap.foldedNotes()
         ? QStringLiteral("%1 key%2 past the 61-key range move by octaves into it, so no note is skipped.")
               .arg(ap.foldedNotes()).arg(ap.foldedNotes() == 1 ? "" : "s")
-        : QStringLiteral("Both apply from the next note played."));
+        : QString());
+    m_pitchNote->setVisible(!m_pitchNote->text().isEmpty());
     QStringList keyTips;
     auto tip = [&](Preferences::Action a, const QString& what) {
         if (!prefs.keys(a).isEmpty()) keyTips << QStringLiteral("%1 %2").arg(prefs.keyNames(a, QStringLiteral("/")), what);
@@ -660,32 +712,9 @@ void SessionBox::refreshProfiles() {
     }
     const PlaybackProfile active = prefs.activeProfile();
     m_profile->setOptions(names, active.name);
-    m_profileNote->setText(QStringLiteral("Keys held %1 ms · struck %2. Timing between and inside notes is Note Configuration's.")
+    m_profileNote->setText(QStringLiteral("Keys held %1 ms, struck %2")
                                .arg(active.holdMs)
                                .arg(active.repeat == 1 ? QStringLiteral("once") : QStringLiteral("%1 times").arg(active.repeat)));
-}
-
-void SessionBox::refreshTargets() {
-    const auto& prefs = Preferences::instance();
-    m_targetExes.clear();
-    m_targetTitles.clear();
-    QStringList labels;
-    QString current;
-    for (const WindowInfo& w : Windows::list()) {
-        if (m_targetExes.contains(w.exe, Qt::CaseInsensitive)) continue;
-        const QString label = QStringLiteral("%1 (%2)").arg(w.title.left(40), w.exe);
-        m_targetExes << w.exe;
-        m_targetTitles << w.title;
-        labels << label;
-        if (w.exe.compare(prefs.targetExe(), Qt::CaseInsensitive) == 0) current = label;
-    }
-    if (current.isEmpty() && !prefs.targetExe().isEmpty()) {
-        current = QStringLiteral("%1 (%2, not running)").arg(prefs.targetTitle().left(40), prefs.targetExe());
-        m_targetExes.prepend(prefs.targetExe());
-        m_targetTitles.prepend(prefs.targetTitle());
-        labels.prepend(current);
-    }
-    m_target->setOptions(labels, current);
 }
 
 void SessionBox::refreshPresets() {

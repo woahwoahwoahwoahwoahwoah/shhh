@@ -11,7 +11,7 @@ Page::Page(const QString& key, const QString& title, const QString& subtitle, in
     : SteadyScroll(parent), m_key(key), m_title(title) {
     setWidgetResizable(true);
     setFrameShape(QFrame::NoFrame);
-    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     viewport()->setAutoFillBackground(false);
 
     auto* canvas = new QWidget;
@@ -35,8 +35,19 @@ Page::Page(const QString& key, const QString& title, const QString& subtitle, in
     connect(m_enter, &Tween::finished, this, [this] {
         setGraphicsEffect(nullptr);
         m_fx = nullptr;
-        m_outer->setContentsMargins(m_side, Top, m_side, 48);
+        m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
     });
+}
+
+void Page::setCompact() {
+    m_compact = true;
+    m_side = 14;
+    m_top = 12;
+    m_bottom = 14;
+    m_header->hide();
+    m_body->setSpacing(10);
+    m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
+    new OverlayScrollBar(this);
 }
 
 void Page::finish() { m_body->addStretch(1); }
@@ -50,12 +61,13 @@ void Page::animateIn() {
 
 void Page::setEnter(double v) {
     if (m_fx) m_fx->setOpacity(v);
-    m_outer->setContentsMargins(m_side, int(Top + 10 * (1 - v)), m_side, 48);
+    m_outer->setContentsMargins(m_side, int(m_top + 10 * (1 - v)), m_side, m_bottom);
 }
 
 void Page::resizeEvent(QResizeEvent* e) {
     QScrollArea::resizeEvent(e);
-    const int side = width() > 760 ? 40 : 24;
+    if (m_compact) return;
+    const int side = width() > 760 ? 40 : width() > 560 ? 24 : 16;
     if (side != m_side) {
         m_side = side;
         const QMargins m = m_outer->contentsMargins();

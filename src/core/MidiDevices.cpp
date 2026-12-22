@@ -541,7 +541,7 @@ void MidiDevices::pressNow(int note, int velocity, quint64 owner, qint64 dueUs) 
 void MidiDevices::releaseNow(int note, quint64 owner) {
     const auto it = m_sounding.find(note);
     if (it == m_sounding.end() || it->owner != owner || !it->keyDown) return;
-    if (sustain.load()) {
+    if (sustain.load() && pedal.load()) {
         it->keyDown = false;
         const quint64 serial = it->serial;
         const qint64 until = PlaybackThread::nowUs() + qint64(std::max(1, sustainCutoffMs.load())) * 1000;

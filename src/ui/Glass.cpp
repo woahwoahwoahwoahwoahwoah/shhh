@@ -12,10 +12,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonValue>
 #include <QMovie>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QRadialGradient>
+#include <QSet>
+#include <QSettings>
 #include <QTimer>
 #include <QTransform>
 #include <QWidget>
@@ -32,6 +35,49 @@ constexpr int kMaxStillSide = 3840;
 constexpr int kFrameMs = 80;
 
 QString fitKey(GlassSettings::Fit f) { return f == GlassSettings::Fit::Fit ? "fit" : f == GlassSettings::Fit::Center ? "center" : "fill"; }
+QString themeKey(const QString& id) { return QStringLiteral("themeGlass/") + id; }
+QSet<Glass*>& samples() { static QSet<Glass*> all; return all; }
+GlassSettings::Fit fitFrom(const QString& s);
+GlassSettings readGlass(const QString& prefix) {
+    QSettings& st = Paths::settings();
+    GlassSettings s;
+    auto num = [&](const char* key, int def, int lo, int hi) { return std::clamp(st.value(prefix + QLatin1String(key), def).toInt(), lo, hi); };
+    s.enabled = st.value(prefix + QStringLiteral("enabled"), false).toBool();
+    s.overall = num("overall", s.overall, 0, 100);
+    s.intensity = num("intensity", s.intensity, 0, 100);
+    s.transparency = num("transparency", s.transparency, 0, 100);
+    s.blur = num("blur", s.blur, 0, 100);
+    s.borders = num("borders", s.borders, 0, 100);
+    s.highlights = num("highlights", s.highlights, 0, 100);
+    s.dim = num("dim", s.dim, 0, 100);
+    s.picture = st.value(prefix + QStringLiteral("picture")).toString();
+    s.fit = fitFrom(st.value(prefix + QStringLiteral("fit"), "fill").toString());
+    s.scale = num("scale", 100, 50, 200);
+    s.focusX = num("focusX", 50, 0, 100);
+    s.focusY = num("focusY", 50, 0, 100);
+    s.animate = st.value(prefix + QStringLiteral("animate"), true).toBool();
+    return s;
+}
+void moveOldGlass() {
+    QSettings& st = Paths::settings();
+    if (st.value(QStringLiteral("glass/inThemes")).toBool()) return;
+    st.setValue(QStringLiteral("glass/inThemes"), true);
+    if (!st.contains(QStringLiteral("glass/enabled"))) return;
+    const GlassSettings old = readGlass(QStringLiteral("glass/"));
+    const QString inUse = st.value(QStringLiteral("appearance/theme"), QStringLiteral("midnight")).toString();
+    QStringList on = st.value(QStringLiteral("glass/themes")).toStringList();
+    if (!st.contains(QStringLiteral("glass/themes")) && old.enabled) on = {inUse};
+    for (const QString& id : on) {
+        GlassSettings s = old;
+        s.enabled = true;
+        s.saveFor(id);
+    }
+    if (!on.contains(inUse)) {
+        GlassSettings s = old;
+        s.enabled = false;
+        s.saveFor(inUse);
+    }
+}
 GlassSettings::Fit fitFrom(const QString& s) {
     return s == QLatin1String("fit") ? GlassSettings::Fit::Fit : s == QLatin1String("center") ? GlassSettings::Fit::Center : GlassSettings::Fit::Fill;
 }
@@ -104,43 +150,33 @@ void paintWash(QPainter& p, const QRectF& r, const Palette& t) {
 
 }
 
-GlassSettings GlassSettings::load() {
-    QSettings& st = Paths::settings();
-    GlassSettings s;
-    auto num = [&](const char* key, int def, int lo, int hi) { return std::clamp(st.value(QStringLiteral("glass/") + key, def).toInt(), lo, hi); };
-    s.enabled = st.value("glass/enabled", false).toBool();
-    s.overall = num("overall", s.overall, 0, 100);
-    s.intensity = num("intensity", s.intensity, 0, 100);
-    s.transparency = num("transparency", s.transparency, 0, 100);
-    s.blur = num("blur", s.blur, 0, 100);
-    s.borders = num("borders", s.borders, 0, 100);
-    s.highlights = num("highlights", s.highlights, 0, 100);
-    s.dim = num("dim", s.dim, 0, 100);
-    s.picture = st.value("glass/picture").toString();
-    s.fit = fitFrom(st.value("glass/fit", "fill").toString());
-    s.scale = num("scale", 100, 50, 200);
-    s.focusX = num("focusX", 50, 0, 100);
-    s.focusY = num("focusY", 50, 0, 100);
-    s.animate = st.value("glass/animate", true).toBool();
-    return s;
+GlassSettings GlassSettings::forTheme(const QString& themeId) {
+    moveOldGlass();
+    if (themeId.isEmpty()) return {};
+    return readGlass(themeKey(themeId) + QLatin1Char('/'));
 }
 
-void GlassSettings::save() const {
+void GlassSettings::saveFor(const QString& themeId) const {
+    if (themeId.isEmpty()) return;
     QSettings& st = Paths::settings();
-    st.setValue("glass/enabled", enabled);
-    st.setValue("glass/overall", overall);
-    st.setValue("glass/intensity", intensity);
-    st.setValue("glass/transparency", transparency);
-    st.setValue("glass/blur", blur);
-    st.setValue("glass/borders", borders);
-    st.setValue("glass/highlights", highlights);
-    st.setValue("glass/dim", dim);
-    st.setValue("glass/picture", picture);
-    st.setValue("glass/fit", fitKey(fit));
-    st.setValue("glass/scale", scale);
-    st.setValue("glass/focusX", focusX);
-    st.setValue("glass/focusY", focusY);
-    st.setValue("glass/animate", animate);
+    const QString k = themeKey(themeId);
+    if (*this == defaults()) { st.remove(k); return; }
+    st.beginGroup(k);
+    st.setValue("enabled", enabled);
+    st.setValue("overall", overall);
+    st.setValue("intensity", intensity);
+    st.setValue("transparency", transparency);
+    st.setValue("blur", blur);
+    st.setValue("borders", borders);
+    st.setValue("highlights", highlights);
+    st.setValue("dim", dim);
+    st.setValue("picture", picture);
+    st.setValue("fit", fitKey(fit));
+    st.setValue("scale", scale);
+    st.setValue("focusX", focusX);
+    st.setValue("focusY", focusY);
+    st.setValue("animate", animate);
+    st.endGroup();
 }
 
 const QVector<GlassSettings::Look>& GlassSettings::looks() {
@@ -173,26 +209,26 @@ int GlassSettings::lookIndex() const {
 }
 
 Glass& Glass::instance() {
-    static Glass g;
+    static Glass g(true);
     return g;
 }
 
-Glass::Glass() {
-    m_s = GlassSettings::load();
-    QSettings& st = Paths::settings();
-    if (!st.contains(QStringLiteral("glass/themes")))
-        st.setValue(QStringLiteral("glass/themes"), m_s.enabled ? QStringList{st.value(QStringLiteral("appearance/theme"), QStringLiteral("midnight")).toString()} : QStringList());
-    m_saveTimer = new QTimer(this);
-    m_saveTimer->setSingleShot(true);
-    m_saveTimer->setInterval(400);
-    connect(m_saveTimer, &QTimer::timeout, this, &Glass::commit);
+std::unique_ptr<Glass> Glass::sample() { return std::unique_ptr<Glass>(new Glass(false)); }
+
+Glass::Glass(bool app) : m_app(app) {
+    if (!m_app) { samples().insert(this); return; }
+    m_s = GlassSettings::forTheme(Paths::settings().value(QStringLiteral("appearance/theme"), QStringLiteral("midnight")).toString());
     if (qApp) {
         qApp->installEventFilter(this);
-        connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { if (m_saveTimer->isActive()) { m_saveTimer->stop(); m_s.save(); } });
+        QTimer::singleShot(0, this, [this] { prune(); });
     }
 }
 
-Glass::~Glass() = default;
+Glass::~Glass() {
+    if (m_app) return;
+    samples().remove(this);
+    stopMovie();
+}
 
 bool Glass::eventFilter(QObject* o, QEvent* e) {
     if (e->type() != QEvent::Paint || !m_s.enabled || !o->isWidgetType()) return false;
@@ -214,7 +250,7 @@ void GlassRoot::paintEvent(QPaintEvent*) {
     g.paintWindow(p, window(), rect(), Theme::p().bg, Glass::Layer::Chrome);
 }
 
-QString Glass::folder() const { return Paths::sub(QStringLiteral("backgrounds")); }
+QString Glass::folder() { return Paths::sub(QStringLiteral("backgrounds")); }
 
 QString Glass::fileFilter() { return QStringLiteral("Pictures (*.png *.jpg *.jpeg *.webp *.gif)"); }
 
@@ -300,12 +336,12 @@ void Glass::loadPicture() {
         if (m_lastFrame.isValid() && m_lastFrame.elapsed() < kFrameMs) return;
         m_lastFrame.restart();
         emit frameChanged();
+        if (!m_app) return;
         for (QWidget* w : QApplication::topLevelWidgets())
             if (w->isVisible() && covers(w)) w->update();
     });
-    static bool watching = false;
-    if (!watching && qApp) {
-        watching = true;
+    if (!m_watching && qApp) {
+        m_watching = true;
         connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] { updateMotion(); });
     }
     updateMotion();
@@ -368,114 +404,178 @@ QImage Glass::source() const {
     return m_still;
 }
 
-bool Glass::setPicture(const QString& path, QString* error) {
+QJsonObject Glass::toJson(const GlassSettings& s, QString* note) {
+    QJsonObject o{{"enabled", s.enabled}, {"overall", s.overall}, {"intensity", s.intensity}, {"transparency", s.transparency},
+                  {"blur", s.blur}, {"borders", s.borders}, {"highlights", s.highlights}, {"dim", s.dim},
+                  {"fit", fitKey(s.fit)}, {"scale", s.scale}, {"focusX", s.focusX}, {"focusY", s.focusY}, {"animate", s.animate}};
+    if (s.picture.isEmpty()) return o;
+    QFile f(QDir(folder()).filePath(s.picture));
+    if (f.size() > kMaxSharedPicture) {
+        if (note) *note = QStringLiteral("The background picture is over %1 MB, so it was left out").arg(kMaxSharedPicture / (1024 * 1024));
+        return o;
+    }
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (note) *note = QStringLiteral("The background picture couldn't be read, so it was left out");
+        return o;
+    }
+    o["picture"] = QJsonObject{{"file", s.picture}, {"data", QString::fromLatin1(f.readAll().toBase64())}};
+    return o;
+}
+
+GlassSettings Glass::fromJson(const QJsonObject& o, QString* note) {
+    GlassSettings s;
+    auto num = [&](const char* key, int def, int lo, int hi) { return std::clamp(o.value(QLatin1String(key)).toInt(def), lo, hi); };
+    s.enabled = o.value("enabled").toBool(false);
+    s.overall = num("overall", s.overall, 0, 100);
+    s.intensity = num("intensity", s.intensity, 0, 100);
+    s.transparency = num("transparency", s.transparency, 0, 100);
+    s.blur = num("blur", s.blur, 0, 100);
+    s.borders = num("borders", s.borders, 0, 100);
+    s.highlights = num("highlights", s.highlights, 0, 100);
+    s.dim = num("dim", s.dim, 0, 100);
+    s.fit = fitFrom(o.value("fit").toString(QStringLiteral("fill")));
+    s.scale = num("scale", 100, 50, 200);
+    s.focusX = num("focusX", 50, 0, 100);
+    s.focusY = num("focusY", 50, 0, 100);
+    s.animate = o.value("animate").toBool(true);
+    const QJsonObject pic = o.value("picture").toObject();
+    if (pic.isEmpty()) return s;
+    const QString suffix = QFileInfo(pic.value("file").toString()).suffix().toLower();
+    const QByteArray bytes = QByteArray::fromBase64(pic.value("data").toString().toLatin1());
+    if (!QStringList{"png", "jpg", "jpeg", "webp", "gif"}.contains(suffix) || bytes.isEmpty() || bytes.size() > kMaxSharedPicture) {
+        if (note) *note = QStringLiteral("Its background picture couldn't be used");
+        return s;
+    }
+    const QString name = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha1).toHex().left(16)) + QLatin1Char('.') + suffix;
+    const QString target = QDir(folder()).filePath(name);
+    if (!QFileInfo::exists(target)) {
+        QFile out(target);
+        if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) {
+            out.remove();
+            if (note) *note = QStringLiteral("Its background picture couldn't be saved");
+            return s;
+        }
+        out.close();
+        if (readPicture(target).isNull()) {
+            QFile::remove(target);
+            if (note) *note = QStringLiteral("Its background picture couldn't be opened");
+            return s;
+        }
+    }
+    s.picture = name;
+    return s;
+}
+
+QString Glass::importPicture(const QString& path, QString* error) {
     constexpr qint64 kMaxBytes = 100ll * 1024 * 1024;
     if (QFileInfo(path).size() > kMaxBytes) {
         if (error) *error = QStringLiteral("That picture is %1 MB: choose one under 100 MB").arg(QFileInfo(path).size() / (1024 * 1024));
-        return false;
+        return {};
     }
     QString err;
     const QImage img = readPicture(path, &err);
-    if (img.isNull()) { if (error) *error = err; return false; }
+    if (img.isNull()) { if (error) *error = err; return {}; }
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) { if (error) *error = QStringLiteral("The picture couldn't be opened"); return false; }
+    if (!f.open(QIODevice::ReadOnly)) { if (error) *error = QStringLiteral("The picture couldn't be opened"); return {}; }
     QCryptographicHash hash(QCryptographicHash::Sha1);
-    if (!hash.addData(&f)) { if (error) *error = QStringLiteral("The picture couldn't be read"); return false; }
+    if (!hash.addData(&f)) { if (error) *error = QStringLiteral("The picture couldn't be read"); return {}; }
     f.close();
     const QString name = QString::fromLatin1(hash.result().toHex().left(16)) + QLatin1Char('.') + QFileInfo(path).suffix().toLower();
     const QString target = QDir(folder()).filePath(name);
     if (!QFileInfo::exists(target) && !QFile::copy(path, target)) {
         if (error) *error = QStringLiteral("The picture couldn't be copied into shhh's data folder");
-        return false;
+        return {};
     }
-    const QString old = m_s.picture;
+    return name;
+}
+
+bool Glass::setPicture(const QString& path, QString* error) {
+    const QString name = importPicture(path, error);
+    if (name.isEmpty()) return false;
     GlassSettings s = m_s;
     s.picture = name;
     s.focusX = s.focusY = 50;
     s.scale = 100;
     setSettings(s);
-    if (!old.isEmpty() && old != name) QFile::remove(QDir(folder()).filePath(old));
     return true;
 }
 
 void Glass::clearPicture() {
     if (m_s.picture.isEmpty()) return;
-    const QString old = m_s.picture;
     GlassSettings s = m_s;
     s.picture.clear();
     setSettings(s);
-    QFile::remove(QDir(folder()).filePath(old));
 }
 
-void Glass::setSettings(const GlassSettings& s, bool live) {
-    if (s == m_s) return;
+void Glass::show(const GlassSettings& s, bool moving) {
+    if (s == m_s) {
+        if (!moving) commit();
+        return;
+    }
     const GlassSettings old = m_s;
     m_s = s;
-    if (live) m_saveTimer->start();
-    else { m_saveTimer->stop(); m_s.save(); }
     if (s.picture != old.picture) { if (m_loaded) loadPicture(); }
     else if (s.blur != old.blur || s.fit != old.fit || s.scale != old.scale || s.focusX != old.focusX || s.focusY != old.focusY) {
         m_cache.clear();
         ++m_generation;
     }
     updateMotion();
-    if (s.enabled != old.enabled) {
-        const QString theme = Paths::settings().value(QStringLiteral("appearance/theme"), Theme::instance().currentId()).toString();
-        QStringList on = Paths::settings().value(QStringLiteral("glass/themes")).toStringList();
-        on.removeAll(theme);
-        if (s.enabled) on << theme;
-        Paths::settings().setValue(QStringLiteral("glass/themes"), on);
-    }
     m_restylePending |= s.enabled != old.enabled
                         || (s.enabled && (s.borders != old.borders || s.overall != old.overall || s.transparency != old.transparency || s.intensity != old.intensity));
-    const bool restyle = m_restylePending && !live;
+    const bool restyle = m_restylePending && !moving;
     if (restyle) m_restylePending = false;
     emit changed(restyle);
 }
 
-bool Glass::onFor(const QString& themeId) const {
-    return Paths::settings().value(QStringLiteral("glass/themes")).toStringList().contains(themeId);
+void Glass::setSettings(const GlassSettings& s) {
+    if (m_app) s.saveFor(Paths::settings().value(QStringLiteral("appearance/theme"), Theme::instance().currentId()).toString());
+    show(s);
+    if (m_app) prune();
 }
 
-void Glass::carryTo(const QString& themeId) {
-    QStringList on = Paths::settings().value(QStringLiteral("glass/themes")).toStringList();
-    on.removeAll(themeId);
-    if (m_s.enabled) on << themeId;
-    Paths::settings().setValue(QStringLiteral("glass/themes"), on);
+bool Glass::onFor(const QString& themeId) const { return GlassSettings::forTheme(themeId).enabled; }
+
+void Glass::saveFor(const QString& themeId, const GlassSettings& s) {
+    s.saveFor(themeId);
+    if (m_app && themeId == Theme::instance().currentId() && !Theme::instance().previewing()) show(s);
 }
 
-void Glass::followTheme(const QString& themeId) {
-    const bool want = onFor(themeId);
-    if (want == m_s.enabled) return;
-    m_s.enabled = want;
-    m_saveTimer->stop();
-    m_s.save();
-    m_restylePending = false;
-    m_cache.clear();
-    ++m_generation;
-    updateMotion();
-    emit changed(false);
+void Glass::forget(const QString& themeId) {
+    GlassSettings::defaults().saveFor(themeId);
+    prune();
 }
+
+void Glass::copyTo(const QString& fromThemeId, const QString& toThemeId) {
+    GlassSettings::forTheme(fromThemeId).saveFor(toThemeId);
+}
+
+void Glass::followTheme(const QString& themeId) { show(GlassSettings::forTheme(themeId), true); }
 
 void Glass::commit() {
-    if (m_saveTimer->isActive()) {
-        m_saveTimer->stop();
-        m_s.save();
-    }
     if (!m_restylePending) return;
     m_restylePending = false;
     emit changed(true);
+}
+
+void Glass::prune(const QStringList& keep) {
+    QSet<QString> used(keep.begin(), keep.end());
+    used << instance().m_s.picture;
+    for (Glass* g : samples()) used << g->m_s.picture;
+    QSettings& st = Paths::settings();
+    used << st.value(QStringLiteral("glass/picture")).toString();
+    st.beginGroup(QStringLiteral("themeGlass"));
+    for (const QString& id : st.childGroups()) used << st.value(id + QStringLiteral("/picture")).toString();
+    st.endGroup();
+    const QDir dir(folder());
+    for (const QString& f : dir.entryList(QDir::Files))
+        if (!used.contains(f)) QFile::remove(dir.filePath(f));
 }
 
 bool Glass::hasPicture() const { load(); return !m_still.isNull(); }
 bool Glass::animatedPicture() const { load(); return m_movie != nullptr; }
 QString Glass::pictureNote() const { load(); return m_note; }
 
-void Glass::reset() {
-    const QString old = m_s.picture;
-    setSettings(GlassSettings::defaults());
-    if (!old.isEmpty()) QFile::remove(QDir(folder()).filePath(old));
-}
+void Glass::reset() { setSettings(GlassSettings::defaults()); }
 
 void Glass::load() const {
     if (m_loaded) return;
@@ -486,6 +586,7 @@ void Glass::load() const {
 bool Glass::covers(const QWidget* w) const {
     if (!m_s.enabled || !w) return false;
     const QWidget* win = w->window();
+    if (win && win->property("glassOwnBackdrop").toBool()) return true;
     if (!win || win->testAttribute(Qt::WA_TranslucentBackground)) return false;
     return win->property("glassBackdrop").toBool() || qobject_cast<const QDialog*>(win);
 }

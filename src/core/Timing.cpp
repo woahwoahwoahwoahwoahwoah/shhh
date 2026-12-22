@@ -309,7 +309,7 @@ Plan resolve(const Input& in) {
     if (!in.sheet) return plan;
     const auto& events = in.sheet->events;
     const QStringList ids = noteIds(in.text, *in.sheet);
-    const bool useSource = in.source.valid && in.automatic.useSourceTiming;
+    const bool useSource = in.source.valid && (in.original || in.automatic.useSourceTiming);
     const int speed = std::clamp(in.speedPercent, 10, 1000);
     plan.sourceTiming = useSource;
     auto autoFor = [&](int i) -> const AutoProfile& {
@@ -383,8 +383,8 @@ Plan resolve(const Input& in) {
         const int si = in.sourceIndex.value(i, -1);
         const int prevSi = i > 0 ? in.sourceIndex.value(i - 1, -1) : -1;
 
-        const AutoProfile& sheetAuto = autoFor(i);
-        const AutoProfile& a = in.original ? plainAuto : sheetAuto;
+        const AutoProfile& sheetAuto = in.original ? plainAuto : autoFor(i);
+        const AutoProfile& a = sheetAuto;
         const int vi = a.consistentPatterns && !source.isEmpty() ? source[i] : i;
         bool fromGroup = false;
         const NoteOverride autoOv = in.original ? NoteOverride{} : in.autoDelays.effective(n.id, &fromGroup);

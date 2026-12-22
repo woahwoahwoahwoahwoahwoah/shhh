@@ -3,7 +3,6 @@
 #include "ActivityTimeline.h"
 #include "Floaters.h"
 #include "RollView.h"
-#include "ViewerStyle.h"
 #include "core/Autoplayer.h"
 #include "core/Preferences.h"
 #include "core/Bus.h"
@@ -12,77 +11,55 @@
 #include "ui/SheetEditor.h"
 #include "ui/viewer/OctaveMarkPaint.h"
 #include "ui/Theme.h"
+#include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
 #include "ui/library/LibraryWidgets.h"
-#include "ui/Glass.h"
 
-#include <QCloseEvent>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QScreen>
-#include <QSizeGrip>
+#include <QTimer>
 #include <QToolTip>
+#include <QUuid>
 #include <algorithm>
 
-namespace {
-QString viewerKey(const QString& viewer, const char* name) {
-    return viewer == QLatin1String("main") ? QStringLiteral("floating/%1").arg(QLatin1String(name))
-                                           : QStringLiteral("floating/viewers/%1/%2").arg(viewer, QLatin1String(name));
-}
-}
-
-FloatingSettings FloatingSettings::load(const QString& viewer) {
+FloatingSettings FloatingSettings::load() {
     QSettings& s = Paths::settings();
     FloatingSettings f;
-    f.layout = Layout(std::clamp(s.value(viewerKey(viewer, "layout"), s.value("floating/layout", int(Mini))).toInt(), 0, 2));
-    f.opacity = std::clamp(s.value("floating/opacity", 1.0).toDouble(), 0.3, 1.0);
+    f.layout = Layout(std::clamp(s.value("floating/layout", int(Mini)).toInt(), 0, 2));
     f.showPrevious = s.value("floating/showPrevious", true).toBool();
     f.showUpcoming = s.value("floating/showUpcoming", true).toBool();
     f.showControls = s.value("floating/showControls", true).toBool();
     f.showTimeline = s.value("floating/showTimeline", true).toBool();
-    f.onTop = s.value("floating/onTop", true).toBool();
     f.locked = s.value("floating/locked", false).toBool();
     f.clickThrough = s.value("floating/clickThrough", false).toBool();
-    f.hideFromCapture = s.value("floating/hideFromCapture", false).toBool();
     f.density = std::clamp(s.value("floating/density", 1).toInt(), 0, 2);
-    f.corner = s.value("floating/corner", "top-right").toString();
-    f.geometry = s.value(viewerKey(viewer, "geometry")).toRect();
-    f.keyboard = s.value(viewerKey(viewer, "keyboard"), false).toBool();
     return f;
 }
 
-void FloatingSettings::save(const QString& viewer) const {
+void FloatingSettings::save() const {
     QSettings& s = Paths::settings();
-    s.setValue(viewerKey(viewer, "layout"), int(layout));
-    s.setValue("floating/opacity", opacity);
+    s.setValue("floating/layout", int(layout));
     s.setValue("floating/showPrevious", showPrevious);
     s.setValue("floating/showUpcoming", showUpcoming);
     s.setValue("floating/showControls", showControls);
     s.setValue("floating/showTimeline", showTimeline);
-    s.setValue("floating/onTop", onTop);
     s.setValue("floating/locked", locked);
     s.setValue("floating/clickThrough", clickThrough);
-    s.setValue("floating/hideFromCapture", hideFromCapture);
     s.setValue("floating/density", density);
-    s.setValue("floating/corner", corner);
-    if (geometry.isValid()) s.setValue(viewerKey(viewer, "geometry"), geometry);
-    else s.remove(viewerKey(viewer, "geometry"));
-    s.setValue(viewerKey(viewer, "keyboard"), keyboard);
 }
 
 QStringList FloatingSettings::layoutNames() { return {"Playback bar", "Mini sheet", "Expanded"}; }
 
 namespace {
-constexpr int kGrip = 28;
-constexpr int kMargin = 6;
+QString paneKey(const FloaterWindow* w, const char* name) { return FloaterWindow::settingKey(w->instanceId(), name); }
 
 class CompactStrip : public QWidget {
 public:
-    CompactStrip(const FloatingSettings* s, bool big) : m_settings(s), m_big(big) {
+    explicit CompactStrip(bool big, bool plain = false) : m_settings(FloatingSettings::load()), m_big(big), m_plain(plain) {
         setMouseTracking(true);
+        connect(&Bus::instance(), &Bus::floatingSettingsChanged, this, [this] { m_settings = FloatingSettings::load(); update(); });
         setMinimumHeight(big ? 40 : 30);
         auto& ap = Autoplayer::instance();
         Pacer::onNotes(this, [this] { update(); });
@@ -105,14 +82,14 @@ protected:
             return;
         }
         const int pos = ap.state() == Autoplayer::State::Finished ? int(ev.size()) : ap.position();
-        const int density = m_settings->density;
+        const int density = m_settings.density;
         const int fontPx = (m_big ? 15 : 13) - density;
         p.setFont(sheetFont(fontPx));
         const QFontMetrics fm(p.font());
         const double cw = fm.horizontalAdvance(QLatin1Char('M'));
         const double h = std::min(double(height()) - 4, m_big ? 32.0 : 24.0);
         const double y = (height() - h) / 2;
-        const double gap = 6 - density * 1.5, pad = 14 - density * 3;
+        const double gap = m_plain ? 16 - density * 3 : 6 - density * 1.5, pad = m_plain ? 0 : 14 - density * 3;
         const OctaveMarks::Context octave = OctaveMarks::Context::current();
         auto raisedW = [&](int i) {
             const QString all = ev[i].display();
@@ -124,16 +101,23 @@ protected:
             return extra;
         };
         auto chipW = [&](int i) { return std::min<qsizetype>(ev[i].display().size(), 12) * cw + raisedW(i) + pad; };
-        double x = 4;
         int from = pos;
-        if (m_settings->showPrevious) {
+        if (m_settings.showPrevious) {
             double room = width() * 0.3;
             while (from > 0 && room > chipW(from - 1) + gap) { room -= chipW(from - 1) + gap; --from; }
         }
+        QVector<QPair<int, double>> shown;
+        double used = 0;
         for (int i = from; i < ev.size(); ++i) {
-            if (i > pos && !m_settings->showUpcoming) break;
+            if (i > pos && !m_settings.showUpcoming) break;
             const double w = chipW(i);
-            if (x + w > width() - 2) break;
+            if (4 + used + w > width() - 2) break;
+            shown.push_back({i, w});
+            used += w + gap;
+        }
+        if (!shown.isEmpty()) used -= gap;
+        double x = m_plain ? std::max(4.0, (width() - used) / 2.0) : 4.0;
+        for (const auto& [i, w] : shown) {
             const bool played = i < pos, current = i == pos;
             const QRectF chip(x + 0.5, y + 0.5, w - 1, h - 1);
             m_hits.push_back({chip, i});
@@ -148,7 +132,14 @@ protected:
                 case Autoplayer::NoteStatus::Pending: break;
                 }
             }
-            if (mark.isValid()) roundRect(p, chip, 7, withAlpha(mark, current ? 0.18 : 0.10), current ? mark : withAlpha(mark, 0.7));
+            if (m_plain) {
+                const QColor line = mark.isValid() ? (current ? mark : withAlpha(mark, 0.6)) : current ? t.accent : QColor();
+                if (line.isValid()) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(line);
+                    p.drawRoundedRect(QRectF(chip.left(), chip.bottom() - 3, chip.width(), 2.5), 1.25, 1.25);
+                }
+            } else if (mark.isValid()) roundRect(p, chip, 7, withAlpha(mark, current ? 0.18 : 0.10), current ? mark : withAlpha(mark, 0.7));
             else if (current) roundRect(p, chip, 7, withAlpha(t.accent, 0.16), t.accent);
             else roundRect(p, chip, 7, played ? QColor() : t.raised, played ? t.border : t.borderStrong);
             QString text = ev[i].display();
@@ -160,6 +151,7 @@ protected:
             for (int c = 0, key = 0; c < text.size(); ++c) {
                 QColor col = syntaxColor(parsed.syntax.value(c, Notation::Syntax::Note));
                 if (played) col = withAlpha(col, 0.4);
+                else if (m_plain && !current) col = withAlpha(col, 0.72);
                 p.setPen(col);
                 p.drawText(QRectF(cx, chip.top(), cw, chip.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
                 cx += cw;
@@ -184,8 +176,9 @@ protected:
         for (const auto& [r, i] : m_hits) if (r.contains(e->position())) { Autoplayer::instance().seek(i); return; }
     }
 private:
-    const FloatingSettings* m_settings;
+    FloatingSettings m_settings;
     bool m_big;
+    bool m_plain;
     QVector<QPair<QRectF, int>> m_hits;
 };
 
@@ -208,127 +201,76 @@ protected:
 };
 }
 
-FloatingViewer::FloatingViewer(const QString& instanceId, int number, QWidget* parent)
-    : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint), m_id(instanceId), m_number(std::max(1, number)) {
-    setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating);
-    setWindowTitle(QStringLiteral("shhh - %1").arg(title()));
-    setObjectName("floatingViewer");
-    setProperty("shhhFloater", true);
-    FloaterPopups::install();
-    setMinimumSize(220, 60);
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(kMargin + 4, kMargin, kMargin + 4, kMargin + 4);
-    v->setSpacing(4);
 
-    m_grip = new QWidget;
-    m_grip->setFixedHeight(kGrip);
-    m_grip->setCursor(Qt::SizeAllCursor);
-    auto* gh = new QHBoxLayout(m_grip);
-    gh->setContentsMargins(2, 0, 0, 0);
-    gh->setSpacing(4);
-    gh->addWidget(new LogoMark(16));
-    m_title = makeLabel("", 12, QFont::DemiBold);
-    m_title->setMinimumWidth(40);
-    gh->addWidget(m_title, 1);
-    auto add = [&](const QString& icon, const QString& tip, std::function<void()> fn) {
-        auto* b = new IconButton(icon, tip, 22, 13);
-        b->setFocusPolicy(Qt::NoFocus);
-        connect(b, &QAbstractButton::clicked, this, std::move(fn));
-        gh->addWidget(b);
-        return b;
-    };
-    add("grid", "Layout: playback bar, mini sheet or expanded", [this] {
-        setLayoutMode(FloatingSettings::Layout((int(m_settings.layout) + 1) % 3));
-    });
-    add("more", "Viewer options", [this] { showMenu(QCursor::pos()); });
-    add("arrow-up-right", "Open the full Visual Viewer", [this] { emit expandRequested(); });
-    add("x", "Close the floating viewer", [this] { close(); });
-    v->addWidget(m_grip);
-
-    auto* bodyHost = new QWidget;
-    m_body = new QVBoxLayout(bodyHost);
+VisualViewerPane::VisualViewerPane(FloaterWindow* window) : m_window(window) {
+    setObjectName("visualViewerPane");
+    m_settings = FloatingSettings::load();
+    QSettings& s = Paths::settings();
+    m_layout = FloatingSettings::Layout(std::clamp(s.value(paneKey(window, "viewerLayout"), int(m_settings.layout)).toInt(), 0, 2));
+    m_keyboard = s.value(paneKey(window, "keyboard"), false).toBool();
+    m_body = new QVBoxLayout(this);
     m_body->setContentsMargins(0, 0, 0, 0);
     m_body->setSpacing(6);
-    v->addWidget(bodyHost, 1);
-    m_sizeGrip = new QSizeGrip(this);
-    m_sizeGrip->resize(14, 14);
-
-    m_saveGeometry.setSingleShot(true);
-    m_saveGeometry.setInterval(400);
-    connect(&m_saveGeometry, &QTimer::timeout, this, [this] {
-        m_settings.geometry = geometry();
-        m_settings.save(m_id);
-    });
     auto& ap = Autoplayer::instance();
-    connect(&ap, &Autoplayer::stateChanged, this, &FloatingViewer::refresh);
+    connect(&ap, &Autoplayer::stateChanged, this, &VisualViewerPane::refresh);
     Pacer::onNotes(this, [this] { refresh(); });
-    connect(&ap, &Autoplayer::sheetChanged, this, &FloatingViewer::refresh);
-    connect(&ap, &Autoplayer::modeChanged, this, &FloatingViewer::rebuildBody);
-    connect(&ap, &Autoplayer::countdownChanged, this, &FloatingViewer::refresh);
-    connect(&ap, &Autoplayer::armedChanged, this, &FloatingViewer::refresh);
-    connect(&ap, &Autoplayer::scheduleChanged, this, &FloatingViewer::refresh);
-    connect(&ap, &Autoplayer::planChanged, this, &FloatingViewer::refresh);
-    connect(&Theme::instance(), &Theme::changed, this, [this] { update(); });
+    connect(&ap, &Autoplayer::sheetChanged, this, &VisualViewerPane::refresh);
+    connect(&ap, &Autoplayer::modeChanged, this, &VisualViewerPane::rebuild);
+    connect(&ap, &Autoplayer::countdownChanged, this, &VisualViewerPane::refresh);
+    connect(&ap, &Autoplayer::armedChanged, this, &VisualViewerPane::refresh);
+    connect(&ap, &Autoplayer::scheduleChanged, this, &VisualViewerPane::refresh);
+    connect(&ap, &Autoplayer::planChanged, this, &VisualViewerPane::refresh);
+    connect(&Bus::instance(), &Bus::floatingSettingsChanged, this, &VisualViewerPane::applySettings);
     applySettings();
 }
 
-void FloatingViewer::applySettings() {
-    m_settings = FloatingSettings::load(m_id);
-    const bool visible = isVisible();
-    Qt::WindowFlags f = Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus;
-    if (m_settings.onTop) f |= Qt::WindowStaysOnTopHint;
-    if (m_settings.clickThrough) f |= Qt::WindowTransparentForInput;
-    if (windowFlags() != f) {
-        setWindowFlags(f);
-        if (visible) showViewer();
-    }
-    setWindowOpacity(m_settings.opacity);
-    applyCapture();
-    m_grip->setCursor(m_settings.locked ? Qt::ArrowCursor : Qt::SizeAllCursor);
-    m_sizeGrip->setVisible(!m_settings.locked);
-    rebuildBody();
+void VisualViewerPane::applySettings() {
+    m_settings = FloatingSettings::load();
+    m_window->setLocked(m_settings.locked);
+    m_window->setClickThrough(m_settings.clickThrough);
+    rebuild();
 }
 
-QString FloatingViewer::title() const {
-    return m_number > 1 ? QStringLiteral("Visual Viewer %1").arg(m_number) : QStringLiteral("Visual Viewer");
+QSize VisualViewerPane::sizeFor(FloatingSettings::Layout l) {
+    return l == FloatingSettings::Bar ? QSize(360, 112) : l == FloatingSettings::Mini ? QSize(360, 168) : QSize(460, 360);
 }
 
-void FloatingViewer::setKeyboard(bool on) {
-    if (on == m_settings.keyboard) return;
-    m_settings.keyboard = on;
-    m_settings.save(m_id);
-    rebuildBody();
+void VisualViewerPane::setLayoutMode(FloatingSettings::Layout l) {
+    m_layout = l;
+    Paths::settings().setValue(paneKey(m_window, "viewerLayout"), int(l));
+    rebuild();
+    const QSize want = sizeFor(l);
+    const int w = l == FloatingSettings::Expanded ? std::max(m_window->width(), want.width()) : m_window->width();
+    m_window->resize(w, std::max(m_window->minimumHeight(), want.height()));
 }
 
-void FloatingViewer::setLayoutMode(FloatingSettings::Layout l) {
-    m_settings.layout = l;
-    m_settings.save(m_id);
-    rebuildBody();
-    const int h = l == FloatingSettings::Bar ? 96 : l == FloatingSettings::Mini ? 150 : 300;
-    resize(width(), std::max(minimumHeight(), h));
+void VisualViewerPane::setKeyboard(bool on) {
+    if (on == m_keyboard) return;
+    m_keyboard = on;
+    Paths::settings().setValue(paneKey(m_window, "keyboard"), on);
+    rebuild();
 }
 
-void FloatingViewer::rebuildBody() {
+void VisualViewerPane::rebuild() {
     Library::clearLayout(m_body);
     m_strip = nullptr;
     m_controls = nullptr;
-    const auto layout = m_settings.layout;
     m_status = makeLabel("", 11, QFont::Medium, "3");
     m_status->setObjectName("floatingStatus");
-    if (layout == FloatingSettings::Expanded) {
+    m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    if (m_layout == FloatingSettings::Expanded) {
         auto* roll = new RollView(true);
         roll->setClickJumps(true);
         roll->setShowDelays(false);
         roll->fit();
+        roll->setKeyboard(m_keyboard);
         m_strip = roll;
         m_body->addWidget(roll, 1);
     } else {
-        m_strip = new CompactStrip(&m_settings, layout == FloatingSettings::Mini);
-        m_body->addWidget(m_strip, layout == FloatingSettings::Mini ? 1 : 0);
+        m_strip = new CompactStrip(m_layout == FloatingSettings::Mini);
+        m_body->addWidget(m_strip, m_layout == FloatingSettings::Mini ? 1 : 0);
     }
-    if (auto* roll = qobject_cast<RollView*>(m_strip)) roll->setKeyboard(m_settings.keyboard);
-    if (layout != FloatingSettings::Bar) {
+    if (m_layout != FloatingSettings::Bar) {
         if (m_settings.showTimeline) {
             auto* mini = new ActivityTimeline(true);
             mini->setObjectName("miniTimeline");
@@ -338,7 +280,6 @@ void FloatingViewer::rebuildBody() {
             m_body->addWidget(new ThinProgress);
         }
     }
-
     auto* row = new QHBoxLayout;
     row->setSpacing(2);
     row->addWidget(m_status, 1);
@@ -378,7 +319,7 @@ void FloatingViewer::rebuildBody() {
         add("stop", "Stop", [] { Autoplayer::instance().stop(); });
         m_controls = play;
     }
-    if (layout == FloatingSettings::Bar) {
+    if (m_layout == FloatingSettings::Bar) {
         auto* line = new QHBoxLayout;
         line->setSpacing(8);
         m_body->removeWidget(m_strip);
@@ -388,13 +329,13 @@ void FloatingViewer::rebuildBody() {
     } else {
         m_body->addLayout(row);
     }
+    m_shownState = int(Autoplayer::instance().state());
     refresh();
 }
 
-void FloatingViewer::refresh() {
+void VisualViewerPane::refresh() {
     const auto& ap = Autoplayer::instance();
-    m_title->setText(QFontMetrics(m_title->font()).elidedText(ap.sheetName().isEmpty() ? QStringLiteral("No sheet loaded") : ap.sheetName(),
-                                                              Qt::ElideRight, std::max(40, m_title->width())));
+    m_window->setTitleDetail(ap.sheetName());
     QString state = ap.scheduled() ? QStringLiteral("Starts in %1:%2").arg(ap.scheduledIn() / 60).arg(ap.scheduledIn() % 60, 2, 10, QLatin1Char('0'))
                   : ap.armed() ? QStringLiteral("Press %1 to begin").arg(Preferences::instance().keyNames(Preferences::Action::Pause))
                   : ap.countdown() > 0 ? QStringLiteral("Starting in %1").arg(ap.countdown())
@@ -406,114 +347,23 @@ void FloatingViewer::refresh() {
         m_status->setText(ap.total() ? QStringLiteral("%1 · %2/%3").arg(state).arg(std::min(ap.position() + 1, ap.total())).arg(ap.total()) : state);
     if (m_shownState != int(ap.state()) && m_controls) {
         m_shownState = int(ap.state());
-        QTimer::singleShot(0, this, &FloatingViewer::rebuildBody);
-    }
-    update();
-}
-
-void FloatingViewer::placeInitially() {
-    QScreen* screen = QGuiApplication::primaryScreen();
-    const QRect area = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 720);
-    if (m_settings.geometry.isValid() && area.intersects(m_settings.geometry)) {
-        setGeometry(m_settings.geometry);
-        return;
-    }
-    const QSize size(360, m_settings.layout == FloatingSettings::Bar ? 96 : m_settings.layout == FloatingSettings::Mini ? 150 : 300);
-    const int m = 16 + (m_number - 1) * 30;
-    QPoint at(area.right() - size.width() - m, area.top() + m);
-    if (m_settings.corner == "top-left") at = QPoint(area.left() + m, area.top() + m);
-    else if (m_settings.corner == "bottom-right") at = QPoint(area.right() - size.width() - m, area.bottom() - size.height() - m);
-    else if (m_settings.corner == "bottom-left") at = QPoint(area.left() + m, area.bottom() - size.height() - m);
-    setGeometry(QRect(at, size));
-}
-
-void FloatingViewer::showViewer() {
-    if (!isVisible()) placeInitially();
-    show();
-    if (m_id == QLatin1String("main")) Paths::settings().setValue("floating/open", true);
-    emit Bus::instance().floatingViewerChanged(true);
-}
-
-QRect FloatingViewer::snapped(const QRect& r) const {
-    QScreen* screen = QGuiApplication::screenAt(r.center());
-    if (!screen) screen = QGuiApplication::primaryScreen();
-    if (!screen) return r;
-    const QRect area = screen->availableGeometry();
-    QRect out = r;
-    constexpr int snap = 18;
-    if (std::abs(r.left() - area.left()) < snap) out.moveLeft(area.left());
-    if (std::abs(r.right() - area.right()) < snap) out.moveRight(area.right());
-    if (std::abs(r.top() - area.top()) < snap) out.moveTop(area.top());
-    if (std::abs(r.bottom() - area.bottom()) < snap) out.moveBottom(area.bottom());
-    return out;
-}
-
-void FloatingViewer::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const Palette& t = Theme::p();
-    if (CaptureExclusion::isOpaque(this)) {
-        Glass::instance().paint(p, this, rect(), 0, t.menu, QColor(), Glass::Layer::Floating);
-        p.setPen(t.borderStrong);
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
-        if (m_settings.locked) Icons::draw(p, "shield", t.text3, width() - 18, height() - 18, 11);
-        return;
-    }
-    const QRectF body = QRectF(rect()).adjusted(kMargin, kMargin / 2.0, -kMargin, -kMargin);
-    p.setPen(Qt::NoPen);
-    for (int i = kMargin; i > 0; i -= 2) {
-        p.setBrush(withAlpha(Qt::black, t.dark ? 0.05 : 0.02));
-        p.drawRoundedRect(body.adjusted(-i / 2.0, 0, i / 2.0, i), 12 + i / 2.0, 12 + i / 2.0);
-    }
-    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 12, t.menu, t.borderStrong, Glass::Layer::Floating);
-    if (m_settings.locked) Icons::draw(p, "shield", t.text3, body.right() - 16, body.bottom() - 16, 11);
-}
-
-bool FloatingViewer::inGrip(const QPoint& p) const { return m_grip->geometry().contains(p); }
-
-void FloatingViewer::mousePressEvent(QMouseEvent* e) {
-    if (e->button() == Qt::LeftButton && inGrip(e->position().toPoint()) && !m_settings.locked) {
-        m_dragging = true;
-        m_dragOffset = e->globalPosition().toPoint() - frameGeometry().topLeft();
+        QTimer::singleShot(0, this, &VisualViewerPane::rebuild);
     }
 }
 
-void FloatingViewer::mouseMoveEvent(QMouseEvent* e) {
-    if (m_dragging) move(e->globalPosition().toPoint() - m_dragOffset);
-}
-
-void FloatingViewer::mouseReleaseEvent(QMouseEvent*) {
-    if (!m_dragging) return;
-    m_dragging = false;
-    setGeometry(snapped(geometry()));
-}
-
-void FloatingViewer::resizeEvent(QResizeEvent* e) {
-    QWidget::resizeEvent(e);
-    m_sizeGrip->move(width() - m_sizeGrip->width() - kMargin - 2, height() - m_sizeGrip->height() - kMargin - 2);
-    m_sizeGrip->raise();
-    if (isVisible()) m_saveGeometry.start();
-    refresh();
-}
-
-void FloatingViewer::moveEvent(QMoveEvent* e) {
-    QWidget::moveEvent(e);
-    if (isVisible()) m_saveGeometry.start();
-}
-
-void FloatingViewer::contextMenuEvent(QContextMenuEvent* e) { showMenu(e->globalPos()); }
-
-void FloatingViewer::showMenu(const QPoint& globalPos) {
-    Menu m(this);
+void VisualViewerPane::addOptions(Menu& m) {
     for (int i = 0; i < 3; ++i)
-        m.add(FloatingSettings::layoutNames()[i], int(m_settings.layout) == i ? "check" : QString(), {},
+        m.add(FloatingSettings::layoutNames()[i], int(m_layout) == i ? "check" : QString(), {},
               [this, i] { setLayoutMode(FloatingSettings::Layout(i)); }, false, true);
+    QAction* keys = m.add("Piano beside the notes", m_keyboard ? "check" : QString(), {}, [this] { setKeyboard(!m_keyboard); }, false, true);
+    keys->setEnabled(m_layout == FloatingSettings::Expanded);
+    if (m_layout != FloatingSettings::Expanded) keys->setToolTip("In the Expanded layout, beside its notes. For notes falling onto a piano, open a Piano floater");
     m.addSeparator();
     auto toggle = [&](const QString& text, bool FloatingSettings::* field, const QString& done) {
-        m.add(text, m_settings.*field ? "check" : QString(), {}, [this, field, done] {
-            m_settings.*field = !(m_settings.*field);
-            m_settings.save(m_id);
+        m.add(text, m_settings.*field ? "check" : QString(), {}, [field, done] {
+            FloatingSettings f = FloatingSettings::load();
+            f.*field = !(f.*field);
+            f.save();
             emit Bus::instance().floatingSettingsChanged();
             if (!done.isEmpty()) notifyInfo(done, "window");
         }, false, true);
@@ -522,171 +372,96 @@ void FloatingViewer::showMenu(const QPoint& globalPos) {
     toggle("Show upcoming notes", &FloatingSettings::showUpcoming, {});
     toggle("Show controls", &FloatingSettings::showControls, {});
     toggle("Show the mini timeline", &FloatingSettings::showTimeline, {});
-    toggle("Always on top", &FloatingSettings::onTop, {});
     toggle("Lock position", &FloatingSettings::locked, {});
     toggle("Let clicks pass through", &FloatingSettings::clickThrough,
            "Clicks now go to the window underneath. Turn this off from the tray menu or Settings.");
-    if (CaptureExclusion::supported())
-        toggle("Hide from screen capture", &FloatingSettings::hideFromCapture, {});
-    auto* op = new Menu(&m);
-    op->setTitle("Opacity");
-    for (int pct : {100, 90, 75, 60, 45})
-        op->add(QStringLiteral("%1%").arg(pct), qRound(m_settings.opacity * 100) == pct ? "check" : QString(), {}, [this, pct] {
-            m_settings.opacity = pct / 100.0;
-            m_settings.save(m_id);
-            emit Bus::instance().floatingSettingsChanged();
-        }, false, true);
-    m.addMenu(op);
-    m.addSeparator();
-    QAction* keys = m.add("Piano beside the notes", m_settings.keyboard ? "check" : QString(), {}, [this] { setKeyboard(!m_settings.keyboard); }, false, true);
-    keys->setEnabled(m_settings.layout == FloatingSettings::Expanded);
-    if (m_settings.layout != FloatingSettings::Expanded) keys->setToolTip("In the Expanded layout, beside its notes. For notes falling onto a piano, open a Piano floater");
-    m.add("Another Visual Viewer", "plus", {}, [this] { emit anotherRequested(); });
-    m.addSeparator();
-    m.add("Open the full Visual Viewer", "arrow-up-right", {}, [this] { emit expandRequested(); });
-    m.add("Hide", "eye-off", {}, [this] { FloatingViewers::instance().hide(this); });
-    m.add("Close", "x", {}, [this] { close(); });
-    m.exec(globalPos);
+    m.add("Open the full Visual Viewer", "arrow-up-right", {}, [] {
+        emit Bus::instance().showMainWindow();
+        navigateTo("viewer");
+    });
 }
 
-void FloatingViewer::showEvent(QShowEvent* e) {
-    QWidget::showEvent(e);
-    applyCapture();
+void buildVisualViewerFloater(FloaterWindow* w, QVBoxLayout* body) {
+    w->setMinimumSize(240, 96);
+    auto* pane = new VisualViewerPane(w);
+    body->addWidget(pane, 1);
+    w->setPreferredSize(VisualViewerPane::sizeFor(pane->layoutMode()));
+    auto* layout = new IconButton("grid", "Layout: playback bar, mini sheet or expanded", 22, 13);
+    layout->setObjectName("viewerLayout");
+    layout->setFocusPolicy(Qt::NoFocus);
+    QObject::connect(layout, &QAbstractButton::clicked, pane, [pane] {
+        pane->setLayoutMode(FloatingSettings::Layout((int(pane->layoutMode()) + 1) % 3));
+    });
+    w->addTitleWidget(layout);
+    auto* expand = new IconButton("arrow-up-right", "Open the full Visual Viewer", 22, 13);
+    expand->setObjectName("viewerExpand");
+    expand->setFocusPolicy(Qt::NoFocus);
+    QObject::connect(expand, &QAbstractButton::clicked, pane, [] {
+        emit Bus::instance().showMainWindow();
+        navigateTo("viewer");
+    });
+    w->addTitleWidget(expand);
 }
 
-void FloatingViewer::applyCapture() {
-    if (!windowHandle()) return;
-    QString why;
-    const bool ok = CaptureExclusion::apply(this, m_settings.hideFromCapture, &why);
-    if (m_settings.hideFromCapture && !ok && !why.isEmpty() && why != m_captureWhy)
-        notifyInfo(QStringLiteral("The floating viewer can't be hidden from capture: %1").arg(why), "shield");
-    m_captureWhy = ok || !m_settings.hideFromCapture ? QString() : why;
-}
+namespace VisualViewers {
 
-void FloatingViewer::closeEvent(QCloseEvent* e) {
-    m_settings.geometry = geometry();
-    m_settings.save(m_id);
-    if (m_id == QLatin1String("main")) Paths::settings().setValue("floating/open", false);
-    emit closed();
-    e->accept();
-}
-
-FloatingViewers& FloatingViewers::instance() {
-    static FloatingViewers v;
-    return v;
-}
-
-QVector<FloatingViewer*> FloatingViewers::viewers() const {
-    QVector<FloatingViewer*> out;
-    for (const auto& v : m_viewers) if (v) out << v.data();
+QVector<FloaterWindow*> all() {
+    QVector<FloaterWindow*> out;
+    for (FloaterWindow* w : FloaterManager::instance().openFloaters())
+        if (w->kindId() == kKind) out << w;
+    std::sort(out.begin(), out.end(), [](FloaterWindow* a, FloaterWindow* b) { return a->property("number").toInt() < b->property("number").toInt(); });
     return out;
 }
 
-FloatingViewer* FloatingViewers::first() const {
-    const QVector<FloatingViewer*> all = viewers();
-    for (FloatingViewer* v : all) if (v->instanceId() == QLatin1String("main")) return v;
-    return all.isEmpty() ? nullptr : all.first();
+FloaterWindow* first() {
+    const QVector<FloaterWindow*> open = all();
+    return open.isEmpty() ? nullptr : open.first();
 }
 
-FloatingViewer* FloatingViewers::make(const QString& id) {
-    for (FloatingViewer* v : viewers()) if (v->instanceId() == id) return v;
-    const int number = id == QLatin1String("main") ? 1 : std::max(2, id.mid(1).toInt());
-    auto* v = new FloatingViewer(id, number);
-    v->setAttribute(Qt::WA_DeleteOnClose);
-    connect(v, &FloatingViewer::closed, this, [this, v] {
-        m_viewers.removeIf([v](const QPointer<FloatingViewer>& p) { return !p || p == v; });
-        m_hidden.remove(v->instanceId());
-        if (m_shuttingDown) return;
-        remember();
-        emit changed();
-        emit Bus::instance().floatingViewerChanged(!viewers().isEmpty());
-    });
-    connect(v, &FloatingViewer::expandRequested, this, [this] { if (onExpand) onExpand(); });
-    connect(v, &FloatingViewer::anotherRequested, this, [this] { openNew(); });
-    m_viewers << v;
-    v->showViewer();
-    remember();
-    emit changed();
-    emit Bus::instance().floatingViewerChanged(true);
-    return v;
-}
-
-FloatingViewer* FloatingViewers::show() {
-    if (FloatingViewer* v = first()) {
-        if (!v->isVisible()) { m_hidden.remove(v->instanceId()); v->showViewer(); emit changed(); }
-        v->raise();
-        return v;
+FloaterWindow* show() {
+    if (FloaterWindow* w = first()) {
+        w->present();
+        return w;
     }
-    return make(QStringLiteral("main"));
+    return FloaterManager::instance().open(kKind);
 }
 
-FloatingViewer* FloatingViewers::openNew() {
-    QSet<QString> open;
-    for (FloatingViewer* v : viewers()) open.insert(v->instanceId());
-    if (!open.contains(QStringLiteral("main"))) return make(QStringLiteral("main"));
-    int n = 2;
-    while (open.contains(QStringLiteral("v%1").arg(n))) ++n;
-    return make(QStringLiteral("v%1").arg(n));
+FloaterWindow* openNew() { return FloaterManager::instance().open(kKind); }
+
+void closeAll() {
+    for (FloaterWindow* w : all()) w->close();
 }
 
-void FloatingViewers::close(FloatingViewer* v) { if (v) v->close(); }
+VisualViewerPane* pane(FloaterWindow* w) { return w ? w->findChild<VisualViewerPane*>() : nullptr; }
 
-void FloatingViewers::closeAll() {
-    for (FloatingViewer* v : viewers()) v->close();
+QWidget* noteStrip(bool big, bool plain) { return new CompactStrip(big, plain); }
+
+void migrate() {
+    QSettings& s = Paths::settings();
+    const bool main = s.value("floating/open", false).toBool();
+    const QStringList others = s.value("floating/viewers/open").toStringList();
+    if (!s.contains("floating/open") && !s.contains("floating/viewers/open") && !s.contains("floating/geometry")) return;
+    QStringList open = s.value("floaters/open").toStringList();
+    int number = 0;
+    auto carry = [&](const QString& from) {
+        const QString id = QUuid::createUuid().toString(QUuid::Id128).left(10);
+        ++number;
+        auto key = [&id](const char* name) { return FloaterWindow::settingKey(id, name); };
+        if (s.contains(from + "geometry")) s.setValue(key("geometry"), s.value(from + "geometry"));
+        if (s.contains(from + "layout")) s.setValue(key("viewerLayout"), s.value(from + "layout"));
+        s.setValue(key("keyboard"), s.value(from + "keyboard", false));
+        s.setValue(key("onTop"), s.value("floating/onTop", true));
+        s.setValue(key("opacity"), s.value("floating/opacity", 1.0));
+        s.setValue(key("hideFromCapture"), s.value("floating/hideFromCapture", false));
+        open << QStringLiteral("%1|%2|%3").arg(kKind, id).arg(number);
+    };
+    if (main) carry(QStringLiteral("floating/"));
+    for (const QString& v : others)
+        if (v.startsWith('v')) carry(QStringLiteral("floating/viewers/%1/").arg(v));
+    s.setValue("floaters/open", open);
+    for (const char* k : {"floating/open", "floating/geometry", "floating/keyboard", "floating/viewers", "floating/onTop",
+                          "floating/opacity", "floating/hideFromCapture", "floating/corner"})
+        s.remove(QLatin1String(k));
 }
 
-void FloatingViewers::shutdown() {
-    remember();
-    m_shuttingDown = true;
-    for (FloatingViewer* v : viewers()) { v->hide(); delete v; }
-    m_viewers.clear();
-    m_hidden.clear();
-    m_shuttingDown = false;
-}
-
-void FloatingViewers::remember() const {
-    QStringList others;
-    for (FloatingViewer* v : viewers()) if (v->instanceId() != QLatin1String("main")) others << v->instanceId();
-    Paths::settings().setValue("floating/viewers/open", others);
-}
-
-void FloatingViewers::restore() {
-    const bool main = Paths::settings().value("floating/open", false).toBool();
-    const QStringList others = Paths::settings().value("floating/viewers/open").toStringList();
-    if (main) make(QStringLiteral("main"));
-    for (const QString& id : others)
-        if (id.startsWith('v') && id.mid(1).toInt() >= 2) make(id);
-}
-
-void FloatingViewers::applySettings() {
-    for (FloatingViewer* v : viewers()) v->applySettings();
-}
-
-void FloatingViewers::hide(FloatingViewer* v) {
-    if (!v || !v->isVisible()) return;
-    v->hide();
-    m_hidden.insert(v->instanceId());
-    emit changed();
-}
-
-void FloatingViewers::hideAll() {
-    for (FloatingViewer* v : viewers()) if (v->isVisible()) { v->hide(); m_hidden.insert(v->instanceId()); }
-    emit changed();
-}
-
-void FloatingViewers::showAll() {
-    for (FloatingViewer* v : viewers()) if (m_hidden.contains(v->instanceId()) || !v->isVisible()) v->showViewer();
-    m_hidden.clear();
-    emit changed();
-}
-
-bool FloatingViewers::anyShown() const {
-    for (FloatingViewer* v : viewers()) if (v->isVisible()) return true;
-    return false;
-}
-
-int FloatingViewers::hiddenCount() const {
-    int n = 0;
-    for (FloatingViewer* v : viewers()) n += !v->isVisible();
-    return n;
 }

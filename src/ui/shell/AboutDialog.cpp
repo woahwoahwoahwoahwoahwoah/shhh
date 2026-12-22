@@ -81,6 +81,13 @@ void AboutDialog::showFor(QWidget* parent, Section open) {
     d.exec();
 }
 
+void AboutDialog::showToNewUser(QWidget* parent) {
+    auto& prefs = Preferences::instance();
+    if (prefs.onboarded()) return;
+    prefs.setOnboarded(true);
+    showFor(parent, About);
+}
+
 AboutDialog::AboutDialog(Section open, QWidget* parent) : QDialog(parent) {
     setWindowTitle(QStringLiteral("About shhh"));
     setObjectName(QStringLiteral("aboutDialog"));
@@ -113,15 +120,6 @@ AboutDialog::AboutDialog(Section open, QWidget* parent) : QDialog(parent) {
     connect(m_tabs, &TabBar::changed, this, [this](int i) { showSection(Section(i)); });
     auto* foot = new QHBoxLayout;
     foot->setSpacing(8);
-    auto* tour = new Button(QStringLiteral("Get Started tour"), "play", Button::Ghost);
-    tour->setObjectName(QStringLiteral("aboutTour"));
-    tour->setToolTip(QStringLiteral("The short tour shhh opens with the first time"));
-    connect(tour, &QAbstractButton::clicked, this, [this] {
-        QWidget* host = parentWidget();
-        accept();
-        GetStartedDialog::showFor(host);
-    });
-    foot->addWidget(tour);
     foot->addStretch();
     auto* close = new Button(QStringLiteral("Close"), {}, Button::Secondary);
     close->setObjectName(QStringLiteral("aboutClose"));
@@ -296,129 +294,6 @@ QWidget* AboutDialog::newsPage() {
     }
     text->setHtml(html);
     return inPane(text);
-}
-
-namespace {
-struct TourPage {
-    const char* kicker;
-    const char* title;
-    const char* body;
-};
-const TourPage kTour[] = {
-    {"Welcome", "shhh plays the piano for you",
-     "shhh plays piano sheets in piano games: Roblox pianos and others that play a note for each key. It presses the keys a song "
-     "needs, in time, as if you played them yourself. It can also follow along while you play, and turn MIDI files, printed music, "
-     "recordings and videos into sheets."},
-    {"The window", "Find your way around",
-     "The sidebar on the left has every page; the bar at the top has search (Ctrl+K finds and runs anything), layouts, help and "
-     "the Control Panel. Most of the time you'll be in the Autoplayer: the player on one side, the Session box on the other."},
-    {"The pages", "What each part of shhh is for",
-     "Dashboard: where you start. Play: the Autoplayer, the Visual Viewer, the Piano Visualizer and Note Configuration (how "
-     "notes are timed). Library: the Sheet Library, your Sheets and Collections. Transcribe: four tools that make sheets out of "
-     "files. Insights: history and statistics. Settings, at the bottom."},
-    {"Your first sheet", "Load a sheet",
-     "Pick a ready-made one in the Sheet Library, open one of yours in Sheets, or choose one in the Autoplayer. You can also paste "
-     "a sheet with Edit sheet, import a .txt, .json or MIDI file, or drop a file on the window."},
-    {"Manual playing", "One note at a time",
-     "Choose Manual in the Autoplayer and press Start. Switch to your game: every press of = or - plays the next note: a key, a "
-     "chord or a run. \\ pauses, ' goes back to the first note, ] to the note before."},
-    {"Automatic playing", "The whole sheet by itself",
-     "Choose Automatic and press Start: after a short countdown, switch to your game and shhh plays the whole sheet in time. "
-     "Pressing a trigger key stops it; \\ pauses and resumes. If the game loses focus, it pauses rather than send notes elsewhere."},
-    {"Settings", "Make it play your way",
-     "The Session box beside the player holds what you change most: the playback profile and timing, speed and pitch, MIDI "
-     "devices and velocity, presets, where the notes go. Note Configuration shapes the timing of each mode; Settings has the "
-     "rest, including the keys that control playback."},
-    {"Learning more", "Where to read more",
-     "The Help menu (the question mark at the top right) has How to Use, a full guide you can search, What's New and About "
-     "shhh, and this tour again. Every setting says what it does when you point at it."},
-};
-constexpr int kTourPages = int(sizeof(kTour) / sizeof(kTour[0]));
-}
-
-void GetStartedDialog::showFor(QWidget* parent) {
-    static QPointer<GetStartedDialog> open;
-    if (open) { open->raise(); open->activateWindow(); return; }
-    auto* d = new GetStartedDialog(parent ? parent->window() : nullptr);
-    d->setAttribute(Qt::WA_DeleteOnClose);
-    open = d;
-    d->show();
-}
-
-int GetStartedDialog::pageCount() const { return kTourPages; }
-
-GetStartedDialog::GetStartedDialog(QWidget* parent) : QDialog(parent) {
-    setWindowTitle(QStringLiteral("Get Started"));
-    setObjectName(QStringLiteral("getStarted"));
-    applyNativeTitleBar(this);
-    setFixedSize(560, 400);
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(22, 20, 22, 18);
-    v->setSpacing(10);
-    auto* head = new QHBoxLayout;
-    head->setSpacing(12);
-    head->addWidget(new LogoMark(32), 0, Qt::AlignVCenter);
-    head->addWidget(makeLabel(QStringLiteral("Get Started with shhh"), 18, QFont::DemiBold, "1", false, true), 1);
-    v->addLayout(head);
-    auto* content = new QWidget;
-    auto* c = new QVBoxLayout(content);
-    c->setContentsMargins(0, 0, 0, 0);
-    c->setSpacing(6);
-    m_kicker = makeLabel({}, 11, QFont::DemiBold, "3");
-    m_kicker->setObjectName(QStringLiteral("getStartedKicker"));
-    c->addWidget(m_kicker);
-    m_title = makeLabel({}, 20, QFont::DemiBold, "1", true, true);
-    m_title->setObjectName(QStringLiteral("getStartedTitle"));
-    c->addWidget(m_title);
-    m_body = makeLabel({}, 13, QFont::Normal, "2", true);
-    m_body->setObjectName(QStringLiteral("getStartedBody"));
-    m_body->setTextFormat(Qt::PlainText);
-    c->addWidget(m_body);
-    c->addStretch(1);
-    v->addWidget(inPane(content, QMargins(20, 18, 20, 18)), 1);
-    auto* foot = new QHBoxLayout;
-    foot->setSpacing(8);
-    m_dots = makeLabel({}, 12, QFont::Medium, "3");
-    m_dots->setObjectName(QStringLiteral("getStartedDots"));
-    foot->addWidget(m_dots);
-    foot->addStretch();
-    auto* skip = new Button(QStringLiteral("Skip the tour"), {}, Button::Ghost);
-    skip->setObjectName(QStringLiteral("getStartedSkip"));
-    connect(skip, &QAbstractButton::clicked, this, &QDialog::reject);
-    foot->addWidget(skip);
-    m_back = new Button(QStringLiteral("Back"), "chevron-left", Button::Secondary);
-    m_back->setObjectName(QStringLiteral("getStartedBack"));
-    connect(m_back, &QAbstractButton::clicked, this, [this] { go(m_page - 1); });
-    foot->addWidget(m_back);
-    m_next = new Button(QStringLiteral("Next"), "chevron-right", Button::Primary);
-    m_next->setObjectName(QStringLiteral("getStartedNext"));
-    connect(m_next, &QAbstractButton::clicked, this, [this] {
-        if (m_page + 1 < kTourPages) go(m_page + 1);
-        else accept();
-    });
-    foot->addWidget(m_next);
-    v->addLayout(foot);
-    go(0);
-}
-
-void GetStartedDialog::go(int page) {
-    m_page = std::clamp(page, 0, kTourPages - 1);
-    const TourPage& p = kTour[m_page];
-    m_kicker->setText(QString::fromUtf8(p.kicker).toUpper());
-    m_title->setText(QString::fromUtf8(p.title));
-    m_body->setText(QString::fromUtf8(p.body));
-    QString dots;
-    for (int i = 0; i < kTourPages; ++i) dots += i == m_page ? QStringLiteral("●") : QStringLiteral("○");
-    m_dots->setText(QStringLiteral("%1   %2 of %3").arg(dots).arg(m_page + 1).arg(kTourPages));
-    m_back->setEnabled(m_page > 0);
-    const bool last = m_page + 1 == kTourPages;
-    m_next->setText(last ? QStringLiteral("Start using shhh") : QStringLiteral("Next"));
-    m_next->setIconName(last ? QStringLiteral("check") : QStringLiteral("chevron-right"));
-}
-
-void GetStartedDialog::done(int result) {
-    Preferences::instance().setOnboarded(true);
-    QDialog::done(result);
 }
 
 void UpdateDialog::showFor(QWidget* parent, const Updates::Release& r) {

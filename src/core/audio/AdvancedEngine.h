@@ -22,6 +22,7 @@ public:
     bool load(QString* error);
     bool add(const float* samples, qint64 frames, int channels, QString* error);
     double heard() const;
+    QVector<Note> soFar() const;
     bool finish(QVector<Note>* notes, QVector<Pedal>* pedals, QString* error);
 
 private:

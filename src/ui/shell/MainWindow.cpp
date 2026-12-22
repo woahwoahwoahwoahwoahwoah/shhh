@@ -6,6 +6,7 @@
 #include "CommandPalette.h"
 #include "SheetWindow.h"
 #include "Sidebar.h"
+#include "CompactPages.h"
 #include "ui/Glass.h"
 #include "TopBar.h"
 #include "Tray.h"
@@ -42,12 +43,15 @@
 #include "ui/components/Feedback.h"
 #include "ui/library/LibraryWidgets.h"
 #include "ui/pages/Pages.h"
+#include "ui/pages/ThemeEditor.h"
 
 #include <QApplication>
 #include <QPointer>
 #include <QFileDialog>
 #include <QGraphicsOpacityEffect>
 #include <QJsonArray>
+#include <QPropertyAnimation>
+#include <QScreen>
 #include <QJsonObject>
 #include <QLabel>
 #ifdef Q_OS_WIN
@@ -110,7 +114,7 @@ int MainWindow::digitForPage(const QString& key) {
 MainWindow::MainWindow() {
     setWindowTitle("shhh");
     setWindowIcon(QIcon(Logo::appIcon(256)));
-    setMinimumSize(900, 640);
+    setMinimumSize(520, 400);
     Autoplayer::instance().typingHere = [] {
         const QWidget* f = QApplication::focusWidget();
         return f && !f->property("readOnly").toBool() && (f->inherits("QPlainTextEdit") || f->inherits("QTextEdit") || f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox"));
@@ -135,11 +139,25 @@ MainWindow::MainWindow() {
     auto* body = new QHBoxLayout;
     body->setContentsMargins(0, 0, 10, 10);
     body->setSpacing(0);
-    m_sidebar = new Sidebar;
-    body->addWidget(m_sidebar);
+    m_sidebarSlot = new QWidget;
+    m_sidebarSlot->setObjectName("sidebarSlot");
+    m_sidebarSlot->setFixedWidth(Sidebar::Expanded);
+    body->addWidget(m_sidebarSlot);
     m_sheet = new Workspace;
     body->addWidget(m_sheet, 1);
     v->addLayout(body, 1);
+    m_compactWin = new CompactWindow(this);
+    connect(m_compactWin, &CompactWindow::expandRequested, this, [this] { setCompact(false); });
+    connect(m_compactWin, &CompactWindow::closeRequested, this, [this] { handleClose(); });
+    connect(&Bus::instance(), &Bus::setCompactWindow, this, [this](bool on) { setCompact(on); });
+    Paths::settings().setValue(QStringLiteral("window/compact"), false);
+    m_scrim = new QWidget(m_root);
+    m_scrim->setObjectName("sidebarScrim");
+    m_scrim->hide();
+    m_sidebar = new Sidebar(m_root);
+    m_sidebar->installEventFilter(this);
+    m_sidebarSlot->installEventFilter(this);
+    m_scrim->installEventFilter(this);
 
     addPage(new DashboardPage);
     addPage(new AutoplayerPage);
@@ -156,15 +174,24 @@ MainWindow::MainWindow() {
     addPage(new AudioReaderPage);
     addPage(new VideoReaderPage);
     addPage(new SettingsPage);
+    const auto play = [this] { m_compactWin->showPage(QStringLiteral("player")); };
+    m_compactWin->addPage(new CompactLibrary(qobject_cast<LibraryPage*>(m_pages.value(QStringLiteral("library"))), play));
+    m_compactWin->addPage(new CompactConfig);
+    m_compactWin->addPage(new CompactTranscribe(qobject_cast<AudioReaderPage*>(m_pages.value(QStringLiteral("audio"))), play));
+    m_compactWin->addPage(new CompactSettings);
+    m_compactWin->showLastPage();
 
     connect(&Configurations::instance(), &Configurations::sheetConfigApplied, this, [](const QString& name) {
         toast(QStringLiteral("Using the settings saved with “%1”").arg(name), "layers");
     });
 
     m_toasts = new ToastHost(m_root);
-    DesktopNotices::instance().windowInFront = [w = QPointer<MainWindow>(this)] { return w && w->isVisible() && !w->isMinimized() && w->isActiveWindow(); };
+    DesktopNotices::instance().windowInFront = [w = QPointer<MainWindow>(this)] {
+        return w && !w->m_compactOn && w->isVisible() && !w->isMinimized() && w->isActiveWindow();
+    };
     connect(&Bus::instance(), &Bus::notify, this, [this](int kind, const QString& message, const QString& icon) {
-        if (!DesktopNotices::instance().route(kind, message, icon)) m_toasts->showToast(kind, message, icon);
+        if (DesktopNotices::instance().route(kind, message, icon) || m_compactOn) return;
+        m_toasts->showToast(kind, message, icon);
     });
     connect(&Bus::instance(), &Bus::navigate, this, [this](const QString& k) {
         if (m_focus && k != "autoplayer") setFocusMode(false);
@@ -175,7 +202,10 @@ MainWindow::MainWindow() {
         go("humanizer");
         if (auto* h = qobject_cast<HumanizerPage*>(m_pages.value("humanizer"))) h->showNaturalMode();
     });
-    connect(m_sidebar, &Sidebar::navigated, this, [this](const QString& k) { go(k); });
+    connect(m_sidebar, &Sidebar::navigated, this, [this](const QString& k) {
+        go(k);
+        closeFloatingSidebar();
+    });
 
     connect(&Bus::instance(), &Bus::showNotes, this, [this](const QList<int>& notes) {
         if (notes.isEmpty()) return;
@@ -214,11 +244,6 @@ MainWindow::MainWindow() {
     connect(&Bus::instance(), &Bus::setFocusMode, this, &MainWindow::setFocusMode);
     connect(&Bus::instance(), &Bus::openFloatingViewer, this, [this] { setFloatingViewer(true); });
     connect(&Bus::instance(), &Bus::closeFloatingViewer, this, [this] { setFloatingViewer(false); });
-    connect(&Bus::instance(), &Bus::floatingSettingsChanged, this, [] { FloatingViewers::instance().applySettings(); });
-    FloatingViewers::instance().onExpand = [this] {
-        showFromTray();
-        go("viewer");
-    };
     connect(&Bus::instance(), &Bus::showMainWindow, this, &MainWindow::showFromTray);
     connect(&Bus::instance(), &Bus::importMidi, this, [this](const QString& path) {
         go("sheets");
@@ -319,6 +344,8 @@ MainWindow::MainWindow() {
     });
     own("focus", [this] { setFocusMode(!m_focus); });
     own("focusAlt", [this] { setFocusMode(!m_focus); });
+    own("compact", [this] { setCompact(!m_compactOn); });
+    keys.bind(QStringLiteral("compact"), m_compactWin, Qt::WindowShortcut, [this] { setCompact(false); });
     auto* esc = bind(QKeySequence("Esc"), [this] {
         if (m_palette->isOpen()) m_palette->close();
         else if (m_focus) setFocusMode(false);
@@ -366,7 +393,7 @@ MainWindow::MainWindow() {
     else go(startPage(), false);
     applyAlwaysOnTop();
     m_sessionTimer.setInterval(90 * 1000);
-    connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (isVisible()) saveSession(); });
+    connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (isVisible() || m_compactOn) saveSession(); });
     m_sessionTimer.start();
 
     const QStringList cleaned = SheetStore::instance().takeCleanedOnLoad();
@@ -381,23 +408,22 @@ MainWindow::MainWindow() {
     connect(&m_backupTimer, &QTimer::timeout, this, [] { Backups::instance().maybeAutoBackup(); });
     m_backupTimer.start();
     QTimer::singleShot(8000, this, [] { Backups::instance().maybeAutoBackup(); });
-    QTimer::singleShot(900, this, [this] { if (!m_exiting) FloatingViewers::instance().restore(); });
     FloaterManager::instance();
     if (Preferences::instance().restoreSession())
         QTimer::singleShot(950, this, [this] { if (!m_exiting) FloaterManager::instance().restore(); });
 }
 
 void MainWindow::setFloatingViewer(bool open) {
-    if (open) FloatingViewers::instance().show();
-    else FloatingViewers::instance().closeAll();
+    if (open) VisualViewers::show();
+    else VisualViewers::closeAll();
 }
 
-FloatingViewer* MainWindow::floatingViewer() const { return FloatingViewers::instance().first(); }
+FloaterWindow* MainWindow::floatingViewer() const { return VisualViewers::first(); }
 
 MainWindow::~MainWindow() {
+    delete m_compactWin;
     Theme::instance().endPreview();
     for (const auto& w : m_windows) if (w) w->deleteLater();
-    FloatingViewers::instance().shutdown();
 }
 
 QString MainWindow::startPage() const {
@@ -414,6 +440,7 @@ void MainWindow::addPage(Page* page) {
 
 void MainWindow::go(const QString& key, bool animate) {
     Page* page = m_pages.value(key);
+    if (page && animate && m_compactOn && !m_restoring) setCompact(false);
     if (!page || key == m_current) return;
     if (Page* old = m_pages.value(m_current); old && QApplication::focusWidget() && old->isAncestorOf(QApplication::focusWidget()))
         m_root->setFocus(Qt::OtherFocusReason);
@@ -427,6 +454,7 @@ void MainWindow::go(const QString& key, bool animate) {
 
 void MainWindow::setFocusMode(bool on) {
     if (on == m_focus) return;
+    if (on && m_compactOn) setCompact(false, false);
     auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"));
     if (on) {
         go("autoplayer");
@@ -448,6 +476,44 @@ void MainWindow::setFocusMode(bool on) {
         notifyInfo(key.isEmpty() ? QStringLiteral("Focus Mode: press Esc to leave") : QStringLiteral("Focus Mode: press Esc or %1 to leave").arg(key), "focus");
     }
 }
+
+void MainWindow::setCompact(bool on, bool animate) {
+    if (on == m_compactOn) return;
+    animate = animate && Theme::motion();
+    m_compactOn = on;
+    Paths::settings().setValue(QStringLiteral("window/compact"), on);
+    if (on) {
+        if (m_focus) setFocusMode(false);
+        closeFloatingSidebar();
+        m_palette->close();
+        const bool shown = isVisible();
+        const QRect from = shown && !isMinimized() ? frameGeometry() : QRect();
+        m_compactWin->setPinned(true);
+        if (shown || m_started) m_compactWin->present(from, animate && shown);
+        if (shown) QMainWindow::setVisible(false);
+    } else {
+        const bool shown = m_compactWin->isVisible();
+        m_compactWin->dismiss(animate && shown);
+        if (shown || m_started) {
+            QMainWindow::setVisible(true);
+            raise();
+            activateWindow();
+        }
+        m_root->setFocus(Qt::OtherFocusReason);
+    }
+    emit Bus::instance().compactWindowChanged(on);
+}
+
+void MainWindow::setVisible(bool visible) {
+    if (visible) m_started = true;
+    if (visible && m_compactOn && m_compactWin) {
+        m_compactWin->present();
+        return;
+    }
+    QMainWindow::setVisible(visible);
+}
+
+CompactView* MainWindow::compactView() const { return m_compactWin ? m_compactWin->view() : nullptr; }
 
 SheetWindow* MainWindow::openSheetWindow(const QString& id) {
     const SheetEntry* e = SheetStore::instance().find(id);
@@ -530,11 +596,11 @@ QVector<Command> MainWindow::commands() {
         {"viewer", "Visual Viewer", "eye", "notes roll piano timeline select delay bookmarks diagnostics"},
         {"piano", "Piano Visualizer", "piano", "piano visualizer keys keyboard glow light falling notes style neon glass preview tempo"},
         {"humanizer", "Note Configuration", "settings", "humanizer humanization natural timing delay manual automatic brackets profiles rules"},
-        {"midi", "MIDI Importer", "sound", "midi importer import mid midi file tracks chords convert sheet transcribe"},
+        {"midi", "MIDI Importer", "midi", "midi importer import mid midi file tracks chords convert sheet transcribe"},
         {"transcribe", "PDF Transcriber", "transcribe", "transcribe transcriber piano sheet music pdf scan omr recognize score notation convert"},
         {"audio", "Audio Reader", "waveform", "audio reader recording record mp3 wav flac m4a ogg video mp4 sound listen hear transcribe notes midi pitch"},
         {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 transcribe midi watch see"},
-        {"library", "Sheet Library", "grid", "catalog browse discover trello boards community classical video game anime pop movies tv traditional packs favorites"},
+        {"library", "Sheet Library", "library", "catalog browse discover trello boards community classical video game anime pop movies tv traditional packs favorites"},
         {"sheets", "Sheets", "sheets", "my sheets editor import export notation"},
         {"collections", "Collections", "layers", "groups favorites playlists"},
         {"history", "Playback History", "history", "sessions recent played"},
@@ -560,24 +626,6 @@ QVector<Command> MainWindow::commands() {
             Autoplayer::instance().setMode(mode);
             toast(QStringLiteral("%1 playback").arg(Preferences::modeName(mode)), "repeat");
         }};
-    }
-    {
-        auto& fv = FloatingViewers::instance();
-        out << Command{"floater:visual-viewer", "Floaters", "eye", "Open floater: Visual Viewer",
-                       fv.count() ? QStringLiteral("Another one (%1 open)").arg(fv.count()) : QStringLiteral("The notes, always on top of your game"),
-                       "floater float floating window overlay new another visual viewer piano sheet notes pip picture mini keyboard", {},
-                       [] { FloatingViewers::instance().openNew(); }};
-        for (FloatingViewer* v : fv.viewers()) {
-            const QPointer<FloatingViewer> vp = v;
-            out << Command{"floater-show:viewer-" + v->instanceId(), "Floaters", "window", QStringLiteral("Show floater: %1").arg(v->title()),
-                           v->isVisible() ? QStringLiteral("Bring it to the front") : QStringLiteral("Hidden: show it again"),
-                           "floater bring front show visual viewer", {}, [vp] { if (vp) { vp->showViewer(); vp->raise(); } }};
-        }
-        if (fv.count())
-            out << Command{"floater-close-viewers", "Floaters", "x", fv.count() == 1 ? QStringLiteral("Close the Visual Viewer floater")
-                                                                                    : QStringLiteral("Close the Visual Viewer floaters"),
-                           QStringLiteral("%1 open").arg(fv.count()), "floater close visual viewer", {},
-                           [] { FloatingViewers::instance().closeAll(); }};
     }
     {
         const auto& rec = Recorder::instance();
@@ -637,9 +685,9 @@ QVector<Command> MainWindow::commands() {
                    "natural assist note assist play yourself recognition skip", {}, [] { emit Bus::instance().openNaturalSettings(); }};
     out << Command{"action:variation", "Actions", "refresh", "New variation", "New random timing values", "random humanize reroll", {},
                    [] { Autoplayer::instance().newVariation(); toast("New variation", "refresh"); }};
-    out << Command{"action:import-midi", "Actions", "sound", "Import MIDI file", ".mid or .midi", "midi import", {},
+    out << Command{"action:import-midi", "Actions", "midi", "Import MIDI file", ".mid or .midi", "midi import", {},
                    [] { emit Bus::instance().importMidi({}); }};
-    out << Command{"action:transcribe-midi", "Actions", "sound", "Open a MIDI file in the MIDI Importer", "A .mid file into a shhh sheet",
+    out << Command{"action:transcribe-midi", "Actions", "midi", "Open a MIDI file in the MIDI Importer", "A .mid file into a shhh sheet",
                    "transcribe midi importer mid file convert sheet notes chords timing", {}, [this] {
         if (m_focus) setFocusMode(false);
         go("midi");
@@ -797,6 +845,9 @@ QVector<Command> MainWindow::commands() {
                            [this, id = e->id] { openSheetWindow(id); }};
         }
     }
+    out << Command{"action:compact", "Actions", m_compactOn ? "expand" : "compact", m_compactOn ? "Full window" : "Compact window",
+                   m_compactOn ? "Back to every page and setting" : "Play, Library, Config, Transcribe and Settings in a small window",
+                   "mini small player window size shrink", AppShortcuts::instance().hint("compact"), [this] { setCompact(!m_compactOn); }};
     out << Command{"action:focus", "Actions", "focus", m_focus ? "Leave Focus Mode" : "Focus Mode", "Just the sheet and controls",
                    "distraction full screen zen", AppShortcuts::instance().hint("focus"), [this] { setFocusMode(!m_focus); }};
     out << Command{"action:theme", "Actions", "appearance", "Switch theme", "Next theme", "dark light color", {}, [] {
@@ -809,11 +860,10 @@ QVector<Command> MainWindow::commands() {
     }};
     out << Command{"action:theme-creator", "Actions", "appearance", "Open theme creator", "Make your own theme", "custom colors design", {},
                    [] { emit Bus::instance().editTheme({}); }};
-    out << Command{"action:glass", "Actions", "sparkle", "Glass on or off", "See-through surfaces over a backdrop", "glass transparent blur background picture wallpaper", {}, [] {
-        GlassSettings g = Glass::instance().settings();
-        g.enabled = !g.enabled;
-        Glass::instance().setSettings(g);
-        toast(g.enabled ? QStringLiteral("Glass on") : QStringLiteral("Glass off"), "sparkle");
+    out << Command{"action:glass", "Actions", "sparkle", "Edit glass", "The theme's glass and background picture, in the Theme Editor",
+                   "glass transparent blur background picture wallpaper", {}, [this] {
+        emit Bus::instance().editTheme(Theme::instance().currentId());
+        if (auto* editor = findChild<ThemeEditor*>("themeCreator")) editor->showSection(3);
     }};
     out << Command{"action:collection", "Actions", "layers", "Create collection", {}, "new group playlist", {}, [this] {
         go("collections");
@@ -862,14 +912,12 @@ QVector<Command> MainWindow::commands() {
                    [this] { NotationGuideDialog::showFor(this); }};
     out << Command{"action:keymap", "Actions", "piano", "Piano key map", "Which character plays which key", "notation octave layout", {},
                    [this] { KeyMapDialog::showFor(this); }};
-    out << Command{"action:about", "Actions", "info", "About shhh", "Version, credits, the guide and what's new", "about version credits license github", {},
+    out << Command{"action:about", "Actions", "info", "About shhh", "Version, credits, the guide and what's new", "about version credits license github get started introduction welcome", {},
                    [this] { AboutDialog::showFor(this, AboutDialog::About); }};
     out << Command{"action:how-to-use", "Actions", "help", "How to Use", "The built-in guide, searchable", "help guide manual documentation how", {},
                    [this] { AboutDialog::showFor(this, AboutDialog::HowToUse); }};
     out << Command{"action:whats-new", "Actions", "sparkle", "What's New", "The changes of this version", "changelog new features release notes", {},
                    [this] { AboutDialog::showFor(this, AboutDialog::WhatsNew); }};
-    out << Command{"action:get-started", "Actions", "play", "Get Started tour", "The short tour of shhh", "onboarding tour introduction welcome", {},
-                   [this] { GetStartedDialog::showFor(this); }};
 
     for (const SheetEntry& e : SheetStore::instance().all()) {
         const QString id = e.id;
@@ -929,8 +977,59 @@ QVector<Command> MainWindow::commands() {
     return out;
 }
 
+bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    const auto type = e->type();
+    if (o == m_sidebar && (type == QEvent::Resize || type == QEvent::Show || type == QEvent::Hide)) placeSidebar();
+    else if (o == m_sidebarSlot && (type == QEvent::Move || type == QEvent::Resize)) placeSidebar();
+    else if (o == m_scrim) {
+        if (type == QEvent::MouseButtonPress) {
+            closeFloatingSidebar();
+            return true;
+        }
+        if (type == QEvent::Paint) {
+            QPainter(m_scrim).fillRect(m_scrim->rect(), withAlpha(QColor(0, 0, 0), (Theme::p().dark ? 0.35 : 0.18) * m_sidebar->openness()));
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(o, e);
+}
+
+void MainWindow::placeSidebar() {
+    if (m_placing || !m_sidebarSlot || !m_scrim) return;
+    m_placing = true;
+    const bool shown = !m_sidebar->isHidden();
+    const int w = m_sidebar->width();
+    const int slotWidth = width() < 820 ? std::min(w, int(Sidebar::Collapsed)) : w;
+    m_sidebarSlot->setVisible(shown);
+    if (m_sidebarSlot->minimumWidth() != slotWidth || m_sidebarSlot->maximumWidth() != slotWidth) m_sidebarSlot->setFixedWidth(slotWidth);
+    const QRect slot = m_sidebarSlot->geometry();
+    m_sidebar->setGeometry(slot.x(), slot.y(), w, slot.height());
+    const bool floating = shown && w > slotWidth + 1;
+    m_sidebar->setFloating(floating);
+    if (floating) {
+        m_scrim->setGeometry(slot.x() + slotWidth, slot.y(), m_root->width() - slot.x() - slotWidth, slot.height());
+        m_scrim->show();
+        m_scrim->update();
+        m_sidebar->update();
+        m_scrim->raise();
+        m_sidebar->raise();
+        if (m_toasts) m_toasts->raise();
+        if (m_palette && m_palette->isVisible()) m_palette->raise();
+    } else m_scrim->hide();
+    m_placing = false;
+}
+
+void MainWindow::closeFloatingSidebar() {
+    if (!m_sidebar->floating() || m_sidebar->collapsed()) return;
+    m_syncing = true;
+    m_sidebar->setCollapsed(true);
+    m_syncing = false;
+    m_autoCollapsed = true;
+}
+
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
+    placeSidebar();
     if (m_palette && m_palette->isVisible()) m_palette->setGeometry(m_root->rect());
     const int narrow = width() < 1080 ? 1 : 0;
     if (narrow == m_wasNarrow || m_focus) return;
@@ -975,10 +1074,17 @@ QJsonObject MainWindow::captureLayout() const {
     QJsonObject o;
     o["geometry"] = QString::fromLatin1(saveGeometry().toBase64());
     o["maximized"] = isMaximized();
+    o["compact"] = m_compactOn;
     o["sidebarCollapsed"] = m_sidebar->collapsed();
-    const FloatingSettings fs = FloatingSettings::load();
-    o["floating"] = QJsonObject{{"open", FloatingViewers::instance().anyShown()}, {"layout", int(fs.layout)}, {"opacity", fs.opacity},
-                                {"geometry", QJsonArray{fs.geometry.x(), fs.geometry.y(), fs.geometry.width(), fs.geometry.height()}}};
+    {
+        const FloatingSettings fs = FloatingSettings::load();
+        QJsonObject f{{"open", !VisualViewers::all().isEmpty()}, {"layout", int(fs.layout)}};
+        if (FloaterWindow* w = VisualViewers::first()) {
+            const QRect g = w->geometry();
+            f["geometry"] = QJsonArray{g.x(), g.y(), g.width(), g.height()};
+        }
+        o["floating"] = f;
+    }
     if (auto* dash = qobject_cast<DashboardPage*>(m_pages.value("dashboard")))
         o["dashboard"] = QJsonObject{{"order", QJsonArray::fromStringList(dash->order())}, {"hidden", QJsonArray::fromStringList(dash->hidden())},
                                      {"half", QJsonArray::fromStringList(dash->halfWidths())}};
@@ -993,6 +1099,7 @@ QJsonObject MainWindow::captureLayout() const {
 }
 
 void MainWindow::applyLayout(const QJsonObject& o) {
+    if (m_compactOn && o.contains("compact") && !o.value("compact").toBool()) setCompact(false, false);
     if (o.contains("geometry")) {
         restoreGeometry(QByteArray::fromBase64(o.value("geometry").toString().toLatin1()));
         const QRect avail = screen()->availableGeometry();
@@ -1005,12 +1112,12 @@ void MainWindow::applyLayout(const QJsonObject& o) {
         const QJsonObject f = o.value("floating").toObject();
         FloatingSettings fs = FloatingSettings::load();
         fs.layout = FloatingSettings::Layout(std::clamp(f.value("layout").toInt(int(fs.layout)), 0, 2));
-        fs.opacity = std::clamp(f.value("opacity").toDouble(fs.opacity), 0.3, 1.0);
-        const QJsonArray g = f.value("geometry").toArray();
-        if (g.size() == 4 && g[2].toInt() > 0 && g[3].toInt() > 0) fs.geometry = QRect(g[0].toInt(), g[1].toInt(), g[2].toInt(), g[3].toInt());
         fs.save();
         emit Bus::instance().floatingSettingsChanged();
         setFloatingViewer(f.value("open").toBool());
+        const QJsonArray g = f.value("geometry").toArray();
+        if (FloaterWindow* w = VisualViewers::first(); w && g.size() == 4 && g[2].toInt() > 0 && g[3].toInt() > 0)
+            w->setGeometry(QRect(g[0].toInt(), g[1].toInt(), g[2].toInt(), g[3].toInt()));
     }
     if (o.contains("dashboard")) {
         const QJsonObject d = o.value("dashboard").toObject();
@@ -1036,6 +1143,7 @@ void MainWindow::applyLayout(const QJsonObject& o) {
             else if (h->showingAutomatic() != o.value("humanizerAutomatic").toBool() || h->showingNaturalMode())
                 h->showAutomatic(o.value("humanizerAutomatic").toBool());
         }
+    if (o.value("compact").toBool()) setCompact(true, false);
 }
 
 QJsonObject MainWindow::captureSession() const {
@@ -1104,6 +1212,11 @@ void MainWindow::saveLayoutAs() {
 }
 
 void MainWindow::showFromTray() {
+    if (m_compactOn) {
+        m_started = true;
+        m_compactWin->present();
+        return;
+    }
     if (isMinimized()) showNormal();
     else show();
     raise();
@@ -1137,8 +1250,8 @@ bool MainWindow::exitApplication(bool askFirst) {
         w->close();
     }
     m_palette->hide();
-    FloatingViewers::instance().shutdown();
     m_tray->hide();
+    m_compactWin->hide();
     hide();
     if (quit) quit();
     return true;
@@ -1146,10 +1259,16 @@ bool MainWindow::exitApplication(bool askFirst) {
 
 void MainWindow::closeEvent(QCloseEvent* e) {
     if (m_exiting) { e->accept(); return; }
+    e->ignore();
+    handleClose();
+}
+
+void MainWindow::handleClose() {
+    if (m_exiting) return;
     if (Preferences::instance().closeToTray() && m_tray->available()) {
-        e->ignore();
         saveSession();
         hide();
+        m_compactWin->dismiss();
         m_palette->hide();
         if (!Paths::settings().value("window/trayHintShown", false).toBool()) {
             Paths::settings().setValue("window/trayHintShown", true);
@@ -1159,6 +1278,5 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         }
         return;
     }
-    e->ignore();
     exitApplication(true);
 }

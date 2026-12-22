@@ -46,7 +46,7 @@ QJsonObject Settings::toJson() const {
     for (const Point& p : curve) pts.append(QJsonArray{p.x, p.v});
     return QJsonObject{{"mode", modes[int(mode)]}, {"constant", constant}, {"randomMin", randomMin}, {"randomMax", randomMax},
                        {"randomStep", randomStep}, {"shape", shapes[int(shape)]}, {"from", from}, {"to", to}, {"waveNotes", waveNotes},
-                       {"curve", pts}, {"curveEvery", curveEvery}, {"speedMin", speedMin}, {"speedMax", speedMax},
+                       {"curve", pts}, {"curveEvery", curveEvery}, {"curveSmooth", curveSmooth}, {"speedMin", speedMin}, {"speedMax", speedMax},
                        {"speedSensitivity", speedSensitivity}, {"speedResponse", speedResponse}, {"speedSmoothing", speedSmoothing}};
 }
 
@@ -75,6 +75,7 @@ Settings Settings::fromJson(const QJsonObject& o) {
     s.curve = pts.size() >= 2 ? tidy(pts) : defaultCurve();
     s.curveEvery = std::clamp(o.value("curveEvery").toInt(0), 0, 4096);
     if (s.curveEvery == 1) s.curveEvery = 0;
+    s.curveSmooth = o.value("curveSmooth").toBool(false);
     s.speedMin = v("speedMin", s.speedMin);
     s.speedMax = v("speedMax", s.speedMax);
     if (s.speedMax < s.speedMin) std::swap(s.speedMin, s.speedMax);
@@ -112,6 +113,74 @@ double curveAt(const QVector<Point>& raw, double x) {
     return std::clamp(v, double(Settings::kMin), double(Settings::kMax));
 }
 
+double curveAt(const QVector<Point>& points, double x, bool smooth) {
+    if (!smooth) return curveAt(points, x);
+    constexpr double kSigma = 0.045;
+    constexpr int kSide = 6;
+    double sum = 0, weights = 0;
+    for (int i = -kSide; i <= kSide; ++i) {
+        const double u = 2.0 * i / kSide;
+        const double w = std::exp(-0.5 * u * u);
+        double at = x + u * kSigma;
+        if (at < 0) at = -at;
+        if (at > 1) at = 2 - at;
+        sum += w * curveAt(points, std::clamp(at, 0.0, 1.0));
+        weights += w;
+    }
+    return std::clamp(sum / weights, double(Settings::kMin), double(Settings::kMax));
+}
+
+QVector<Point> presetCurve(Preset preset, int low, int high) {
+    low = std::clamp(low, Settings::kMin, Settings::kMax);
+    high = std::clamp(high, Settings::kMin, Settings::kMax);
+    if (high < low) std::swap(low, high);
+    auto logistic = [](double t) { return 1.0 / (1.0 + std::exp(-10.0 * (t - 0.5))); };
+    auto shape = [&](double t) {
+        switch (preset) {
+        case Preset::Log: return std::log1p(9.0 * t) / std::log(10.0);
+        case Preset::Exp: return std::expm1(2.5 * t) / std::expm1(2.5);
+        case Preset::SCurve: return (logistic(t) - logistic(0)) / (logistic(1) - logistic(0));
+        case Preset::Linear: break;
+        }
+        return t;
+    };
+    QVector<double> xs;
+    switch (preset) {
+    case Preset::Linear: xs = {0.0, 0.5, 1.0}; break;
+    case Preset::Log: xs = {0.0, 0.1, 0.25, 0.5, 0.75, 1.0}; break;
+    case Preset::Exp: xs = {0.0, 0.25, 0.5, 0.75, 0.9, 1.0}; break;
+    case Preset::SCurve: xs = {0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0}; break;
+    }
+    QVector<Point> out;
+    for (const double x : xs) out << Point{x, clampV(low + shape(x) * (high - low))};
+    return out;
+}
+
+QVector<Point> presetCurve(Preset preset, const QVector<Point>& like) {
+    int low = Settings::kMax, high = Settings::kMin;
+    for (const Point& p : like) { low = std::min(low, p.v); high = std::max(high, p.v); }
+    if (like.isEmpty() || high - low < 24) { low = 48; high = 118; }
+    return presetCurve(preset, low, high);
+}
+
+int presetOf(const QVector<Point>& points) {
+    for (int i = 0; i < 4; ++i)
+        if (tidy(points) == presetCurve(Preset(i), points)) return i;
+    return -1;
+}
+
+QString presetName(Preset preset) {
+    switch (preset) {
+    case Preset::Log: return QStringLiteral("Log");
+    case Preset::Exp: return QStringLiteral("Exp");
+    case Preset::SCurve: return QStringLiteral("S-curve");
+    case Preset::Linear: break;
+    }
+    return QStringLiteral("Linear");
+}
+
+QStringList presetNames() { return {presetName(Preset::Linear), presetName(Preset::Log), presetName(Preset::Exp), presetName(Preset::SCurve)}; }
+
 int modeAt(const Settings& s, int index, int count, quint64 seed, int previous) {
     const double t = count > 1 ? double(index) / double(count - 1) : 0.0;
     switch (s.mode) {
@@ -139,7 +208,7 @@ int modeAt(const Settings& s, int index, int count, quint64 seed, int previous) 
     case Mode::Curve: {
         double x = t;
         if (s.curveEvery > 1) x = double(index % s.curveEvery) / double(s.curveEvery - 1);
-        return clampV(curveAt(s.curve, x));
+        return clampV(curveAt(s.curve, x, s.curveSmooth));
     }
     }
     return clampV(s.constant);
@@ -183,7 +252,7 @@ int typical(const Settings& s) {
     case Mode::Speed: return clampV((s.speedMin + s.speedMax) / 2.0);
     case Mode::Random: return clampV((s.randomMin + s.randomMax) / 2.0);
     case Mode::Dynamic: return clampV((s.from + s.to) / 2.0);
-    case Mode::Curve: return clampV(curveAt(s.curve, 0.5));
+    case Mode::Curve: return clampV(curveAt(s.curve, 0.5, s.curveSmooth));
     }
     return 100;
 }

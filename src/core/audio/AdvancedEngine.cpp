@@ -107,12 +107,7 @@ double AdvancedEngine::heard() const {
     return d->finished ? all : std::max(0.0, all - d->lookahead);
 }
 
-bool AdvancedEngine::finish(QVector<Note>* notes, QVector<Pedal>* pedals, QString* error) {
-    if (!d || !d->ears || d->finished) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
-    ShhhAudioEngine::Notes heard;
-    if (!guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine stopped"), [&] { heard = d->ears->finish(); })) return false;
-    d->finished = true;
-    const double end = double(d->frames) / kRate;
+static void sorted(const ShhhAudioEngine::Notes& heard, double end, QVector<Note>* notes, QVector<Pedal>* pedals) {
     notes->clear();
     if (pedals) pedals->clear();
     for (const auto& n : heard) {
@@ -133,6 +128,20 @@ bool AdvancedEngine::finish(QVector<Note>* notes, QVector<Pedal>* pedals, QStrin
     }
     std::stable_sort(notes->begin(), notes->end(), [](const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.midi < b.midi; });
     for (int i = 0; i < notes->size(); ++i) (*notes)[i].id = i + 1;
+}
+
+QVector<Note> AdvancedEngine::soFar() const {
+    QVector<Note> notes;
+    if (d && d->ears && !d->finished) sorted(d->ears->soFar(), double(d->frames) / kRate, &notes, nullptr);
+    return notes;
+}
+
+bool AdvancedEngine::finish(QVector<Note>* notes, QVector<Pedal>* pedals, QString* error) {
+    if (!d || !d->ears || d->finished) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
+    ShhhAudioEngine::Notes heard;
+    if (!guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine stopped"), [&] { heard = d->ears->finish(); })) return false;
+    d->finished = true;
+    sorted(heard, double(d->frames) / kRate, notes, pedals);
     return true;
 }
 

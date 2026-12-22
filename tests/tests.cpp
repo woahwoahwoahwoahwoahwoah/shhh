@@ -277,6 +277,8 @@ static QVariant onDisk(const char* key) {
     return disk.value(key);
 }
 
+static QVariant onDisk(const QString& key) { return onDisk(key.toUtf8().constData()); }
+
 static void testKeys() {
     section("key bindings, targeting and pitch preferences");
     using A = Preferences::Action;
@@ -728,6 +730,10 @@ static void testServices(const QString& tmp) {
         bad.text = bad.sheet;
         CHECK(!Theme::contrastIssues(bad).isEmpty());
         CHECK(Theme::contrastIssues(Theme::fixContrast(bad)).isEmpty());
+        for (const char* builtin : {"midnight", "white", "onyx"}) {
+            const Palette& b = *th.find(builtin);
+            for (const QColor& under : {b.bg, b.sheet, b.panel, b.raised}) CHECK(Theme::contrast(b.text3, under) >= 4.5);
+        }
         CHECK(Theme::contrastIssues(*th.find("midnight")).isEmpty());
         CHECK(Theme::contrastIssues(*th.find("white")).isEmpty());
         CHECK(Theme::contrastIssues(*th.find("onyx")).isEmpty());
@@ -3047,14 +3053,6 @@ static void clickInModal(const QString& text) {
 #include "LibraryTests.inc"
 #include "LagTests.inc"
 #include "ReleaseTests.inc"
-
-template <typename T>
-static T* findByText(QWidget* root, const QString& text) {
-    for (T* w : root->findChildren<T*>())
-        if (w->text() == text) return w;
-    return nullptr;
-}
-
 class StrayWindowWatch : public QObject {
 public:
     QStringList seen;
@@ -3063,7 +3061,7 @@ public:
         auto* w = qobject_cast<QWidget*>(o);
         if (!w || !w->isWindow()) return false;
         if (qobject_cast<QMainWindow*>(w) || qobject_cast<QMenu*>(w) || qobject_cast<QDialog*>(w) || w->inherits("QTipLabel")
-            || w->inherits("SplashWindow") || w->inherits("FloatingViewer") || w->inherits("SheetWindow") || w->inherits("ColorPopover")
+            || w->inherits("SplashWindow") || w->inherits("CompactWindow") || w->inherits("DesktopNotice") || w->inherits("FloatingViewer") || w->inherits("SheetWindow") || w->inherits("ColorPopover")
             || w->inherits("QComboBoxPrivateContainer") || w->inherits("FloaterWindow") || w->windowType() == Qt::ToolTip || w->windowType() == Qt::Popup)
             return false;
         QString text;
@@ -3072,6 +3070,15 @@ public:
         return false;
     }
 };
+
+#include "V070Tests.inc"
+
+template <typename T>
+static T* findByText(QWidget* root, const QString& text) {
+    for (T* w : root->findChildren<T*>())
+        if (w->text() == text) return w;
+    return nullptr;
+}
 
 static QStringList sectionNames(QWidget* page) {
     QStringList out;
@@ -3116,7 +3123,7 @@ static void testUi(const QString& tmp) {
     CHECK_EQ(sectionNames(settings), (QStringList{"GENERAL", "NOTIFICATIONS", "BACKUPS", "EXTENSIONS", "ABOUT", "PLAYBACK HISTORY", "STARTUP", "SESSION", "LAYOUTS",
                                                   "PLAYBACK PRESETS", "SETTINGS PER SHEET", "KEYS", "SHHH SHORTCUTS", "THEMES",
                                                   "MOTION AND LAYOUT", "SYNTAX COLORS", "PLAYBACK PROFILES", "PLAYBACK", "HOLDING THE NOTE", "PLAY WITH ANY KEYS", "KEY REPEATER",
-                                                  "DETAIL", "NOTE CONFIGURATION", "VISUAL VIEWER", "VISUAL VIEWER PIANO", "PIANO KEYS", "FLOATING VIEWERS", "PIANO SHEET VIEWER", "EDITING"}));
+                                                  "DETAIL", "NOTE CONFIGURATION", "VISUAL VIEWER", "VISUAL VIEWER PIANO", "PIANO KEYS", "FLOATING VIEWERS", "VISUAL VIEWER FLOATER", "EDITING"}));
     if (sectionNames(settings).size() != 29) std::printf("  FAILINFO sections: %s\n", qPrintable(sectionNames(settings).join(", ")));
     CHECK_EQ(sectionNames(themes), (QStringList{"THEMES", "MOTION AND LAYOUT", "SYNTAX COLORS"}));
     CHECK(!settings->findChild<QWidget*>("glassSettings"));
@@ -5065,11 +5072,11 @@ static void testUi(const QString& tmp) {
     {
         window.setFloatingViewer(true);
         wait(150);
-        FloatingViewer* fv = window.floatingViewer();
-        CHECK(fv && fv->isVisible() && fv->parentWidget() == nullptr);
+        FloaterWindow* fv = window.floatingViewer();
+        CHECK(fv && fv->isVisible() && fv->parentWidget() == nullptr && fv->kindId() == VisualViewers::kKind);
         if (fv) {
             CHECK((fv->windowFlags() & Qt::WindowStaysOnTopHint) && (fv->windowFlags() & Qt::WindowDoesNotAcceptFocus));
-            CHECK(onDisk("floating/open").toBool());
+            CHECK(onDisk("floaters/open").toStringList().join(',').contains("visual-viewer|"));
             window.showMinimized();
             wait(150);
             CHECK(fv->isVisible());
@@ -5082,40 +5089,50 @@ static void testUi(const QString& tmp) {
             wait(30);
             auto* status = fv->findChild<QLabel*>("floatingStatus");
             CHECK(status && status->text().contains("3/6"));
+            auto* detail = fv->findChild<QLabel*>("floaterDetail");
+            CHECK(detail && detail->text() == ap.sheetName());
             const QRect area = fv->screen()->availableGeometry();
-            CHECK(fv->snapped(QRect(area.left() + 7, area.top() + 9, 300, 120)).topLeft() == area.topLeft());
             fv->setGeometry(QRect(area.left() + 200, area.top() + 150, 320, 140));
             wait(700);
-            CHECK(onDisk("floating/geometry").toRect() == fv->geometry());
-            fv->setLayoutMode(FloatingSettings::Expanded);
-            wait(50);
-            CHECK(fv->findChild<RollView*>() != nullptr);
-            CHECK(fv->findChild<ActivityTimeline*>("miniTimeline") != nullptr);
-            fv->setLayoutMode(FloatingSettings::Bar);
-            wait(50);
-            CHECK(fv->findChild<RollView*>() == nullptr);
+            CHECK(onDisk(FloaterWindow::settingKey(fv->instanceId(), "geometry")).toRect() == fv->geometry());
+            VisualViewerPane* pane = VisualViewers::pane(fv);
+            CHECK(pane);
+            if (pane) {
+                pane->setLayoutMode(FloatingSettings::Expanded);
+                wait(50);
+                CHECK(fv->findChild<RollView*>() != nullptr && fv->findChild<ActivityTimeline*>("miniTimeline") != nullptr);
+                pane->setLayoutMode(FloatingSettings::Bar);
+                wait(50);
+                CHECK(fv->findChild<RollView*>() == nullptr);
+                CHECK(onDisk(FloaterWindow::settingKey(fv->instanceId(), "viewerLayout")).toInt() == int(FloatingSettings::Bar));
+            }
+            fv->setOnTop(false);
+            fv->setOpacityLevel(0.7);
+            wait(60);
+            CHECK(!(fv->windowFlags() & Qt::WindowStaysOnTopHint) && std::abs(fv->windowOpacity() - 0.7) < 0.02);
+            fv->setOnTop(true);
+            fv->setOpacityLevel(1.0);
             FloatingSettings s = FloatingSettings::load();
-            s.onTop = false;
-            s.opacity = 0.7;
+            s.locked = true;
             s.save();
             emit Bus::instance().floatingSettingsChanged();
-            wait(60);
-            fv = window.floatingViewer();
-            CHECK(fv && !(fv->windowFlags() & Qt::WindowStaysOnTopHint) && std::abs(fv->windowOpacity() - 0.7) < 0.02);
-            s.onTop = true;
-            s.opacity = 1.0;
+            wait(30);
+            CHECK(fv->locked());
+            s.locked = false;
             s.layout = FloatingSettings::Mini;
             s.save();
             emit Bus::instance().floatingSettingsChanged();
+            wait(30);
+            CHECK(!fv->locked());
         }
         window.setFloatingViewer(false);
         wait(80);
-        CHECK(!window.floatingViewer() && !onDisk("floating/open").toBool());
+        CHECK(!window.floatingViewer() && VisualViewers::all().isEmpty());
     }
 
     {
-        auto& fvs = FloatingViewers::instance();
-        CHECK(fvs.count() == 0);
+        auto& fm = FloaterManager::instance();
+        CHECK(VisualViewers::all().isEmpty());
         int entries = 0;
         for (const Command& c : window.commands()) {
             if (c.id == "floater:visual-viewer") { ++entries; CHECK(c.category == "Floaters" && c.title.contains("Visual Viewer")); }
@@ -5127,67 +5144,52 @@ static void testUi(const QString& tmp) {
         CHECK(pal->runId("floater:visual-viewer"));
         pal->open();
         CHECK(pal->runId("floater:visual-viewer"));
-        pal->open();
-        CHECK(pal->runId("floater:visual-viewer"));
-        wait(150);
-        const QVector<FloatingViewer*> v = fvs.viewers();
+        wait(300);
+        ControlPanel* panel = window.topBar()->openControlPanel();
+        wait(300);
+        CHECK(panel && panel->findChild<QAbstractButton*>("panelFloater-visual-viewer") && !panel->findChild<QAbstractButton*>("panelFloatingViewer"));
+        if (panel) clickButton(panel->findChild<QAbstractButton*>("panelFloater-visual-viewer"));
+        wait(300);
+        const QVector<FloaterWindow*> v = VisualViewers::all();
         CHECK(v.size() == 3);
         if (v.size() == 3) {
-            CHECK(v[0]->instanceId() == "main" && v[1]->instanceId() == "v2" && v[2]->instanceId() == "v3");
             CHECK(v[0]->title() == "Visual Viewer" && v[2]->title() == "Visual Viewer 3");
             CHECK(v[0]->isVisible() && v[1]->isVisible() && v[2]->isVisible());
             CHECK(v[0]->geometry() != v[1]->geometry() && v[1]->geometry() != v[2]->geometry());
-            const QRect area = v[1]->screen()->availableGeometry();
-            v[1]->setGeometry(QRect(area.left() + 40, area.top() + 60, 330, 150));
-            v[2]->setGeometry(QRect(area.left() + 420, area.top() + 260, 410, 320));
-            wait(700);
-            CHECK(onDisk("floating/viewers/v2/geometry").toRect() == v[1]->geometry());
-            CHECK(onDisk("floating/viewers/v3/geometry").toRect() == v[2]->geometry());
-            CHECK(v[0]->geometry() != v[1]->geometry());
             ap.seek(3);
             wait(30);
             bool synced = true;
-            for (FloatingViewer* f : v) {
+            for (FloaterWindow* f : v) {
                 auto* status = f->findChild<QLabel*>("floatingStatus");
                 synced &= status && status->text().contains("4/");
             }
             CHECK(synced);
-            v[2]->setLayoutMode(FloatingSettings::Expanded);
-            v[2]->setKeyboard(true);
+            VisualViewers::pane(v[2])->setLayoutMode(FloatingSettings::Expanded);
+            VisualViewers::pane(v[2])->setKeyboard(true);
             wait(30);
-            CHECK(v[2]->keyboardShown() && !v[1]->keyboardShown() && !v[0]->keyboardShown());
+            CHECK(VisualViewers::pane(v[2])->keyboardShown() && !VisualViewers::pane(v[1])->keyboardShown());
             auto* expandedRoll = v[2]->findChild<RollView*>();
-            CHECK(expandedRoll && expandedRoll->keyboard() && !v[2]->findChild<PianoKeyboard*>());
-            CHECK(!v[1]->findChild<RollView*>());
-            CHECK(onDisk("floating/viewers/v3/keyboard").toBool() && !onDisk("floating/keyboard").toBool());
-            fvs.hide(v[1]);
-            CHECK(!v[1]->isVisible() && v[0]->isVisible() && v[2]->isVisible() && fvs.hiddenCount() == 1);
+            CHECK(expandedRoll && expandedRoll->keyboard() && !v[1]->findChild<RollView*>());
+            CHECK(onDisk(FloaterWindow::settingKey(v[2]->instanceId(), "keyboard")).toBool());
+            v[1]->hide();
+            CHECK(fm.hiddenCount() == 1);
             bool listed = false;
-            for (const Command& c : window.commands()) listed |= c.id == "floater-show:viewer-v2";
+            for (const Command& c : window.commands()) listed |= c.id == "floater-show:" + v[1]->instanceId();
             CHECK(listed);
             pal->open();
-            CHECK(pal->runId("floater-show:viewer-v2") && v[1]->isVisible());
-            QPointer<FloatingViewer> third = v[2];
+            CHECK(pal->runId("floater-show:" + v[1]->instanceId()) && v[1]->isVisible());
+            QPointer<FloaterWindow> third = v[2];
             third->close();
             wait(60);
-            CHECK(!third && fvs.count() == 2 && v[0]->isVisible() && v[1]->isVisible());
-            CHECK(onDisk("floating/viewers/open").toStringList() == QStringList{"v2"});
-            FloaterManager::instance().hideAll();
+            CHECK(!third && VisualViewers::all().size() == 2 && v[0]->isVisible() && v[1]->isVisible());
+            fm.hideAll();
             CHECK(!v[0]->isVisible() && !v[1]->isVisible());
-            FloaterManager::instance().showAll();
+            fm.showAll();
             CHECK(v[0]->isVisible() && v[1]->isVisible());
-            const QRect where = v[1]->geometry();
-            fvs.shutdown();
-            CHECK(fvs.count() == 0 && onDisk("floating/open").toBool() && onDisk("floating/viewers/open").toStringList() == QStringList{"v2"});
-            fvs.restore();
-            wait(60);
-            CHECK(fvs.count() == 2 && fvs.first() && fvs.first()->instanceId() == "main");
-            CHECK(fvs.viewers().size() == 2 && fvs.viewers()[1]->geometry() == where);
         }
-        fvs.closeAll();
+        VisualViewers::closeAll();
         wait(60);
-        CHECK(fvs.count() == 0 && !onDisk("floating/open").toBool() && onDisk("floating/viewers/open").toStringList().isEmpty());
-        Paths::settings().remove("floating/viewers");
+        CHECK(VisualViewers::all().isEmpty());
     }
 
     {
@@ -5245,7 +5247,7 @@ static void testUi(const QString& tmp) {
                 if (c.id == "floater:piano") { ++entries; CHECK(c.category == "Floaters" && c.title == "Open floater: Piano"); }
             CHECK_EQ(entries, 1);
             auto& fm = FloaterManager::instance();
-            const int viewersBefore = FloatingViewers::instance().count();
+            const int viewersBefore = int(VisualViewers::all().size());
             CommandPalette* pal = window.palette();
             pal->open();
             CHECK(pal->runId("floater:piano"));
@@ -5254,7 +5256,7 @@ static void testUi(const QString& tmp) {
             wait(100);
             QVector<FloaterWindow*> pianos;
             for (FloaterWindow* f : fm.openFloaters()) if (f->kindId() == "piano") pianos << f;
-            CHECK(pianos.size() == 2 && FloatingViewers::instance().count() == viewersBefore);
+            CHECK(pianos.size() == 2 && int(VisualViewers::all().size()) == viewersBefore);
             if (pianos.size() == 2) {
                 CHECK(pianos[0]->title() == "Piano" && pianos[1]->title() == "Piano 2");
                 CHECK(pianos[0]->isVisible() && pianos[1]->isVisible() && pianos[0]->geometry() != pianos[1]->geometry());
@@ -5834,17 +5836,16 @@ static void testUi(const QString& tmp) {
         CHECK(!CaptureExclusion::isExcluded(next2));
         window.setFloatingViewer(true);
         wait(20);
-        auto* piano = window.findChild<FloatingViewer*>() ? window.findChild<FloatingViewer*>() : nullptr;
-        for (QWidget* w : QApplication::topLevelWidgets()) if (auto* f = qobject_cast<FloatingViewer*>(w)) piano = f;
+        FloaterWindow* piano = VisualViewers::first();
         CHECK(piano && piano->isVisible());
         fm.hideAll();
         CHECK(piano && !piano->isVisible());
         fm.showAll();
         CHECK(piano && piano->isVisible());
         fm.setHideAllFromCapture(true);
-        CHECK(fm.hideNewFromCapture() && next2->hideFromCapture() && FloatingSettings::load().hideFromCapture);
+        CHECK(fm.hideNewFromCapture() && next2->hideFromCapture() && piano && piano->hideFromCapture());
         fm.setHideAllFromCapture(false);
-        CHECK(!fm.hideNewFromCapture() && !next2->hideFromCapture() && !FloatingSettings::load().hideFromCapture);
+        CHECK(!fm.hideNewFromCapture() && !next2->hideFromCapture() && piano && !piano->hideFromCapture());
         window.setFloatingViewer(false);
         wait(20);
         CHECK(fm.anyShown() && fm.hiddenCount() == 0);
@@ -5937,6 +5938,7 @@ static void testUi(const QString& tmp) {
             wait(20);
             CHECK(!hp->findChild<QWidget*>("naturalManual") && !hp->findChild<QWidget*>("naturalDrift"));
             CHECK(hp->findChild<QLabel*>("configurationScopeText")->text().contains("only to Manual"));
+            CHECK(hp->findChild<QWidget*>("configurationScope")->isHidden() == (Autoplayer::instance().mode() != Autoplayer::Mode::Manual));
             if (auto* t = hp->findChild<Toggle*>("naturalEnabled")) t->click();
             wait(20);
             CHECK(prefs.natural().manual.enabled && !prefs.natural().enabled);
@@ -6833,6 +6835,12 @@ int main(int argc, char* argv[]) {
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("v070")) {
+        testV070(tmp.path());
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("release")) {
         testSheetLibraryCore(tmp.path());
         testReleaseLibrary();
@@ -6930,6 +6938,7 @@ int main(int argc, char* argv[]) {
     testReaders(tmp.path());
     testMidiFeatures();
     testRelease(tmp.path());
+    testV070(tmp.path());
     testLag();
 
     Autoplayer::instance().stop();

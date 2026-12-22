@@ -55,10 +55,16 @@ protected:
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         buttonBody(p, r, 8, t.panel, mix(t.border, t.borderStrong, m_hover), m_hover);
         drawFocus(p, r, 8);
-        Icons::draw(p, "search", mix(t.text3, t.text2, m_hover), 11, (height() - 16) / 2.0, 16);
+        const bool iconOnly = width() < 96;
+        Icons::draw(p, "search", mix(t.text3, t.text2, m_hover), iconOnly ? (width() - 16) / 2.0 : 11, (height() - 16) / 2.0, 16);
+        if (iconOnly) return;
+        const bool keys = width() >= 250;
         p.setFont(uiFont(13));
         p.setPen(t.text3);
-        p.drawText(QRectF(36, 0, width() - 100, height()), Qt::AlignVCenter, "Search or run a command…");
+        const QRectF words(36, 0, width() - (keys ? 100 : 46), height());
+        const QString full = QStringLiteral("Search or run a command…");
+        p.drawText(words, Qt::AlignVCenter, QFontMetrics(p.font()).horizontalAdvance(full) <= words.width() ? full : QStringLiteral("Search"));
+        if (!keys) return;
         const QFont kf = uiFont(11, QFont::Medium);
         p.setFont(kf);
         const QString k1 = "Ctrl", k2 = "K";
@@ -66,7 +72,7 @@ protected:
         double x = width() - 8 - w2;
         for (const auto& [k, w] : {std::pair{k2, w2}, std::pair{k1, w1}}) {
             const QRectF cap(x, (height() - 20) / 2.0, w, 20);
-            roundRect(p, cap, 5, controlFill(t.raised, this), t.borderStrong);
+            roundRect(p, cap, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
             p.setPen(t.text2);
             p.drawText(cap, Qt::AlignCenter, k);
             x -= w1 + 4;
@@ -97,6 +103,8 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     m_pin->setObjectName("alwaysOnTop");
     m_pin->setCheckable(true);
     m_pin->setChecked(Preferences::instance().alwaysOnTop());
+    m_compact = new IconButton("compact", "Compact window: a small player with just the essentials  (Ctrl+Shift+M)");
+    m_compact->setObjectName("compactWindow");
     m_help = new IconButton("help", "Help");
     m_settings = new IconButton("gear", "Settings  (Ctrl+,)");
     m_avatar = new Avatar;
@@ -109,6 +117,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     rh->addWidget(m_recent);
     rh->addWidget(m_layouts);
     rh->addWidget(m_pin);
+    rh->addWidget(m_compact);
     rh->addWidget(m_help);
     rh->addWidget(m_settings);
     rh->addSpacing(6);
@@ -125,6 +134,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     connect(m_help, &QAbstractButton::clicked, this, &TopBar::helpMenu);
     connect(m_recent, &QAbstractButton::clicked, this, &TopBar::recentMenu);
     connect(m_layouts, &QAbstractButton::clicked, this, &TopBar::layoutMenu);
+    connect(m_compact, &QAbstractButton::clicked, this, [] { emit Bus::instance().setCompactWindow(true); });
     connect(m_pin, &QAbstractButton::toggled, this, [this](bool on) {
         if (on == Preferences::instance().alwaysOnTop()) return;
         Preferences::instance().setAlwaysOnTop(on);
@@ -155,9 +165,11 @@ void TopBar::showEvent(QShowEvent* e) {
 void TopBar::positionSearch() {
     const int leftEnd = m_left->geometry().right() + 32;
     const int rightStart = m_right->geometry().left() - 32;
-    const int w = std::clamp(rightStart - leftEnd, 180, 440);
-    const int x = std::clamp((width() - w) / 2, leftEnd, std::max(leftEnd, rightStart - w));
+    const int room = rightStart - leftEnd + 24;
+    const int w = std::clamp(room, 40, 440);
+    const int x = std::clamp((width() - w) / 2, leftEnd - 12, std::max(leftEnd - 12, rightStart + 12 - w));
     m_search->setGeometry(x, (height() - m_search->height()) / 2, w, m_search->height());
+    m_search->setVisible(room >= 40);
 }
 
 void TopBar::recentMenu() {
@@ -213,7 +225,6 @@ void TopBar::helpMenu() {
     m.addSeparator();
     m.add("How to Use", "help", {}, [this] { AboutDialog::showFor(this, AboutDialog::HowToUse); });
     m.add("What's New", "sparkle", {}, [this] { AboutDialog::showFor(this, AboutDialog::WhatsNew); });
-    m.add("Get Started tour", "play", {}, [this] { GetStartedDialog::showFor(this); });
     m.add("About shhh", "info", {}, [this] { AboutDialog::showFor(this, AboutDialog::About); });
     m.popupBelow(m_help, true);
 }

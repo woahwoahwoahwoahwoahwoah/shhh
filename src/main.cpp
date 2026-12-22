@@ -13,6 +13,7 @@
 #include <QScrollArea>
 #include "core/Presets.h"
 #include "ui/viewer/FloatingViewer.h"
+#include "ui/viewer/Floaters.h"
 #include "ui/viewer/RollView.h"
 #include "ui/viewer/NoteWorkspace.h"
 #include "ui/library/MidiImportDialog.h"
@@ -28,7 +29,6 @@
 #include "core/library/SheetLibrary.h"
 
 #include <QApplication>
-#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QScreen>
@@ -114,7 +114,7 @@ int main(int argc, char* argv[]) {
             if (!cameForward) {
                 QMessageBox box(QMessageBox::Information, "shhh is already running",
                                 "shhh is already running, but its window couldn't be brought to the front.", QMessageBox::Ok);
-                box.setInformativeText("Look for the shhh icon in the system tray â€” it may still be starting. Only one copy of shhh "
+                box.setInformativeText("Look for the shhh icon in the system tray: it may still be starting. Only one copy of shhh "
                                        "runs at a time, so your keys, sheets and settings stay in one place.");
                 applyNativeTitleBar(&box);
                 box.exec();
@@ -127,10 +127,22 @@ int main(int argc, char* argv[]) {
 #endif
 
     std::unique_ptr<SplashWindow> splash;
-    if (!screenshots && !args.contains("--no-splash")) {
+    auto openSplash = [&] {
         splash = std::make_unique<SplashWindow>();
         splash->setStatus("Initializing shhh");
         splash->show();
+#ifdef Q_OS_WIN
+        showFilter.setOnShow([&splash] {
+            if (splash) {
+                splash->raise();
+                splash->activateWindow();
+            }
+            confirmShown();
+        });
+#endif
+    };
+    if (!screenshots && !args.contains("--no-splash")) {
+        openSplash();
         splash->wait(260);
     }
     auto stage = [&](const char* status, int dwell) {
@@ -145,15 +157,14 @@ int main(int argc, char* argv[]) {
     Autoplayer::instance();
     Recovery::instance();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, [] { Autoplayer::instance().stop(); });
-    if (splash) {
-        stage("Loading the Sheet Library", 0);
-        auto ready = std::make_shared<bool>(false);
-        SheetLibrary::instance().loadAsync([ready] { *ready = true; });
-        QElapsedTimer waited;
-        waited.start();
-        while (!*ready && waited.elapsed() < 8000) splash->wait(40);
-    } else if (!screenshots) {
-        SheetLibrary::instance().loadAsync();
+    bool libraryReady = true;
+    if (!screenshots) {
+        auto& library = SheetLibrary::instance();
+        if (!splash) {
+            library.load();
+            if (library.needsFirstRead()) openSplash();
+        }
+        if (splash) libraryReady = splash->waitForLibrary();
     }
     stage("Preparing the interface", 120);
     MainWindow window;
@@ -181,8 +192,11 @@ int main(int argc, char* argv[]) {
     }
     if (splash) splash->finishInto(&window);
     else window.show();
-    if (!screenshots && !Preferences::instance().onboarded())
-        QTimer::singleShot(900, &window, [&window] { if (!Preferences::instance().onboarded()) GetStartedDialog::showFor(&window); });
+    if (!libraryReady)
+        notifyInfo(SheetLibrary::instance().busy() ? "The Sheet Library is still loading. New sheets appear as each board is read."
+                                                   : "Trello couldn't be reached, so the Sheet Library has no new sheets yet. Opening it tries again.",
+                   "layers");
+    if (!screenshots) QTimer::singleShot(900, &window, [&window] { AboutDialog::showToNewUser(&window); });
 
     if (screenshots) {
         const QString dir = args[shotsArg + 1];
@@ -305,7 +319,7 @@ int main(int argc, char* argv[]) {
         steps->append([&window] { Autoplayer::instance().setMode(Autoplayer::Mode::Manual); window.setFloatingViewer(true); });
         steps->append([] {});
         for (int layout : {1, 0, 2}) {
-            steps->append([&window, layout] { if (auto* f = window.floatingViewer()) f->setLayoutMode(FloatingSettings::Layout(layout)); });
+            steps->append([&window, layout] { if (auto* f = VisualViewers::pane(window.floatingViewer())) f->setLayoutMode(FloatingSettings::Layout(layout)); });
             steps->append([] {});
             steps->append([&window, dir, layout] {
                 if (auto* f = window.floatingViewer()) f->grab().save(QStringLiteral("%1/floating_%2.png").arg(dir).arg(layout));
@@ -489,7 +503,7 @@ int main(int argc, char* argv[]) {
             sub->add("Practice", "check", {}, [] {}, false, true);
             sub->add("Classical", {}, {}, [] {}, false, true);
             m->addMenu(sub);
-            m->add("Deleteâ€¦", "trash", {}, [] {}, true);
+            m->add("Delete…", "trash", {}, [] {}, true);
             QTimer::singleShot(0, m, [m, &window] { m->exec(window.mapToGlobal(QPoint(300, 200))); });
         });
         steps->append([&window] {

@@ -1064,7 +1064,7 @@ static void testUpdateCheck() {
 }
 
 static void testAboutAndOnboarding() {
-    section("About shhh (About, How to Use, What's New) and Get Started");
+    section("About shhh (About, How to Use, What's New), which opens by itself for a new user");
     const QStringList cats = Guide::categories();
     CHECK(cats == (QStringList{"Getting Started", "Playback", "Session Configuration", "Sheet Management", "Transcription",
                                "Floaters and Visualizers", "Advanced Features"}));
@@ -1099,7 +1099,7 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.6.5" && Guide::changelog().at(1).version == "0.6.0" && Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.7.0" && Guide::changelog().at(1).version == "0.6.5" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
     CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
           && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
@@ -1173,43 +1173,21 @@ static void testAboutAndOnboarding() {
     auto& prefs = Preferences::instance();
     prefs.setOnboarded(false);
     CHECK(!onDisk("onboarding/done").toBool());
-    {
-        GetStartedDialog g;
-        g.show();
-        wait(80);
-        CHECK(g.pageCount() == 8 && g.page() == 0);
-        auto* next = g.findChild<Button*>("getStartedNext");
-        auto* back = g.findChild<Button*>("getStartedBack");
-        auto* title = g.findChild<QLabel*>("getStartedTitle");
-        auto* kicker = g.findChild<QLabel*>("getStartedKicker");
-        CHECK(next && back && title && !back->isEnabled());
-        QStringList kickers, seen;
-        for (int i = 0; i < g.pageCount(); ++i) {
-            kickers << kicker->text();
-            seen << title->text();
-            if (i == 0) shootWidget(&g, "get_started_first");
-            if (i + 1 < g.pageCount()) { CHECK(next->text() == "Next"); next->click(); wait(20); }
-        }
-        CHECK(kickers == (QStringList{"WELCOME", "THE WINDOW", "THE PAGES", "YOUR FIRST SHEET", "MANUAL PLAYING", "AUTOMATIC PLAYING", "SETTINGS",
-                                      "LEARNING MORE"}));
-        CHECK(QSet<QString>(seen.begin(), seen.end()).size() == 8 && back->isEnabled() && next->text() == "Start using shhh");
-        shootWidget(&g, "get_started_last");
-        back->click();
-        CHECK(g.page() == 6 && next->text() == "Next");
-        next->click();
-        CHECK(!prefs.onboarded());
-        next->click();
-        wait(30);
-        CHECK(!g.isVisible() && prefs.onboarded() && onDisk("onboarding/done").toBool());
-    }
-    prefs.setOnboarded(false);
-    {
-        GetStartedDialog g;
-        g.show();
-        if (auto* skip = g.findChild<Button*>("getStartedSkip")) skip->click();
-        wait(30);
-        CHECK(!g.isVisible() && prefs.onboarded());
-    }
+    int opened = 0;
+    auto expectAbout = [&](QWidget* m) {
+        auto* about = qobject_cast<AboutDialog*>(m);
+        if (!about) return false;
+        ++opened;
+        auto* tabs = about->findChild<TabBar*>("aboutTabs");
+        CHECK(tabs && tabs->index() == 0 && !about->findChild<QWidget*>("aboutTour"));
+        about->accept();
+        return true;
+    };
+    answerModal(expectAbout);
+    AboutDialog::showToNewUser(nullptr);
+    CHECK(opened == 1 && prefs.onboarded() && onDisk("onboarding/done").toBool());
+    AboutDialog::showToNewUser(nullptr);
+    CHECK(opened == 1);
 }
 
 static void testMidiScreens(FakeMidi* fake) {
@@ -1255,7 +1233,7 @@ static void testMidiScreens(FakeMidi* fake) {
         CHECK(devices && devices->isAncestorOf(sessionOut) && devices->isAncestorOf(sessionIn) && devices->isVisible());
         int lowest = INT_MAX;
         CHECK(!window.findChild<QWidget*>("sessionMidiAdvancedGroup"));
-        for (const char* g : {"sessionMidiPlaybackGroup", "sessionMidiSustainGroup", "sessionMidiTracksGroup"}) {
+        for (const char* g : {"sessionMidiPlaybackGroup", "sessionMidiTracksGroup"}) {
             auto* w = window.findChild<QWidget*>(g);
             CHECK(w && window.findChild<QWidget*>("sessionTabMidi")->isAncestorOf(w));
             if (w) lowest = std::min(lowest, w->mapTo(&window, QPoint(0, 0)).y());
@@ -1394,7 +1372,8 @@ static void testMidiScreens(FakeMidi* fake) {
     if (mode && sustain && cutoff && full) {
         CHECK(window.findChild<QWidget*>("sessionTabMidi")->isAncestorOf(mode) && mode->currentIndex() == 0 && mode->options().size() == 6);
         CHECK(mode->current() == "From the sheet" && window.findChild<QWidget*>("velocityFallback") && window.findChild<QWidget*>("velocityFallback")->isVisible());
-        CHECK(window.findChild<QWidget*>("sessionMidiSustainGroup")->isAncestorOf(sustain) && window.findChild<QWidget*>("sessionKeysGroup")->isAncestorOf(full)
+        CHECK(window.findChild<QWidget*>("sessionSustainGroup")->isAncestorOf(sustain) && window.findChild<QWidget*>("sessionTabSound")->isAncestorOf(sustain)
+              && window.findChild<QWidget*>("sessionKeysGroup")->isAncestorOf(full)
               && !window.findChild<QWidget*>("sessionMidiPlaybackGroup")->isAncestorOf(full));
         bool oldWords = false;
         for (QLabel* l : window.findChild<QWidget*>("sessionTabMidi")->findChildren<QLabel*>())
@@ -1976,12 +1955,10 @@ static void testRefinements() {
         shootWidget(fw, "session_floater");
     }
 
-    section("Glass goes with the theme it was turned on for; a theme switch repaints at once");
+    section("each theme has its own glass; a theme switch repaints at once");
     auto& glass = Glass::instance();
     auto& th = Theme::instance();
     const QString wasTheme = th.currentId();
-    const GlassSettings wasGlass = glass.settings();
-    const QStringList wasList = Paths::settings().value("glass/themes").toStringList();
     QString a, b;
     for (const Palette& t : th.themes()) {
         if (t.id == wasTheme) continue;
@@ -1989,13 +1966,16 @@ static void testRefinements() {
         else if (b.isEmpty()) b = t.id;
     }
     CHECK(!a.isEmpty() && !b.isEmpty());
-    Paths::settings().setValue("glass/themes", QStringList{});
+    const GlassSettings wasA = GlassSettings::forTheme(a), wasB = GlassSettings::forTheme(b);
+    GlassSettings::defaults().saveFor(a);
+    GlassSettings::defaults().saveFor(b);
     th.setTheme(a);
     CHECK(!glass.active());
     GlassSettings g = glass.settings();
     g.enabled = true;
+    g.use(GlassSettings::looks()[2]);
     glass.setSettings(g);
-    CHECK(glass.active() && glass.onFor(a) && !glass.onFor(b) && Paths::settings().value("glass/themes").toStringList() == QStringList{a});
+    CHECK(glass.active() && glass.onFor(a) && !glass.onFor(b) && GlassSettings::forTheme(a) == g);
     th.setTheme(b);
     wait(80);
     auto solid = [](QColor c) { c.setAlpha(255); return c; };
@@ -2004,18 +1984,16 @@ static void testRefinements() {
     CHECK(th.currentId() == b && Theme::p().id == b);
     th.setTheme(a);
     wait(80);
-    CHECK(glass.active() && th.currentId() == a);
-    glass.carryTo("shhh-test-custom");
-    CHECK(glass.onFor("shhh-test-custom"));
-    th.setTheme(b);
-    glass.carryTo("shhh-test-custom");
-    CHECK(!glass.onFor("shhh-test-custom") && !glass.active());
+    CHECK(glass.active() && th.currentId() == a && glass.settings() == g);
+    glass.copyTo(a, "shhh-test-custom");
+    CHECK(glass.onFor("shhh-test-custom") && GlassSettings::forTheme("shhh-test-custom") == g);
+    glass.forget("shhh-test-custom");
+    CHECK(!glass.onFor("shhh-test-custom") && glass.active());
     CHECK(!fw || (fw->isVisible() && ap.state() == Autoplayer::State::Active));
-    Paths::settings().setValue("glass/themes", wasList);
+    wasA.saveFor(a);
+    wasB.saveFor(b);
     th.setTheme(wasTheme);
-    glass.followTheme(wasTheme);
-    glass.setSettings(wasGlass);
-    th.setTheme(wasTheme);
+    CHECK(glass.settings() == GlassSettings::forTheme(wasTheme));
 
     section("88 Keys on one sheet: a box in Sheets › Details");
     floaters.closeAll();

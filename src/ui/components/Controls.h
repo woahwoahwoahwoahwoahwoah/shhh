@@ -86,6 +86,7 @@ class Dropdown : public Interactive {
     Q_OBJECT
 public:
     Dropdown(const QStringList& options, const QString& current = {}, const QString& icon = {}, QWidget* parent = nullptr);
+    QSize minimumSizeHint() const override;
     QString current() const { return m_current; }
     int currentIndex() const { return int(m_options.indexOf(m_current)); }
     QStringList options() const { return m_options; }
@@ -154,6 +155,8 @@ public:
     void setStretch(bool on);
     int besideWidth() const { return m_segW * int(m_options.size()) + 6; }
     int stackedWidth() const { return m_segW + 6; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 signals:
     void changed(int index);
 protected:
@@ -162,8 +165,10 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void leaveEvent(QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
+    void focusInEvent(QFocusEvent* e) override;
     bool event(QEvent* e) override;
 private:
+    bool m_byKeys = false;
     int at(QPointF pos) const;
     QRectF segment(double i) const;
     double segmentWidth() const;
@@ -225,6 +230,8 @@ public:
     void setStep(int step);
     void setSpecialValueText(const QString& text);
     void setDecimals(int decimals);
+    void setSigned(bool on);
+    void setValueOnly();
     QSpinBox* spin() const { return m_spin; }
 signals:
     void valueChanged(int value);
@@ -239,6 +246,7 @@ private:
     IconButton* m_down;
     IconButton* m_up;
     bool m_focus = false;
+    bool m_valueOnly = false;
 };
 
 class ValueControl : public QWidget {
@@ -250,6 +258,7 @@ public:
     int value() const;
     void setValue(int v, bool notify = false);
     void setSpecialValueText(const QString& text);
+    void setHeading(QWidget* heading);
     Slider* slider() const { return m_slider; }
     NumberField* field() const { return m_field; }
 signals:
@@ -270,6 +279,7 @@ public:
     void setDecimals(int decimals);
     void setTip(const QString& tip);
     void setStepButtons(int step, const QString& less, const QString& more);
+    void setPlainValue();
     Slider* slider() const { return m_slider; }
     QSpinBox* spin() const { return m_spin; }
 signals:
@@ -317,9 +327,12 @@ public:
     explicit ChipFlow(QWidget* parent = nullptr);
     void add(QWidget* w);
     void setSpacing(int horizontal, int vertical = 8) { m_hSpacing = horizontal; m_vSpacing = vertical; updateGeometry(); arrange(width(), true); }
+    void setOneRowHint(bool on) { m_oneRow = on; updateGeometry(); }
+    void setLastAtRight(bool on) { m_lastRight = on; arrange(width(), true); }
+    int count() const { return int(m_items.size()); }
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int w) const override { return arrange(w, false); }
-    QSize sizeHint() const override { return {600, arrange(600, false)}; }
+    QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 protected:
     void resizeEvent(QResizeEvent* e) override;
@@ -329,6 +342,8 @@ private:
     int arrange(int width, bool apply) const;
     QVector<QWidget*> m_items;
     int m_hSpacing = 8, m_vSpacing = 8;
+    bool m_oneRow = false;
+    bool m_lastRight = false;
 };
 
 class LogoMark : public QWidget {
@@ -351,6 +366,9 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
     void setFill(bool on) { m_fill = on; place(); }
+    void setDense(bool on);
+    void setTips(const QStringList& tips) { m_tips = tips; }
+    QString tip(int i) const { return m_tips.value(i); }
 signals:
     void changed(int index);
 protected:
@@ -360,11 +378,15 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void leaveEvent(QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
+    void focusInEvent(QFocusEvent* e) override;
+    bool event(QEvent* e) override;
 private:
+    bool m_byKeys = false;
     int at(double x) const;
     void place();
+    int m_px = 13, m_pad = 24;
     bool m_fill = false;
-    QStringList m_tabs;
+    QStringList m_tabs, m_tips;
     QVector<int> m_x, m_w;
     int m_index;
     double m_line;
@@ -395,6 +417,7 @@ public:
     void setKeyName(const QString& name) { m_name = name; updateGeometry(); update(); }
     QString keyName() const { return m_name; }
     void setCombos(bool on) { m_combos = on; }
+    void setBrief(bool on) { m_brief = on; update(); }
     bool recording() const { return m_recording; }
     void startRecording() { setRecording(true); }
     QSize sizeHint() const override { return {150, 32}; }
@@ -413,10 +436,13 @@ private:
     void setRecording(bool on);
     QString m_name;
     bool m_clearable;
+    bool m_brief = false;
     bool m_combos = false;
     bool m_recording = false;
     Qt::KeyboardModifiers m_live;
 };
+
+bool plainControls(const QWidget* w);
 
 QLabel* makeLabel(const QString& text, int px = 13, QFont::Weight w = QFont::Normal, const char* tone = "1",
                   bool wrap = false, bool display = false, double spacing = 0.0);

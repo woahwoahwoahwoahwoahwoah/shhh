@@ -25,6 +25,7 @@ private:
     IconButton* m_recent;
     IconButton* m_layouts;
     IconButton* m_pin;
+    IconButton* m_compact;
     IconButton* m_help;
     IconButton* m_settings;
     Avatar* m_avatar;

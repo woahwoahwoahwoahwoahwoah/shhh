@@ -58,6 +58,7 @@ class Stitcher {
   public:
     explicit Stitcher(bool ablation) : ablation(ablation) {}
     void add(Notes notes, double offset);
+    Notes soFar() const;
     Notes finish();
 };
 struct ValidationStats {

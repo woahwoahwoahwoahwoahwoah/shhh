@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QVector>
 #include <atomic>
+#include <functional>
 
 class QThread;
 
@@ -32,6 +33,9 @@ public:
     qint64 elapsedMs() const { return m_clock.isValid() ? (m_running ? m_clock.elapsed() : m_elapsed) : 0; }
     QString path() const { return m_path; }
     bool isAgain() const { return m_again; }
+    void followDraft(bool on) { m_watched = on; }
+    QString draft() const;
+    int draftNotes() const;
 
     const Record& record() const { return m_record; }
     const Transcription& transcription() const { return m_result; }
@@ -52,6 +56,8 @@ protected:
     void fail(int step, const QString& why);
     void succeed(Transcription&& t);
     bool keep(int step, const Transcription& t);
+    bool wantsDraft() const;
+    void showDraft(const std::function<QVector<Note>()>& find);
 
     Store& m_store;
     QString m_path;
@@ -79,6 +85,11 @@ private:
     QElapsedTimer m_clock;
     qint64 m_elapsed = 0;
     QElapsedTimer m_lastNotify;
+    std::atomic_bool m_watched{false};
+    QString m_draft;
+    int m_draftNotes = 0;
+    QElapsedTimer m_drafted;
+    qint64 m_draftWait = 0;
 };
 
 QString beatText(const Beats& b);

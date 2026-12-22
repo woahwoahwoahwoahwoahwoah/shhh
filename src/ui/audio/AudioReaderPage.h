@@ -10,6 +10,8 @@ public:
     AudioReaderPage();
     bool startFile(const QString& path, QString* error = nullptr) override;
     void chooseFile() override;
+    void chooseFileFrom(QWidget* host);
+    static QString formatsLine();
     bool readAgain(QString* error = nullptr);
     EngineChoice* engineChoice() const { return m_engines; }
     void setEngine(Audio::Engine e);
