@@ -13,7 +13,9 @@
 ![License](https://img.shields.io/badge/license-GNU-green)
 > **No injection.** shhh doesn't inject code into, modify, or read the memory of any app or game. It plays by sending ordinary keyboard input, the same way you'd type it.
 
-[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATOIN.md) · [Website](https://woahwoahwoahwoahwoahwoah.github.io/shhh) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
+[Main Features](#main-features) · [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md) · [Website](https://woahwoahwoahwoahwoahwoah.github.io/shhh) · [Getting started](#getting-started) · [Building](#building-from-source) · [License](#license)
+
+[![Download shhh virtual piano autoplayer](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/shhh/files/latest/download)
 
 </div>
 
@@ -53,12 +55,12 @@
 
   ### Note Configuration
 
-- Note Configuration allows you to decide how your sheet is played, allowing you to customize your pace, stripping away the robotic accuracy of a MIDI.
+- Note Configuration allows you to decide how your sheet is played, allowing you to customize your pace, stripping away the robotic accuracy of a MIDI. You can set humanization, delays, chord spread, run spacing, or custom playback profiles via the page.
 - **Timing Customization** for delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
 - **Humanization** play like a person, missed notes, tempo drifts, hesitations while still sounding beautiful.
 - **Playback profiles** (Normal, Slow, Fast or your own) set how long keys are held and how often each note is struck.
 
-<em>New to this? See <a href="DOCUMENTATION.md#humanizer">Note Configuration</a>.</em>
+<em>Theres more, See <a href="DOCUMENTATION.md#humanizer">Note Configuration</a>.</em>
 
 </td>
 </tr>
@@ -67,18 +69,20 @@
 
 ### Natural playing help
 
-- **Note Assist** puts wrong keys right: the game gets the sheet's note in place of yours, never both. Works with MIDI input devices.
+- **Note Assist** puts wrong keys right: the game gets the sheet's note in place of yours, never both. Customizable strength, intensity & tolerance, Works with MIDI input devices.
 - **Matching rules**: Force correct case, Both cases in a chord (`[oO]`), Ignore wrong notes and Either case counts.
-- **Playback History** and **Statistics** for every session.
+- **Visual feedback** on every session, wrong notes in red, mark assisted notes, mark notes you played.
+- **Either case counts / Force correct case** Shift or not, what you pressed plays. `e` or `E` count as the same note.
 
 </td>
 <td width="50%" valign="top">
 
 ### Sheets and library
 
-- **Sheets**: your own collection, with `.mid` files imported as sheets.
+- **Sheets**: your own collection, with `.mid` files imported as sheets. No need to open folders, everything is saved locally and you can import / export data within shhh.
 - **Sheet Library**: Contains over 30,000 QWERTY and MIDI sheets, sheets from the virtual piano community's public Trello boards, with search, categories, favorites and one click to play.
-- **Three editing views**: visual (drag notes on a timeline), plain text and interactive text.
+- **Three editing views**: visual (drag notes on a timeline), plain text and interactive text for sheet customization / editing.
+- **Categories** Each sheet can be categorized in it's own collection, genre and favorites. 
 
 </td>
 </tr>
@@ -87,7 +91,7 @@
 
 ### Transcribe
 
-- **MIDI Importer** turns `.mid` files into sheets, with automatic chord grouping and range folding.
+- **MIDI Importer** turns `.mid` files into playable sheets, with automatic chord grouping and range folding.
 - **PDF Transcriber** reads printed piano music, digital or scanned, into MIDI and a sheet you can check against the page.
 - **Audio Reader** turns a recording or a video's soundtrack into notes, using shhh's own native AI engine (most accurate) or the Basic Pitch engine (faster).
 - **Video Reader** reads Synthesia-style videos by watching the keys light up, and can listen to the sound as well for better accuracy.
@@ -95,11 +99,12 @@
 </td>
 <td width="50%" valign="top">
 
-### Floating Windows
+### Floating Windows (10)
 
-- Floaters are small windows that stay on top of your game, so you can see or control shhh without switching away from it. You can open several at once, such as Next note, Current sheet, Session (the Autoplayer's settings), Piano, Recorder and Transpose & octave. They are accessible via the control panel and search bar, currently 10 floaters exist.
+- Floaters are small windows that stay on top of your game, so you can see or control shhh without switching away from it. You can open several at once, such as Next note, Current sheet, Session (the Autoplayer's settings), Piano, Recorder and Transpose & octave. They are accessible via the control panel and search bar.
 - **Visual Viewer Floater**: the notes around the one playing, with playback controls, as a bar, a mini sheet or the full note view. Open as many as you like.
 - **Piano Visualizer Floater**: falling or rising notes on a 61-key piano.
+- **Sheet Library Floater**: load in a MIDI or QWERTY sheet from shhh's built in library (30k+).
 
 </td>
 </tr>
@@ -131,6 +136,7 @@
 </tr>
 </table>
 
+*Read [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md) for a full list of features.*
 
 ---
 
