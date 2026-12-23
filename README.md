@@ -44,7 +44,7 @@
 <td width="50%" valign="top">
 
 ### Autoplayer
-- A separate high-priority thread then presses each key (or sends each MIDI note) at its exact moment
+- A separate high-priority thread then presses each key (or sends each MIDI note) at its exact moment, it can play extreme Black MIDI sheets at high precision on QWERTY and MIDI playbacks
 - **Automatic** (the default): press Start and shhh plays the whole sheet, to one window or system-wide. Optional countdown, pause and resume with `\`, and jump to any note.
 - **Manual**: each press of the trigger key plays the next note or chord.
 - **Natural**: you play on your own keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
@@ -137,6 +137,11 @@
 </table>
 
 *Read [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md) for a full list of features.*
+
+
+**SHHH 0.7.2 now comes with it's own on-top compacted window, perfect if you don't want to switch back and forth**
+
+<img width="408" alt="image" src="https://github.com/user-attachments/assets/7efe31f5-f732-45b4-9449-c362c142f9b4" />
 
 ---
 
