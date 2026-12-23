@@ -322,6 +322,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     QWidget* barRight = tools;
     d->viewEdit = new SegmentedControl({"View", "Edit"}, 0);
     d->viewEdit->setObjectName("editMode");
+    d->viewEdit->setAccessibleName("View or edit");
     d->viewEdit->setToolTip("View: look and navigate, nothing changes · Edit: change notes");
     connect(d->viewEdit, &SegmentedControl::changed, this, [this](int i) { setEditing(i == 1); });
     bar->add(d->viewEdit);
@@ -353,6 +354,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     }
     d->mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(ap.mode()));
     d->mode->setObjectName("workspaceMode");
+    d->mode->setAccessibleName("Play mode");
     d->mode->setToolTip("Automatic: shhh plays the sheet · Manual: you press a key for every note (each has its own note settings) · "
                         "Natural: you play the sheet yourself and shhh follows: the notes turn as you play them");
     connect(d->mode, &SegmentedControl::changed, this, [](int i) {
@@ -361,6 +363,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     bar->add(d->mode);
     d->search = new QLineEdit;
     d->search->setPlaceholderText("Find notes, e.g. [tu] or y");
+    d->search->setAccessibleName("Find notes");
     d->search->setClearButtonEnabled(true);
     d->search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     d->search->setFixedWidth(210);
@@ -537,6 +540,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     sv->setContentsMargins(0, 0, 0, 0);
     sv->setSpacing(10);
     d->tabs = new SegmentedControl({"Note", "Sections & marks", "Diagnostics"}, 0);
+    d->tabs->setAccessibleName("Side panel");
     connect(d->tabs, &SegmentedControl::changed, this, &NoteWorkspace::showTab);
     sv->addWidget(d->tabs, 0, Qt::AlignLeft);
     auto* panel = new Card(QMargins(18, 16, 8, 16), false, 0);
@@ -1302,6 +1306,7 @@ void NoteWorkspace::Impl::buildNote() {
         const int cur = std::max(0, int(ids.indexOf(prof.id.isEmpty() && (!prof.notes.isEmpty() || !prof.groups.isEmpty()) ? QStringLiteral("\x01") : prof.id)));
         auto* pick = new Dropdown(names, names[cur], "layers");
         pick->setObjectName("delayProfile");
+        pick->setAccessibleName("Note settings profile");
         pick->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         pick->setToolTip(QStringLiteral("The per-note settings %1 playback uses for this sheet").arg(modeName()));
         QObject::connect(pick, &Dropdown::changed, q, [this, pick, ids] {
@@ -1434,6 +1439,7 @@ void NoteWorkspace::Impl::buildNote() {
     if (sel.size() == 1) {
         auto* text = new QLineEdit(doc->state().text.mid(ev.start, ev.length));
         text->setObjectName("noteText");
+        text->setAccessibleName("Notation");
         text->setToolTip("This note's notation: a key, a [chord] or a {run}. Press Enter to change it.");
         QObject::connect(text, &QLineEdit::returnPressed, q, [this, text] { q->replaceNote(text->text()); });
         auto* line = new QHBoxLayout;
@@ -1491,7 +1497,8 @@ void NoteWorkspace::Impl::buildNote() {
             if (l.index == sorted.first() && l.noteId == pl.notes[sorted.first()].id) { current = l.text; currentKind = l.kind; }
         auto* label = new QLineEdit(current);
         label->setObjectName("noteLabel");
-        label->setPlaceholderText(sel.size() > 1 ? QStringLiteral("Label notes %1–%2").arg(sorted.first() + 1).arg(sorted.last() + 1)
+        label->setAccessibleName("Label");
+        label->setPlaceholderText(sel.size() > 1 ? QStringLiteral("Label notes %1 to %2").arg(sorted.first() + 1).arg(sorted.last() + 1)
                                                  : QStringLiteral("Label this note"));
         label->setMaxLength(60);
         label->setToolTip("A name shown above the notes, e.g. Chorus. Empty removes it.");
@@ -1649,7 +1656,7 @@ void NoteWorkspace::Impl::buildNote() {
         velocity->setKeyboardTracking(false);
         field("Velocity", velocity,
               "How hard the note plays on a MIDI output: 1 is the softest, 127 the hardest. It comes before everything else: the "
-              "Session box's velocity and a MIDI sheet's own. Default: as those decide.",
+              "Session box's velocity and a MIDI sheet's own. Default: as those decide. Not used while Velocity is off in the Session box.",
               shown.velocity >= 1, [](NoteOverride& o) { o.velocity = -1; });
         QObject::connect(velocity, &QSpinBox::valueChanged, q, [setter](int v) {
             setter([v](NoteOverride& o) { o.velocity = v <= 0 ? -1 : std::min(v, 127); }, "velocity");
@@ -2320,7 +2327,7 @@ void NoteWorkspace::loopSelection() {
     const QList<int> sel = sortedSelection(d->roll->selection());
     if (sel.isEmpty() || !d->roll->playbackShown()) return;
     Autoplayer::instance().setLoop(sel.first(), sel.last());
-    toast(QStringLiteral("Looping notes %1–%2").arg(sel.first() + 1).arg(sel.last() + 1), "repeat");
+    toast(QStringLiteral("Looping notes %1 to %2").arg(sel.first() + 1).arg(sel.last() + 1), "repeat");
 }
 
 bool NoteWorkspace::selectPhrase(int index) {
@@ -2396,7 +2403,7 @@ void NoteWorkspace::Impl::buildMarks() {
             roll->setSelection(sel, first);
         });
         line->addWidget(go, 1, Qt::AlignLeft);
-        QString meta = last > first ? QStringLiteral("notes %1–%2").arg(first + 1).arg(last + 1) : QStringLiteral("note %1").arg(first + 1);
+        QString meta = last > first ? QStringLiteral("notes %1 to %2").arg(first + 1).arg(last + 1) : QStringLiteral("note %1").arg(first + 1);
         if (!l.manualHumanizer.isEmpty() || !l.autoHumanizer.isEmpty()) meta += QStringLiteral(" · own Configuration");
         line->addWidget(makeLabel(meta, 12, QFont::Normal, "3"));
         if (editing) {
@@ -2462,7 +2469,7 @@ void NoteWorkspace::Impl::buildMarks() {
     save->setToolTip(ap.hasLoop() ? "Keep this loop to use again" : "Set a loop in the Autoplayer or by right-clicking notes first");
     QObject::connect(save, &QAbstractButton::clicked, q, [this, commitState] {
         auto& a = Autoplayer::instance();
-        const auto name = Library::askText(q, "Save loop", "Name", QStringLiteral("Notes %1–%2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "Save");
+        const auto name = Library::askText(q, "Save loop", "Name", QStringLiteral("Notes %1 to %2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "Save");
         if (!name || name->isEmpty()) return;
         commitState([&](SheetState& st) { st.loops << SavedLoop{name->left(60), a.loopFirst(), a.loopLast(), a.loopCount()}; }, "loop", false);
         toast("Loop saved", "repeat");
@@ -2473,6 +2480,7 @@ void NoteWorkspace::Impl::buildMarks() {
     countLine->addWidget(makeLabel("Play the loop", 12, QFont::Medium, "2"), 1);
     auto* count = new QSpinBox;
     count->setObjectName("loopCount");
+    count->setAccessibleName("Play the loop");
     count->setRange(0, 99);
     count->setValue(ap.loopCount());
     count->setSpecialValueText("Endlessly");
@@ -2494,10 +2502,10 @@ void NoteWorkspace::Impl::buildMarks() {
             auto& a = Autoplayer::instance();
             a.setLoop(l.first, l.last);
             a.setLoopCount(l.count);
-            toast(QStringLiteral("Looping notes %1–%2").arg(l.first + 1).arg(l.last + 1), "repeat");
+            toast(QStringLiteral("Looping notes %1 to %2").arg(l.first + 1).arg(l.last + 1), "repeat");
         });
         line->addWidget(use, 1, Qt::AlignLeft);
-        line->addWidget(makeLabel(QStringLiteral("%1–%2%3").arg(l.first + 1).arg(l.last + 1).arg(l.count ? QStringLiteral(" · ×%1").arg(l.count) : QString()),
+        line->addWidget(makeLabel(QStringLiteral("%1 to %2%3").arg(l.first + 1).arg(l.last + 1).arg(l.count ? QStringLiteral(" · ×%1").arg(l.count) : QString()),
                                   12, QFont::Normal, "3"));
         auto* del = new IconButton("x", "Delete saved loop", 26, 13);
         QObject::connect(del, &QAbstractButton::clicked, q, [commitState, k] {

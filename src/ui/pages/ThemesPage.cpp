@@ -132,6 +132,7 @@ public:
         card->body()->addSpacing(14);
 
         auto* preview = new SheetEditor;
+        preview->setAccessibleName("Preview of the note colors");
         preview->setViewer(true);
         preview->setPlainText(QStringLiteral("t y u [tu] {i[op]a} | o p || a s ||||| d\n"
                                              "- f -- g --- h ----- j   &=#   ] k"));
@@ -153,6 +154,7 @@ public:
             h->setSpacing(10);
             auto* swatch = new ColorSwatch;
             swatch->setObjectName("swatch-" + SyntaxColors::key(role));
+            swatch->setAccessibleName(SyntaxColors::name(role));
             swatch->setToolTip(QStringLiteral("Change the color of %1").arg(SyntaxColors::name(role).toLower()));
             connect(swatch, &ColorSwatch::picked, this, [role](const QColor& c) { SyntaxColors::instance().setColor(role, c); });
             connect(swatch, &ColorSwatch::resetRequested, this, [role] { SyntaxColors::instance().reset(role); });

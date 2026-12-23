@@ -86,6 +86,7 @@ public:
         m_rec->setCombos(true);
         m_rec->setFixedWidth(140);
         m_rec->setObjectName(QStringLiteral("shortcut:") + id);
+        if (const AppShortcuts::Def* d = AppShortcuts::find(id)) m_rec->setAccessibleName(d->title);
         m_rec->setToolTip("Click, then press the new keys (Backspace removes it, Esc cancels)");
         row->addWidget(m_rec);
         m_reset = new IconButton("undo", "Back to the default", 32, 16);
@@ -1757,6 +1758,7 @@ void SettingsPage::rebuildRepeaterKeys() {
         layout->addWidget(name);
         auto* b = new Toggle(r.keys.isEmpty() || r.keys.contains(vk));
         b->setObjectName(QStringLiteral("repeaterKey-%1").arg(vk));
+        b->setAccessibleName(QStringLiteral("Repeat while %1 is held").arg(Keys::name(vk)));
         b->setToolTip(QStringLiteral("Holding %1 repeats").arg(Keys::name(vk)));
         connect(b, &QAbstractButton::toggled, this, [vk](bool on) {
             KeyRepeater k = Preferences::instance().keyRepeater();

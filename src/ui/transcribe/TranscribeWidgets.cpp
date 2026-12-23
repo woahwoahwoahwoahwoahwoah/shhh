@@ -1,5 +1,6 @@
 #include "TranscribeWidgets.h"
 #include "ui/Icons.h"
+#include "ui/components/Controls.h"
 #include "ui/Theme.h"
 #include "ui/Glass.h"
 
@@ -30,6 +31,7 @@ ClickLabel::ClickLabel(const QString& text, std::function<void()> onClick) : m_o
     setFont(uiFont(12));
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::StrongFocus);
+    showFocus(this, 5);
 }
 void ClickLabel::mouseReleaseEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && rect().contains(e->position().toPoint()) && m_onClick) m_onClick();

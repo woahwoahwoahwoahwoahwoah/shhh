@@ -136,6 +136,7 @@ KeyMapDialog::KeyMapDialog(QWidget* parent) : QDialog(parent) {
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new QScrollArea;
+    showFocus(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* content = new QWidget;
@@ -169,7 +170,7 @@ KeyMapDialog::KeyMapDialog(QWidget* parent) : QDialog(parent) {
         const int last = octave == 7 ? first : first + 11;
         const QString range = first == last
             ? QStringLiteral("%1   ·   %2").arg(Notation::noteName(first)).arg(Notation::keyAt(first))
-            : QStringLiteral("%1 – %2   ·   %3 … %4").arg(Notation::noteName(first), Notation::noteName(last))
+            : QStringLiteral("%1 to %2   ·   %3 … %4").arg(Notation::noteName(first), Notation::noteName(last))
                   .arg(Notation::keyAt(first)).arg(Notation::keyAt(last));
         head->addWidget(makeLabel(range, 12, QFont::Normal, "3"));
         if (octave == 4) head->addWidget(makeLabel("  ·  t is middle C", 12, QFont::Normal, "3"));

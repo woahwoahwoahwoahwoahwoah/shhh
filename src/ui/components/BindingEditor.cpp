@@ -50,6 +50,7 @@ void BindingEditor::remove(int index) {
 void BindingEditor::record() {
     m_adding = true;
     auto* rec = new KeyRecorder(false);
+    rec->setAccessibleName(Preferences::actionName(m_action));
     rec->setBrief(m_brief);
     rec->setFixedWidth(m_brief ? kBriefKey : 176);
     m_layout->addWidget(rec, 0, m_brief ? Qt::AlignVCenter : Qt::AlignLeft);
@@ -73,6 +74,7 @@ void BindingEditor::addFull(const QList<quint32>& keys) {
         auto* row = new QHBoxLayout;
         row->setSpacing(6);
         auto* rec = new KeyRecorder(false);
+        rec->setAccessibleName(what);
         rec->setKeyName(Keys::name(keys[i]));
         rec->setFixedWidth(176);
         rec->setToolTip("Click, then press a new key");
@@ -110,6 +112,7 @@ void BindingEditor::addBrief(const QList<quint32>& keys) {
         const bool last = m_action == Preferences::Action::Trigger && keys.size() == 1;
         auto* rec = new KeyRecorder(!last);
         rec->setObjectName(QStringLiteral("bind-%1-%2").arg(int(m_action)).arg(i));
+        rec->setAccessibleName(what);
         rec->setBrief(true);
         rec->setKeyName(Keys::name(keys[i]));
         rec->setFixedWidth(kBriefKey);

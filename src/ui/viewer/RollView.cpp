@@ -54,6 +54,7 @@ RollView::RollView(bool compact, QWidget* parent) : QWidget(parent), m_compact(c
     setFocusPolicy(compact ? Qt::NoFocus : Qt::StrongFocus);
     setMinimumHeight(compact ? 80 : 220);
     setAccessibleName("Sheet notes");
+    if (!compact) showFocus(this);
     m_pulse = new Tween(this, [this](double v) { m_pulseT = v; update(); }, 420);
     connect(&MidiDevices::instance(), &MidiDevices::changed, this, qOverload<>(&QWidget::update));
     connect(&Preferences::instance(), &Preferences::changed, this, qOverload<>(&QWidget::update));

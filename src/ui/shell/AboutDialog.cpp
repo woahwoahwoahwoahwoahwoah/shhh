@@ -43,6 +43,7 @@ QTextBrowser* textView(const char* name) {
     v->setStyleSheet(QStringLiteral("QTextBrowser { background: transparent; }"));
     v->document()->setDefaultStyleSheet(css());
     v->document()->setDocumentMargin(4);
+    showFocus(v);
     return v;
 }
 
@@ -228,6 +229,7 @@ QWidget* AboutDialog::guidePage() {
     v->setSpacing(10);
     m_search = new QLineEdit;
     m_search->setObjectName(QStringLiteral("helpSearch"));
+    m_search->setAccessibleName(QStringLiteral("Search the guide"));
     m_search->setPlaceholderText(QStringLiteral("Search the guide: velocity, sustain, MIDI, loop…"));
     m_search->setClearButtonEnabled(true);
     v->addWidget(m_search);
@@ -235,6 +237,7 @@ QWidget* AboutDialog::guidePage() {
     row->setSpacing(12);
     m_categories = new QListWidget;
     m_categories->setObjectName(QStringLiteral("helpCategories"));
+    m_categories->setAccessibleName(QStringLiteral("Topics"));
     m_categories->setFrameShape(QFrame::NoFrame);
     m_categories->setFixedWidth(196);
     m_categories->addItems(Guide::categories());

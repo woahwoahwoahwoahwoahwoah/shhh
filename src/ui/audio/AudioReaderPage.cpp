@@ -172,7 +172,9 @@ void AudioReaderPage::addFinding(QVBoxLayout* v) {
         auto* lowest = new Dropdown(keyNames(), noteName(m_settings.lowest));
         auto* highest = new Dropdown(keyNames(), noteName(m_settings.highest));
         lowest->setObjectName("audioLowest");
+        lowest->setAccessibleName(QStringLiteral("Lowest note"));
         highest->setObjectName("audioHighest");
+        highest->setAccessibleName(QStringLiteral("Highest note"));
         connect(lowest, &Dropdown::changed, this, [this, save, lowest, highest] {
             m_settings.lowest = kLowestMidi + lowest->currentIndex();
             if (m_settings.highest < m_settings.lowest) { m_settings.highest = m_settings.lowest; highest->setCurrent(noteName(m_settings.highest), false); }

@@ -181,6 +181,8 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     v->setSpacing(6);
     auto* head = new QHBoxLayout;
     head->setSpacing(6);
+    head->addWidget(new IconView("list", 14, "2"), 0, Qt::AlignVCenter);
+    head->addSpacing(2);
     m_title = makeLabel("Queue", 13, QFont::DemiBold, "1");
     head->addWidget(m_title);
     m_count = makeLabel("", 12, QFont::Normal, "3");
@@ -189,6 +191,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     head->addStretch();
     m_advance = new Toggle(Autoplayer::instance().queueAdvances());
     m_advance->setObjectName("queueAdvance");
+    m_advance->setAccessibleName("Auto: play the next sheet by itself");
     m_advance->setToolTip("On: when a sheet finishes, the next one in the queue starts by itself · Off: the queue waits until you press Next");
     connect(m_advance, &QAbstractButton::toggled, this, [](bool on) {
         Autoplayer::instance().setQueueAdvances(on);

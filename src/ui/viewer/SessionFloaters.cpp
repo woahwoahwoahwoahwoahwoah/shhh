@@ -758,6 +758,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     pv->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new QScrollArea;
     scroll->setObjectName("currentSheetScroll");
+    showFocus(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -769,6 +770,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     pv->addWidget(scroll);
     auto* editor = new SheetEditor;
     editor->setObjectName("currentSheetEditor");
+    editor->setAccessibleName("Sheet text");
     editor->followOctaveMarks([editor] { return OctaveMarks::forStored(editor->toPlainText(), SheetDocument::live().state().timing, OctaveMarks::Context::current()); });
     editor->setPlaceholderText(QStringLiteral("The sheet's notes, e.g.  [tu] u i o | o i u y"));
     editor->setStyleSheet(QStringLiteral("QPlainTextEdit, QPlainTextEdit:hover, QPlainTextEdit:focus { background: transparent; border: none; padding: 6px 8px; }"));

@@ -1,4 +1,5 @@
 #include "Containers.h"
+#include "Access.h"
 #include "ui/Glass.h"
 #include <QHBoxLayout>
 #include "Controls.h"
@@ -119,8 +120,8 @@ void Tag::paintEvent(QPaintEvent*) {
     default: break;
     }
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    if (c.isValid()) roundRect(p, r, 6, withAlpha(c, 0.10), withAlpha(c, 0.22));
-    else { c = t.text2; roundRect(p, r, 6, controlFill(t.raised, this), t.borderStrong); }
+    if (c.isValid()) roundRect(p, r, 5, withAlpha(c, t.dark ? 0.14 : 0.12));
+    else { c = t.text2; roundRect(p, r, 5, withAlpha(t.text, t.dark ? 0.08 : 0.06)); }
     double x = 8;
     if (m_dot) {
         p.setPen(Qt::NoPen);
@@ -151,8 +152,8 @@ void Kbd::paintEvent(QPaintEvent*) {
     double x = 0.5;
     for (int i = 0; i < m_keys.size(); ++i) {
         const QRectF r(x, 0.5, m_widths[i] - 1, height() - 1);
-        roundRect(p, r, 4.5, controlFill(t.raised, this), t.borderStrong);
-        p.setPen(t.text3);
+        roundRect(p, r, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
+        p.setPen(t.text2);
         p.drawText(r, Qt::AlignCenter, m_keys[i]);
         x += m_widths[i] + 3;
     }
@@ -300,6 +301,8 @@ void ResponsiveGrid::resizeEvent(QResizeEvent* e) {
 }
 
 static constexpr int kSettle = 16;
+
+SteadyScroll::SteadyScroll(QWidget* parent) : QScrollArea(parent) { setFocusPolicy(Qt::ClickFocus); }
 
 bool SteadyScroll::eventFilter(QObject* o, QEvent* e) {
     if (o != widget() || e->type() != QEvent::Resize) return QScrollArea::eventFilter(o, e);
@@ -473,38 +476,14 @@ void ResponsiveRow::updateDirection() {
     emit directionChanged(d == QBoxLayout::LeftToRight);
 }
 
-namespace {
-class GlowTile : public QWidget {
-public:
-    explicit GlowTile(const QString& icon) : m_icon(icon) { setFixedSize(88, 88); }
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const Palette& t = Theme::p();
-        const QColor ring = t.dark ? QColor(Qt::white) : QColor(Qt::black);
-        for (int i = 0; i < 2; ++i) {
-            const double inset = 4 + i * 14;
-            p.setPen(QPen(withAlpha(ring, i == 0 ? 0.05 : 0.08), 1));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(QRectF(inset, inset, 88 - 2 * inset, 88 - 2 * inset), 16 - i * 3, 16 - i * 3);
-        }
-        roundRect(p, QRectF(26.5, 26.5, 35, 35), 10, controlFill(t.raised, this), t.borderStrong);
-        Icons::draw(p, m_icon, t.accent, 35, 35, 18);
-    }
-private:
-    QString m_icon;
-};
-}
-
 EmptyState::EmptyState(const QString& icon, const QString& title, const QString& description,
                        const QList<QWidget*>& actions, QWidget* parent)
     : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(24, 40, 24, 40);
     v->setSpacing(0);
-    v->addWidget(new GlowTile(icon), 0, Qt::AlignHCenter);
-    v->addSpacing(20);
+    v->addWidget(new IconView(icon, 26, "3"), 0, Qt::AlignHCenter);
+    v->addSpacing(14);
     auto* t = makeLabel(title, 16, QFont::DemiBold, "1", false, true);
     t->setAlignment(Qt::AlignCenter);
     v->addWidget(t);
@@ -574,7 +553,12 @@ public:
         m_name->setFont(uiFont(13, QFont::Medium));
     }
     void setOpen(bool open) { m_chevron->setIcon(open ? "chevron-down" : "chevron-right"); }
-    void setFoldable(bool on) { m_chevron->setVisible(on); setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor); setEnabled(true); }
+    void setFoldable(bool on) {
+        m_chevron->setVisible(on);
+        setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setFocusPolicy(on ? Qt::TabFocus : Qt::NoFocus);
+        setEnabled(true);
+    }
     QSize sizeHint() const override { return layout()->sizeHint(); }
     QSize minimumSizeHint() const override { return layout()->minimumSize(); }
     bool hasHeightForWidth() const override { return layout()->hasHeightForWidth(); }
@@ -585,8 +569,8 @@ protected:
         QPainter p(this);
         begin(p);
         const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        if (!m_bare) roundRect(p, r, 9, withAlpha(Theme::p().hover, 0.55 * m_hover));
-        drawFocus(p, r, 9);
+        if (!m_bare) roundRect(p, r, 8, withAlpha(Theme::p().hover, 0.55 * m_hover));
+        drawFocus(p, r, 8);
     }
 private:
     bool m_bare = false;
@@ -675,10 +659,10 @@ void Panel::paintEvent(QPaintEvent*) {
         return;
     }
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    Glass::instance().paint(p, this, r, 12, t.panel, t.border, Glass::Layer::Card);
+    Glass::instance().paint(p, this, r, 10, t.panel, t.border, Glass::Layer::Card);
     if (t.edgeLight > 0) {
         p.setClipRect(QRectF(0, 0, width(), 8));
-        roundRect(p, r, 12, QColor(), withAlpha(Qt::white, t.edgeLight));
+        roundRect(p, r, 10, QColor(), withAlpha(Qt::white, t.edgeLight));
         p.setClipping(false);
     }
     if (m_expanded && m_content->isVisible() && m_content->height() > 4)
@@ -722,6 +706,7 @@ ControlRow::ControlRow(const QString& title, const QString& description, QWidget
     h->addLayout(text, 1);
     h->addWidget(control, 0, Qt::AlignVCenter);
     if (description.isEmpty()) m_description->hide();
+    nameControl(control, title);
 }
 
 namespace { constexpr int kRowText = 170; }
@@ -818,11 +803,11 @@ BriefRow::BriefRow(const QString& title, const QString& description, QWidget* co
     if (description.isEmpty()) m_text->hide();
     words->setToolTip(tip);
     if (control->accessibleName().isEmpty()) control->setAccessibleName(title);
+    nameControl(control, title);
     if (auto* value = qobject_cast<ValueControl*>(control)) {
         auto* whole = new QVBoxLayout(this);
         whole->setContentsMargins(0, 10, 0, 7);
         value->setHeading(words);
-        value->slider()->setAccessibleName(title);
         whole->addWidget(value);
         return;
     }
@@ -901,7 +886,7 @@ BriefRow* RowBox::add(const QString& title, const QString& description, QWidget*
     return row;
 }
 
-FieldGroup::FieldGroup(const QString& title, const QString& subtitle, QWidget* parent) : QFrame(parent) {
+FieldGroup::FieldGroup(const QString& title, const QString& icon, const QString& subtitle, QWidget* parent) : QFrame(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(14, 11, 14, 3);
     v->setSpacing(9);
@@ -916,6 +901,16 @@ FieldGroup::FieldGroup(const QString& title, const QString& subtitle, QWidget* p
     words->addWidget(m_title);
     words->addWidget(m_subtitle);
     if (subtitle.isEmpty()) m_subtitle->hide();
+    if (!icon.isEmpty()) {
+        constexpr int kIcon = 14;
+        const bool centered = subtitle.isEmpty();
+        auto* view = new IconView(icon, kIcon, "2");
+        view->setObjectName("groupIcon");
+        auto* mark = new QVBoxLayout;
+        mark->setContentsMargins(0, centered ? 0 : std::max(0, (m_title->sizeHint().height() - kIcon + 1) / 2), 2, 0);
+        mark->addWidget(view, 0, centered ? Qt::AlignVCenter : Qt::AlignTop);
+        m_head->addLayout(mark);
+    }
     m_head->addLayout(words, 1);
     if (title.isEmpty()) m_title->hide();
     else v->addLayout(m_head);
@@ -954,5 +949,5 @@ void FieldGroup::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
-    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, withAlpha(Qt::black, t.dark ? 0.09 : 0.025), t.border);
+    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(Qt::black, t.dark ? 0.09 : 0.025), t.border);
 }

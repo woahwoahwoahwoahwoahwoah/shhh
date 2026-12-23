@@ -134,9 +134,11 @@ QStringList pickSheets(QWidget* parent, const Collection& c) {
                                           "nothing is copied.").arg(c.name), 13, QFont::Normal, "2", true));
     auto* search = new QLineEdit;
     search->setPlaceholderText("Search sheets");
+    search->setAccessibleName("Search sheets");
     search->setClearButtonEnabled(true);
     v->addWidget(search);
     auto* scroll = new QScrollArea;
+    scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* listHost = new QWidget;
@@ -191,6 +193,7 @@ CollectionsPage::CollectionsPage()
     m_search = new QLineEdit;
     m_search->setObjectName("collectionSearch");
     m_search->setPlaceholderText("Search collections and the sheets in them, by name, author or tag");
+    m_search->setAccessibleName("Search collections");
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Icons::icon("search", Theme::p().text2, 18), QLineEdit::LeadingPosition);
     m_search->setFont(uiFont(15));

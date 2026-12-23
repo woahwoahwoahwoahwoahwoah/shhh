@@ -570,7 +570,7 @@ void MidiDevices::releaseAll() {
 int MidiDevices::strike(qint64 nowUs) { return speedVelocity.load() ? m_speed.strike(nowUs) : defaultVelocity.load(); }
 
 void MidiDevices::setSpeed(const Velocity::Settings& s) {
-    const bool on = s.mode == Velocity::Mode::Speed;
+    const bool on = s.on && s.mode == Velocity::Mode::Speed;
     auto apply = [this, s, on] { m_speed.configure(s); if (!on) m_speed.reset(); speedVelocity = on; };
     if (PlaybackThread::instance().onThread()) apply();
     else PlaybackThread::instance().post(apply);

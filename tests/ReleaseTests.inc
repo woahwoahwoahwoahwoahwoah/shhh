@@ -542,8 +542,8 @@ static void testReleaseClear(MainWindow& window) {
 }
 
 static void testNoLongDashes() {
-    section("No long dash between words: help, What's New, the manual and the source");
-    const QChar dash(0x2014);
+    section("No long dash or en dash: help, What's New, the manual and the source");
+    const QRegularExpression dash(QStringLiteral("[\\x{2013}\\x{2014}]"));
     for (const Guide::Topic& t : Guide::topics()) CHECK(!t.title.contains(dash) && !t.body.contains(dash));
     for (const Guide::Release& r : Guide::changelog())
         for (const QString& item : r.features + r.improvements + r.design + r.fixes + r.stability) CHECK(!item.contains(dash));
@@ -552,20 +552,202 @@ static void testNoLongDashes() {
         QFile f(path);
         if (f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()).contains(dash)) found << path;
     };
-    for (const char* file : {"README.md", "update.md", "DOCUMENTATION.md", "docs/MANUAL.md", "cmake/NOTICE-engines.txt", "website/index.html",
+    for (const char* file : {"README.md", "update.md", "DOCUMENTATION.md", "cmake/NOTICE-engines.txt", "website/index.html",
                              "third_party/audiveris-5.11.0/NOTICE.txt", "third_party/basic-pitch-0.4.0/NOTICE.txt", "tests/data/transcribe/tempo-marks.ly"})
         look(QStringLiteral(SHHH_SOURCE_DIR "/") + QLatin1String(file));
-    QDirIterator it(QStringLiteral(SHHH_SOURCE_DIR "/src"), {"*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
     int files = 0;
-    while (it.hasNext()) { look(it.next()); ++files; }
+    for (const char* folder : {"/src", "/tests"}) {
+        QDirIterator it(QStringLiteral(SHHH_SOURCE_DIR) + QLatin1String(folder), {"*.cpp", "*.h", "*.inc"}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) { look(it.next()); ++files; }
+    }
     CHECK(files > 100 && found.isEmpty());
     for (const QString& f : std::as_const(found)) std::printf("  FAILINFO %s\n", qPrintable(f));
+}
+
+static double strongestMark(const QImage& before, const QImage& after) {
+    double best = 1;
+    for (int y = 0; y < before.height(); ++y)
+        for (int x = 0; x < before.width(); ++x)
+            if (before.pixel(x, y) != after.pixel(x, y)) best = std::max(best, Theme::contrast(before.pixelColor(x, y), after.pixelColor(x, y)));
+    return best;
+}
+
+static void testVisibleMarks() {
+    section("Focus marks, switches and status colors are easy to see in every theme");
+    auto& themes = Theme::instance();
+    const QString was = themes.currentId();
+    for (const char* id : {"midnight", "onyx", "white"}) {
+        themes.setTheme(id);
+        const Palette& t = Theme::p();
+        for (const QColor& ground : {t.panel, t.accent}) {
+            QImage before(120, 40, QImage::Format_RGB32);
+            before.fill(ground);
+            QImage after = before;
+            QPainter p(&after);
+            p.setRenderHint(QPainter::Antialiasing);
+            focusRing(p, QRectF(0.5, 0.5, 119, 39), 7, ground == t.accent ? t.accent : QColor());
+            p.end();
+            CHECK(strongestMark(before, after) >= 3.0);
+        }
+        for (const QColor& c : {t.success, t.warning, t.danger, t.info})
+            for (const QColor& under : {t.sheet, t.panel, t.raised}) {
+                CHECK(Theme::contrast(c, under) >= 4.5);
+                CHECK(Theme::contrast(c, mix(under, c, t.dark ? 0.14 : 0.12)) >= 4.5);
+            }
+        QWidget host;
+        host.setAutoFillBackground(true);
+        QPalette pal;
+        pal.setColor(QPalette::Window, t.panel);
+        host.setPalette(pal);
+        auto* column = new QVBoxLayout(&host);
+        auto* off = new Toggle(false);
+        auto* start = new Button("Start", {}, Button::Primary);
+        auto* chip = new Chip("Chip", {});
+        chip->setChecked(true);
+        auto* tabs = new TabBar({"One", "Two"}, 0);
+        auto* recorder = new KeyRecorder(true);
+        recorder->setKeyName("F9");
+        for (QWidget* w : std::initializer_list<QWidget*>{off, start, chip, tabs, recorder}) column->addWidget(w);
+        host.resize(260, 260);
+        host.show();
+        host.activateWindow();
+        wait(120);
+        auto shot = [&](QWidget* w) { return host.grab(QRect(w->mapTo(&host, QPoint(0, 0)), w->size())).toImage().convertToFormat(QImage::Format_RGB32); };
+        QImage empty = shot(off);
+        empty.fill(t.panel);
+        CHECK(strongestMark(empty, shot(off)) >= 3.0);
+        if (host.isActiveWindow())
+            for (QWidget* w : std::initializer_list<QWidget*>{off, start, chip, tabs, recorder}) {
+                w->setFocus(Qt::TabFocusReason);
+                const QImage lit = shot(w);
+                w->clearFocus();
+                CHECK(strongestMark(shot(w), lit) >= 3.0);
+            }
+    }
+    themes.setTheme(was);
+    Palette pale = *themes.find("white");
+    pale.success = QColor("#7FC8A0");
+    const auto issues = Theme::contrastIssues(pale);
+    CHECK(issues.size() == 1 && issues.value(0).what.contains("Success") && issues.value(0).ratio < 4.5);
+    const Palette fixed = Theme::fixContrast(pale);
+    CHECK(Theme::contrastIssues(fixed).isEmpty() && fixed.warning == pale.warning && fixed.success != pale.success);
+}
+
+static void testScreenReaderControls() {
+    section("Screen readers get a role, a name, a value and actions from every shared control");
+    auto access = [](QWidget* w) { return QAccessible::queryAccessibleInterface(w); };
+    {
+        SegmentedControl modes({"Automatic", "Manual", "Natural"}, 0);
+        modes.setAccessibleName("Play mode");
+        modes.setOptionTips({"By itself", "By your keys", "By you"});
+        auto* a = access(&modes);
+        CHECK(a && a->role() == QAccessible::Grouping && a->text(QAccessible::Name) == "Play mode" && a->text(QAccessible::Value) == "Automatic");
+        CHECK_EQ(a->childCount(), 3);
+        auto* second = a->child(1);
+        CHECK(second && second == a->child(1) && a->indexOfChild(second) == 1 && !a->child(3) && !a->child(-1));
+        CHECK(second->role() == QAccessible::RadioButton && second->text(QAccessible::Name) == "Manual" && second->text(QAccessible::Description) == "By your keys");
+        CHECK(second->parent() == a && second->state().checkable && !second->state().checked);
+        CHECK(!second->rect().isEmpty() && !second->rect().intersects(a->child(0)->rect().adjusted(1, 1, -1, -1)));
+        int told = -1;
+        QObject::connect(&modes, &SegmentedControl::changed, [&](int i) { told = i; });
+        second->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        CHECK(told == 1 && modes.index() == 1 && second->state().checked && a->text(QAccessible::Value) == "Manual");
+        auto* pick = a->selectionInterface();
+        CHECK(pick && pick->selectedItemCount() == 1 && pick->selectedItem(0) == second && pick->select(a->child(2)) && modes.index() == 2);
+        modes.setEnabled(false);
+        CHECK(!pick->select(a->child(0)) && modes.index() == 2 && a->child(0)->state().disabled);
+    }
+    {
+        TabBar tabs({"Playing", "Sound"}, 0);
+        auto* a = access(&tabs);
+        CHECK(a && a->role() == QAccessible::PageTabList && a->childCount() == 2 && a->child(0)->role() == QAccessible::PageTab);
+        CHECK(a->child(0)->state().selected && !a->child(1)->state().selected && a->selectionInterface()->select(a->child(1)) && tabs.index() == 1);
+    }
+    {
+        Slider speed(10, 200, 100, 25);
+        speed.setAccessibleName("Speed");
+        speed.setSnap(5);
+        auto* a = access(&speed);
+        auto* v = a ? a->valueInterface() : nullptr;
+        CHECK(v && a->role() == QAccessible::Slider && v->currentValue().toInt() == 100 && v->minimumValue().toInt() == 10 && v->maximumValue().toInt() == 200);
+        int settled = 0;
+        QObject::connect(&speed, &Slider::committed, [&](int now) { settled = now; });
+        v->setCurrentValue(150);
+        CHECK(speed.value() == 150 && settled == 150 && a->text(QAccessible::Value) == "150");
+        a->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
+        CHECK(speed.value() == 155 && settled == 155);
+        v->setCurrentValue(900);
+        CHECK(speed.value() == 200);
+    }
+    {
+        Dropdown sort({"Name", "Newest"}, "Name");
+        sort.setAccessibleName("Sort by");
+        auto* a = access(&sort);
+        CHECK(a && a->role() == QAccessible::ComboBox && a->text(QAccessible::Name) == "Sort by" && a->text(QAccessible::Value) == "Name");
+        CHECK(a->state().expandable && a->state().collapsed && a->actionInterface()->actionNames().contains(QAccessibleActionInterface::showMenuAction()));
+        QString told;
+        QObject::connect(&sort, &Dropdown::changed, [&](const QString& s) { told = s; });
+        a->setText(QAccessible::Value, "Newest");
+        CHECK(told == "Newest" && a->text(QAccessible::Value) == "Newest");
+        a->setText(QAccessible::Value, "Nothing like it");
+        CHECK(sort.current() == "Newest");
+    }
+    {
+        KeyRecorder key(true);
+        key.setAccessibleName("Stop");
+        auto* a = access(&key);
+        CHECK(a && a->role() == QAccessible::Button && a->text(QAccessible::Name) == "Stop: no key");
+        key.setKeyName("F9");
+        CHECK(a->text(QAccessible::Name) == "Stop: F9");
+    }
+    {
+        auto* chord = new ValueControl(0, 200, 30, 30, " ms");
+        ControlRow row("Chord window", {}, chord);
+        CHECK(chord->slider()->accessibleName() == "Chord window" && chord->field()->spin()->accessibleName() == "Chord window");
+        auto* on = new Toggle(true);
+        SettingRow setting("Loop", "Start again", on);
+        auto* a = access(on);
+        CHECK(a && a->text(QAccessible::Name) == "Loop" && a->state().checkable && a->state().checked);
+        auto* named = new Toggle(false);
+        named->setAccessibleName("Its own name");
+        ControlRow kept("Another", {}, named);
+        CHECK(named->accessibleName() == "Its own name");
+    }
+}
+
+static void testEveryPageReadable(MainWindow& window) {
+    section("Every page: each control has a name, and Tab never stops on a scroll area");
+    const QString was = window.current();
+    for (const QString& key : MainWindow::pageOrder()) {
+        window.go(key, false);
+        wait(80);
+    }
+    int seen = 0;
+    QStringList unnamed, stops;
+    for (QWidget* w : window.findChildren<QWidget*>()) {
+        if (auto* area = qobject_cast<QScrollArea*>(w); area && (area->focusPolicy() & Qt::TabFocus) && area->objectName() != QLatin1String("pdfScroll")) stops << area->objectName();
+        if (qobject_cast<QLineEdit*>(w) && qobject_cast<QAbstractSpinBox*>(w->parentWidget())) continue;
+        if (!qobject_cast<QAbstractButton*>(w) && !qobject_cast<QAbstractSpinBox*>(w) && !qobject_cast<QLineEdit*>(w) && !qobject_cast<QPlainTextEdit*>(w)
+            && !qobject_cast<SegmentedControl*>(w) && !qobject_cast<TabBar*>(w) && !qobject_cast<Slider*>(w)) continue;
+        if (auto* b = qobject_cast<Button*>(w); b && b->text().isEmpty() && !b->isVisibleTo(&window)) continue;
+        ++seen;
+        auto* a = QAccessible::queryAccessibleInterface(w);
+        if (!a || a->role() == QAccessible::Client || a->text(QAccessible::Name).trimmed().isEmpty() || (qobject_cast<KeyRecorder*>(w) && w->accessibleName().isEmpty()))
+            unnamed << QString::fromLatin1(w->metaObject()->className()) + QLatin1Char('#') + w->objectName() + QLatin1Char(' ') + w->toolTip().left(40);
+    }
+    CHECK(seen > 300 && unnamed.isEmpty() && stops.isEmpty());
+    for (const QString& s : std::as_const(unnamed)) std::printf("  FAILINFO no name: %s\n", qPrintable(s));
+    for (const QString& s : std::as_const(stops)) std::printf("  FAILINFO Tab stops on: %s\n", qPrintable(s));
+    window.go(was, false);
+    wait(40);
 }
 
 static void testRelease(const QString& tmp) {
     Q_UNUSED(tmp);
     testNoLongDashes();
     testSliderField();
+    testVisibleMarks();
+    testScreenReaderControls();
     testReleaseFloaters();
     auto& sender = KeySender::instance();
     const bool simulated = sender.simulate;
@@ -582,6 +764,7 @@ static void testRelease(const QString& tmp) {
         testReleaseSwitch(window);
         testReleaseCollections(window);
         testReleaseClear(window);
+        testEveryPageReadable(window);
     }
     sender.sent.clear();
     sender.simulate = simulated;

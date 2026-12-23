@@ -210,7 +210,7 @@ static void testAudioCore(const QString& tmp) {
     CHECK(!decode(junk.fileName(), [](const float*, qint64) { return true; }, &cancel, nullptr, &err) && !err.isEmpty());
     CHECK(!decode(tmp + "/audio/none.wav", [](const float*, qint64) { return true; }, &cancel, nullptr, &err) && err.contains("isn't there"));
     {
-        const QString mp3 = tmp + "/audio/scale – with cover.mp3";
+        const QString mp3 = tmp + "/audio/scale " + QChar(0x2013) + " with cover.mp3";
         const bool written = writeMp3WithCover(mp3, song, rate);
         CHECK(written);
         if (written) {

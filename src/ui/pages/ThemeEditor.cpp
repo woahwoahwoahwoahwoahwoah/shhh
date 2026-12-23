@@ -6,6 +6,7 @@
 #include "ui/SheetEditor.h"
 #include "ui/SyntaxColors.h"
 #include "ui/components/ColorPicker.h"
+#include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -37,6 +38,7 @@ public:
         h->setSpacing(12);
         m_swatch = new ColorSwatch;
         m_swatch->setObjectName("token-" + key);
+        m_swatch->setAccessibleName(label);
         m_swatch->setToolTip(QStringLiteral("Choose: %1").arg(label));
         QObject::connect(m_swatch, &ColorSwatch::picked, this, [this](const QColor& c) { if (picked) picked(c); });
         QObject::connect(m_swatch, &ColorSwatch::resetRequested, this, [this] { if (reverted) reverted(); });
@@ -49,6 +51,7 @@ public:
         h->addLayout(texts, 1);
         m_hex = new QLineEdit;
         m_hex->setObjectName("hex-" + key);
+        m_hex->setAccessibleName(QStringLiteral("%1, as #RRGGBB").arg(label));
         m_hex->setFixedWidth(94);
         m_hex->setFont(sheetFont(12));
         m_hex->setAlignment(Qt::AlignCenter);
@@ -332,6 +335,7 @@ void ThemeEditor::build() {
     m_name = new QLineEdit;
     m_name->setObjectName("themeName");
     m_name->setPlaceholderText("Theme name");
+    m_name->setAccessibleName("Theme name");
     m_name->setMaxLength(40);
     m_name->setFont(uiFont(17, QFont::DemiBold));
     m_name->setMinimumWidth(100);
@@ -366,6 +370,7 @@ void ThemeEditor::build() {
     liveBox->addWidget(liveLabel);
     m_liveToggle = new Toggle(false);
     m_liveToggle->setObjectName("livePreview");
+    m_liveToggle->setAccessibleName("Live in app");
     m_liveToggle->setToolTip(liveLabel->toolTip());
     connect(m_liveToggle, &QAbstractButton::toggled, this, [this](bool on) { setLivePreview(on); });
     liveBox->addWidget(m_liveToggle);
@@ -434,6 +439,7 @@ void ThemeEditor::build() {
     auto* sectionBar = new QHBoxLayout;
     m_sections = new SegmentedControl({"Colors", "Interface", "Note colors", "Glass"}, 0);
     m_sections->setObjectName("themeSections");
+    m_sections->setAccessibleName("Part of the theme");
     connect(m_sections, &SegmentedControl::changed, this, [this](int i) { showSection(i); });
     sectionBar->addWidget(m_sections);
     sectionBar->addStretch();
@@ -512,6 +518,7 @@ void ThemeEditor::build() {
         modeCard->body()->addWidget(caption("Mode"));
         m_dark = new SegmentedControl({"Dark", "Light"}, 0);
         m_dark->setObjectName("themeBase");
+        m_dark->setAccessibleName("Dark or light");
         connect(m_dark, &SegmentedControl::changed, this, [this](int i) { setDark(i == 0); });
         m_revertDark = new IconButton("undo", "Back to the saved mode", 28, 14);
         connect(m_revertDark, &QAbstractButton::clicked, this, [this] { revert("dark"); });
@@ -523,6 +530,7 @@ void ThemeEditor::build() {
         shapeCard->body()->addWidget(caption("Shape and depth"));
         m_radius = new ValueControl(40, 160, 100, 100, "%", 40, 160, 5);
         m_radius->setObjectName("themeRadius");
+        nameControl(m_radius, "Corner roundness");
         m_radius->field()->spin()->setObjectName("themeRadiusValue");
         m_radius->setToolTip("How round corners are: cards, buttons, fields, menus, chips. 100% is shhh's own.");
         connect(m_radius, &ValueControl::valueChanged, this, [this](int v) { setRadius(v / 100.0); });
@@ -532,6 +540,7 @@ void ThemeEditor::build() {
                    m_radius, m_revertRadius);
         m_edge = new ValueControl(0, 120, 45, 45, "", 0, 120, 5);
         m_edge->setObjectName("themeEdge");
+        nameControl(m_edge, "Card edge highlight");
         m_edge->setSpecialValueText("None");
         m_edge->setToolTip("A faint light line along the top edge of cards and panels, for depth. 45 is shhh's dark default; light themes use none.");
         connect(m_edge, &ValueControl::valueChanged, this, [this](int v) { setEdgeLight(v / 1000.0); });
@@ -614,6 +623,7 @@ void ThemeEditor::build() {
     ph->addWidget(caption("Preview"), 1);
     m_compare = new SegmentedControl({"Edited", "Saved"}, 0);
     m_compare->setObjectName("previewCompare");
+    m_compare->setAccessibleName("Theme to preview");
     m_compare->setToolTip("Compare: the theme as you've changed it, or as it was saved");
     connect(m_compare, &SegmentedControl::changed, this, [this](int i) { setCompareSaved(i == 1); });
     ph->addWidget(m_compare);

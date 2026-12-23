@@ -299,6 +299,7 @@ LibraryPage::LibraryPage()
     m_search->setObjectName("librarySearch");
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumHeight(44);
+    m_search->setAccessibleName("Search the Sheet Library");
     m_search->setFont(uiFont(15));
     m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     m_typing.setSingleShot(true);
@@ -316,6 +317,7 @@ LibraryPage::LibraryPage()
 
     m_tabs = new SegmentedControl({"All sheets", "Favorites", "Recently loaded", "In my Sheets", "Sources"}, AllTab);
     m_tabs->setObjectName("libraryTabs");
+    m_tabs->setAccessibleName("Part of the library");
     m_tabs->setIcons({"grid", "star", "clock", "sheets", "layers"}, false);
     m_wideTabsWidth = m_tabs->besideWidth();
     m_tabs->setOptionTips({"Every sheet in the library", "Sheets you starred", "Sheets you loaded from the library",
@@ -345,11 +347,13 @@ LibraryPage::LibraryPage()
     filters->setSpacing(8, 8);
     m_format = new Dropdown({"Any format", "QWERTY", "MIDI"}, "Any format", "sheets");
     m_format->setObjectName("libraryFormat");
+    m_format->setAccessibleName("Format");
     m_format->setDescriptions({"Every card", "Sheets written in keys, played as they are", "Cards with a MIDI file to import"});
     connect(m_format, &Dropdown::changed, this, [this] { filtersChanged(); });
     filters->add(m_format);
     m_sort = new Dropdown({"Best match", "Title", "Newest", "Board", "Most notes"}, "Best match", "list");
     m_sort->setObjectName("librarySort");
+    m_sort->setAccessibleName("Sort by");
     connect(m_sort, &Dropdown::changed, this, [this] { filtersChanged(); });
     filters->add(m_sort);
     m_sourceChip = new Button("", "x", Button::Secondary, true);
@@ -377,6 +381,7 @@ LibraryPage::LibraryPage()
     m_grid = Paths::settings().value("library/view", "grid").toString() != QLatin1String("list");
     m_viewToggle = new SegmentedControl({"Grid", "List"}, m_grid ? 0 : 1);
     m_viewToggle->setObjectName("libraryView");
+    m_viewToggle->setAccessibleName("Grid or list");
     m_viewToggle->setIcons({"grid", "list"});
     connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 0); });
     fe->addWidget(m_viewToggle);
@@ -876,7 +881,7 @@ void LibraryPage::rebuild() {
     m_pager->setVisible(total > 0);
     m_empty->setVisible(total == 0);
     const QString noun = sources ? QStringLiteral("source") : QStringLiteral("sheet");
-    m_count->setText(m_pager->pageCount() > 1 ? QStringLiteral("%1 · %2–%3 shown").arg(plural(total, noun, noun + "s"), num(m_pager->first() + 1), num(m_pager->end()))
+    m_count->setText(m_pager->pageCount() > 1 ? QStringLiteral("%1 · %2 to %3 shown").arg(plural(total, noun, noun + "s"), num(m_pager->first() + 1), num(m_pager->end()))
                                               : plural(total, noun, noun + "s"));
     if (total == 0) {
         m_emptyAction->hide();
@@ -1191,6 +1196,7 @@ void LibraryPage::preview(const QString& id) {
     if (c.format == Format::Text || c.format == Format::Problem) {
         auto* notation = new SheetEditor;
         notation->setObjectName("previewSheet");
+        notation->setAccessibleName("Sheet text");
         notation->setViewer(true);
         notation->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         notation->setPlainText(c.extracted.sheet);
@@ -1282,6 +1288,7 @@ void LibraryPage::preview(const QString& id) {
         sh->addStretch();
         auto* scroll = new QScrollArea;
         scroll->setObjectName(board ? "previewCopies" : "previewVersions");
+        scroll->setFocusPolicy(Qt::ClickFocus);
         scroll->setWidget(strip);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
@@ -1301,6 +1308,7 @@ void LibraryPage::preview(const QString& id) {
     bv->addStretch(1);
     auto* scroller = new QScrollArea;
     scroller->setObjectName("previewScroll");
+    showFocus(scroller);
     scroller->setWidget(content);
     scroller->setWidgetResizable(true);
     scroller->setFrameShape(QFrame::NoFrame);

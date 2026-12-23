@@ -12,6 +12,7 @@
 #include "ui/Theme.h"
 #include "ui/audio/AudioRoll.h"
 #include "ui/audio/EngineChoice.h"
+#include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -92,6 +93,7 @@ ScrubBar::ScrubBar(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    showFocus(this, 6);
     setCursor(Qt::PointingHandCursor);
     setAccessibleName(QStringLiteral("Where in the video"));
 }
@@ -259,6 +261,8 @@ void VideoReaderPage::addFinding(QVBoxLayout* v) {
         for (int m = kLowestMidi; m <= kHighestMidi; ++m) names << noteName(m);
         auto* lowest = new Dropdown(names, noteName(m_settings.lowest));
         auto* highest = new Dropdown(names, noteName(m_settings.highest));
+        lowest->setAccessibleName(QStringLiteral("Lowest note"));
+        highest->setAccessibleName(QStringLiteral("Highest note"));
         connect(lowest, &Dropdown::changed, this, [this, save, lowest, highest] {
             m_settings.lowest = kLowestMidi + lowest->currentIndex();
             if (m_settings.highest < m_settings.lowest) { m_settings.highest = m_settings.lowest; highest->setCurrent(noteName(m_settings.highest), false); }
@@ -530,6 +534,7 @@ QWidget* VideoReaderPage::buildPanel() {
             g->addWidget(name);
             if (!about.isEmpty()) g->addWidget(label(about, 11, QFont::Normal, "3", true));
             g->addWidget(control);
+            nameControl(control, title);
             keys->body()->addWidget(r);
         };
         auto* pair = new QWidget;
@@ -538,9 +543,11 @@ QWidget* VideoReaderPage::buildPanel() {
         ph->setSpacing(6);
         m_first = new Dropdown(whiteNames(), QStringLiteral("A0"));
         m_first->setObjectName("videoFirstKey");
+        m_first->setAccessibleName(QStringLiteral("First key"));
         m_first->setToolTip(QStringLiteral("The lowest key in the picture"));
         m_last = new Dropdown(whiteNames(), QStringLiteral("C8"));
         m_last->setObjectName("videoLastKey");
+        m_last->setAccessibleName(QStringLiteral("Last key"));
         m_last->setToolTip(QStringLiteral("The highest key in the picture"));
         ph->addWidget(m_first);
         ph->addWidget(label(QStringLiteral("to"), 12, QFont::Normal, "3"));
@@ -924,6 +931,7 @@ void VideoReaderPage::refreshColors() {
         h->setSpacing(8);
         h->addWidget(new Swatch(r.white, r.black, r.on));
         auto* pick = new Dropdown(who, !r.on ? who.last() : who.value(std::min(r.hand, 5)));
+        pick->setAccessibleName(QStringLiteral("Whose notes this color is"));
         pick->setToolTip(hands == 1 ? QStringLiteral("All notes are in this color") : QStringLiteral("Whose notes this color is"));
         const int hand = r.hand;
         const bool on = r.on;

@@ -104,6 +104,7 @@ HistoryPage::HistoryPage()
     auto* tools = new ResponsiveRow(470, 8);
     m_search = new QLineEdit;
     m_search->setPlaceholderText("Search sheets, profiles or targets");
+    m_search->setAccessibleName("Search the history");
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) { m_query = q.trimmed(); m_limit = 100; m_rebuild.start(); });
@@ -114,6 +115,7 @@ HistoryPage::HistoryPage()
     fh->setSpacing(8);
     m_sheet = new Dropdown({"All sheets"}, "All sheets", "sheets");
     m_sheet->setToolTip("Only sessions of one sheet");
+    m_sheet->setAccessibleName("Sheet");
     connect(m_sheet, &Dropdown::changed, this, [this] {
         const int i = m_sheet->currentIndex();
         m_sheetFilter = i <= 0 ? QString() : m_sheetKeys.value(i - 1);
@@ -122,6 +124,7 @@ HistoryPage::HistoryPage()
     });
     fh->addWidget(m_sheet);
     m_sort = new Dropdown({"Newest first", "Oldest first", "Longest first"}, "Newest first", "arrow-down");
+    m_sort->setAccessibleName("Sort by");
     connect(m_sort, &Dropdown::changed, this, [this] { m_limit = 100; rebuild(); });
     fh->addWidget(m_sort);
     tools->addSide(filters);

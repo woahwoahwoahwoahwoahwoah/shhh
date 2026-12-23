@@ -815,12 +815,12 @@ QVector<Command> MainWindow::commands() {
         notifyInfo(a.loopEnabled() ? "Back to the start of the loop" : "Back to the first note", "skip-back");
     }};
     out << Command{"action:loop", "Actions", "repeat", ap.loopEnabled() ? "Turn off section loop" : "Toggle looping",
-                   ap.hasLoop() ? QStringLiteral("Notes %1–%2").arg(ap.loopFirst() + 1).arg(ap.loopLast() + 1) : QStringLiteral("From the next note to the end"),
+                   ap.hasLoop() ? QStringLiteral("Notes %1 to %2").arg(ap.loopFirst() + 1).arg(ap.loopLast() + 1) : QStringLiteral("From the next note to the end"),
                    "loop repeat section", {}, [] {
         auto& a = Autoplayer::instance();
         if (!a.total()) { notifyInfo("No sheet loaded"); return; }
         a.setLoopEnabled(!a.loopEnabled());
-        if (a.loopEnabled()) toast(QStringLiteral("Looping notes %1–%2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "repeat");
+        if (a.loopEnabled()) toast(QStringLiteral("Looping notes %1 to %2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "repeat");
         else notifyInfo("Section loop off", "repeat");
     }};
     out << Command{"action:new-sheet", "Actions", "plus", "Create new sheet", {}, "add write paste", AppShortcuts::instance().hint("newSheet"), [] { emit Bus::instance().createSheet(); }};

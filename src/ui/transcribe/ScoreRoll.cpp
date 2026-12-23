@@ -1,4 +1,5 @@
 #include "ScoreRoll.h"
+#include "ui/components/Controls.h"
 #include "ui/Theme.h"
 
 #include <QHelpEvent>
@@ -51,6 +52,7 @@ ScoreRoll::ScoreRoll(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setMinimumHeight(180);
     setAttribute(Qt::WA_OpaquePaintEvent);
+    showFocus(this);
     m_bar = new QScrollBar(Qt::Horizontal, this);
     m_bar->setFixedHeight(kBar);
     connect(m_bar, &QScrollBar::valueChanged, this, [this] { update(); });

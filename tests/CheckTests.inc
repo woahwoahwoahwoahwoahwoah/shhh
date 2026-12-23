@@ -58,7 +58,7 @@ static void testLogo() {
                 const bool inside = ink.left() >= std::floor(x) - 1 && ink.top() >= std::floor(y) - 1 && ink.right() <= std::ceil(x + s) && ink.bottom() <= std::ceil(y + s);
                 CHECK(ends && inside);
                 if (!(ends && inside))
-                    std::printf("  FAILINFO %.0f px at %.2f: ink %d,%d–%d,%d; expected %.1f,%.1f–%.1f,%.1f\n", size, dpr, ink.left(), ink.top(), ink.right() + 1, ink.bottom() + 1,
+                    std::printf("  FAILINFO %.0f px at %.2f: ink %d,%d to %d,%d; expected %.1f,%.1f to %.1f,%.1f\n", size, dpr, ink.left(), ink.top(), ink.right() + 1, ink.bottom() + 1,
                                 x + L * s, y + T * s, x + R * s, y + B * s);
             }
     {

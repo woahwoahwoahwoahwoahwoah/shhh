@@ -244,7 +244,7 @@ void holdEach(Perf* p, QVector<QVector<int>> lengths, int most) {
 QString spanText(const Perf& p) {
     int least = p.holdMs;
     for (const auto& keys : p.keyHoldMs) for (int l : keys) least = std::min(least, l);
-    return least == p.holdMs ? QStringLiteral("%1 ms").arg(p.holdMs) : QStringLiteral("%1–%2 ms").arg(least).arg(p.holdMs);
+    return least == p.holdMs ? QStringLiteral("%1 ms").arg(p.holdMs) : QStringLiteral("%1 to %2 ms").arg(least).arg(p.holdMs);
 }
 
 qint64 pressOf(const NotePlan& n, const Notation::Event& e, QChar key) {

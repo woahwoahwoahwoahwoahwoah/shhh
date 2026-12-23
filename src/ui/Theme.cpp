@@ -68,7 +68,7 @@ Palette white() {
     p.border = H("#E7E7EA"); p.borderStrong = H("#D8D8DD"); p.borderHover = H("#C2C2C9");
     p.text = H("#111113"); p.text2 = H("#54565D"); p.text3 = H("#6A6C73");
     p.accent = H("#111113"); p.onAccent = H("#FFFFFF");
-    p.success = H("#1F8F55"); p.warning = H("#A86A12"); p.danger = H("#CF3F37"); p.info = H("#2F66C4");
+    p.success = H("#176C40"); p.warning = H("#85540E"); p.danger = H("#AA332D"); p.info = H("#2A5CB1");
     p.menu = H("#FFFFFF"); p.edgeLight = 0.0;
     p.pianoKeys = H("#2F6FD6");
     return p;
@@ -109,6 +109,13 @@ QJsonObject interfaceJson(const Palette& p) {
 
 QJsonObject toJson(const Palette& p) {
     return QJsonObject{{"id", p.id}, {"name", p.name}, {"dark", p.dark}, {"colors", colorsJson(p)}, {"interface", interfaceJson(p)}};
+}
+
+struct Status { const char* name; QColor Palette::* color; };
+constexpr Status kStatus[] = {{"Success", &Palette::success}, {"Warning", &Palette::warning}, {"Danger", &Palette::danger}, {"Info", &Palette::info}};
+
+double statusContrast(const Palette& p, const QColor& c) {
+    return std::min(Theme::contrast(c, p.panel), Theme::contrast(c, mix(p.panel, c, p.dark ? 0.14 : 0.12)));
 }
 
 double luminance(const QColor& c) {
@@ -198,8 +205,8 @@ QPalette roles(const Palette& p, bool glass) {
     pal.setColor(QPalette::PlaceholderText, solid(p.text3));
     pal.setColor(QPalette::AlternateBase, solid(p.raised));
     pal.setColor(QPalette::Base, solid(p.panel));
-    pal.setColor(QPalette::Shadow, glass ? Glass::instance().tint(p.panel, Glass::Layer::Control) : solid(p.panel));
-    pal.setColor(QPalette::LinkVisited, glass ? Glass::instance().tint(p.raised, Glass::Layer::Control) : solid(p.raised));
+    pal.setColor(QPalette::Shadow, glass ? Glass::instance().tint(p.panel, Glass::Layer::Control) : solid(fieldColor(p)));
+    pal.setColor(QPalette::LinkVisited, glass ? Glass::instance().tint(p.raised, Glass::Layer::Control) : solid(fieldColor(p)));
     pal.setColor(QPalette::Light, solid(p.hover));
     pal.setColor(QPalette::Dark, p.border);
     pal.setColor(QPalette::Mid, p.borderStrong);
@@ -233,6 +240,8 @@ QColor withAlpha(QColor c, double a) {
     c.setAlphaF(float(std::clamp(a, 0.0, 1.0)));
     return c;
 }
+
+QColor fieldColor(const Palette& p) { return p.dark ? mix(p.panel, p.bg, 0.6) : p.sheet; }
 
 QFont uiFont(int px, QFont::Weight weight, bool display, double spacing) {
     static const QStringList text = {"Inter", "Segoe UI Variable Text", "Segoe UI", "Arial"};
@@ -312,6 +321,8 @@ QVector<Theme::ContrastIssue> Theme::contrastIssues(const Palette& p) {
     check(QStringLiteral("Accent on the main background"), p.accent, p.sheet, 3.0);
     check(QStringLiteral("Text on the accent"), p.onAccent, p.accent, 4.5);
     check(QStringLiteral("Selected text"), p.text, p.selection, 3.0);
+    for (const Status& s : kStatus)
+        if (const double r = statusContrast(p, p.*(s.color)); r < 4.5) out.push_back({QStringLiteral("%1 text on cards").arg(QLatin1String(s.name)), r, 4.5});
     return out;
 }
 
@@ -329,6 +340,8 @@ Palette Theme::fixContrast(Palette p) {
     lift(p.text2, {p.panel, p.bg}, 4.5);
     lift(p.text3, {p.panel}, 4.5);
     lift(p.accent, {p.sheet}, 3.0);
+    for (const Status& s : kStatus)
+        for (int i = 0; i < 40 && statusContrast(p, p.*(s.color)) < 4.5; ++i) p.*(s.color) = mix(p.*(s.color), away, 0.08);
     for (int i = 0; i < 20 && contrast(p.text, p.selection) < 3.0; ++i) p.selection = mix(p.selection, p.sheet, 0.12);
     return finish(p);
 }

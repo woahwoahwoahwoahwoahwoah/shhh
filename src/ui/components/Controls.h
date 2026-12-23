@@ -10,6 +10,7 @@
 #include <functional>
 
 class Pacer;
+class QFocusEvent;
 class QPainter;
 class QSpinBox;
 
@@ -19,6 +20,7 @@ public:
     Tween(QObject* parent, std::function<void(double)> setter, int duration = 160);
     void to(double from, double target, int duration = -1);
     bool isRunning() const { return m_anim.state() == QAbstractAnimation::Running; }
+    void stop() { m_anim.stop(); }
 signals:
     void finished();
 private:
@@ -36,7 +38,7 @@ protected:
     void leaveEvent(QEvent* e) override;
     void hideEvent(QHideEvent* e) override;
     void begin(QPainter& p) const;
-    void drawFocus(QPainter& p, const QRectF& r, double radius) const;
+    void drawFocus(QPainter& p, const QRectF& r, double radius, const QColor& under = QColor()) const;
     double m_hover = 0.0;
     Tween* m_hoverTween;
 };
@@ -95,6 +97,7 @@ public:
     void setPlaceholder(const QString& text) { m_placeholder = text; update(); }
     void setDescriptions(const QStringList& descriptions);
     void setFlat(bool on) { m_flat = on; update(); }
+    bool isOpen() const { return m_open; }
     QSize sizeHint() const override;
 signals:
     void changed(const QString& value);
@@ -110,6 +113,7 @@ private:
     QString m_placeholder;
     QFont m_font;
     bool m_flat = false;
+    bool m_open = false;
 };
 
 class Toggle : public Interactive {
@@ -150,6 +154,8 @@ public:
     void setIndex(int i, bool notify = true);
     void setIcons(const QStringList& icons, bool compact = true);
     void setOptionTips(const QStringList& tips) { m_tips = tips; }
+    QString optionTip(int i) const { return m_tips.value(i); }
+    QRect optionRect(int i) const { return segment(i).toAlignedRect(); }
     void setStacked(bool on);
     bool stacked() const { return m_stacked; }
     void setStretch(bool on);
@@ -191,9 +197,11 @@ public:
     int minimum() const { return m_min; }
     int maximum() const { return m_max; }
     void setValue(int v, bool notify = true);
+    void pick(int v);
     void setDefaultValue(int v) { m_default = v; m_hasDefault = true; update(); }
     void setRangeLabels(const QString& low, const QString& high);
     void setSnap(int every) { m_snap = std::max(1, every); }
+    int snap() const { return m_snap; }
     QSize sizeHint() const override { return {200, height()}; }
 signals:
     void valueChanged(int value);
@@ -444,9 +452,14 @@ private:
 
 bool plainControls(const QWidget* w);
 
+bool focusedByKeys(const QFocusEvent* e, bool before);
+void focusRing(QPainter& p, const QRectF& r, double radius, const QColor& under = QColor());
+void showFocus(QWidget* w, double radius = 8);
+
 QLabel* makeLabel(const QString& text, int px = 13, QFont::Weight w = QFont::Normal, const char* tone = "1",
                   bool wrap = false, bool display = false, double spacing = 0.0);
 
 void roundRect(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& border = QColor());
 QColor controlFill(const QColor& c, const QWidget* w);
 void buttonBody(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& line, double hover, const QColor& ink = QColor());
+void fieldBody(QPainter& p, const QRectF& r, double radius, const QWidget* w, double hover, const QColor& line = QColor());

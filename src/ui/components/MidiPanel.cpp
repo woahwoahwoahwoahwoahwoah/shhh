@@ -62,6 +62,7 @@ MidiPanel::MidiPanel(const QString& prefix, QWidget* parent) : QWidget(parent), 
         auto* line = new QHBoxLayout;
         line->setSpacing(6);
         list = new Dropdown({}, {}, "sound");
+        list->setAccessibleName(what);
         list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         list->setToolTip(tip);
         line->addWidget(list, 1);
@@ -247,6 +248,7 @@ VirtualMidiDialog::VirtualMidiDialog(QWidget* parent) : QDialog(parent) {
     m_name = new QLineEdit;
     m_name->setObjectName(QStringLiteral("virtualMidiName"));
     m_name->setPlaceholderText(QStringLiteral("Name, e.g. shhh Piano"));
+    m_name->setAccessibleName(QStringLiteral("Port name"));
     m_name->setMaxLength(31);
     line->addWidget(m_name, 1);
     m_create = new Button(QStringLiteral("Create"), "plus", Button::Primary, true);

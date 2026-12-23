@@ -306,14 +306,14 @@ QVector<Row> describe(const QJsonObject& c) {
     if (c.contains("pitchSmartTranspose")) add(play, "Smart Transpose", onOff(c.value("pitchSmartTranspose").toBool()));
     if (c.contains("velocity")) {
         const Velocity::Settings v = Velocity::Settings::fromJson(c.value("velocity").toObject());
-        QString what = Velocity::modeName(v.mode);
-        switch (v.mode) {
+        QString what = v.on ? Velocity::modeName(v.mode) : onOff(false);
+        if (v.on) switch (v.mode) {
         case Velocity::Mode::Constant: what += QStringLiteral(", %1").arg(v.constant); break;
-        case Velocity::Mode::Random: what += QStringLiteral(", %1–%2").arg(v.randomMin).arg(v.randomMax); break;
-        case Velocity::Mode::Dynamic: what += QStringLiteral(", %1 %2–%3").arg(Velocity::shapeName(v.shape).toLower()).arg(v.from).arg(v.to); break;
+        case Velocity::Mode::Random: what += QStringLiteral(", %1 to %2").arg(v.randomMin).arg(v.randomMax); break;
+        case Velocity::Mode::Dynamic: what += QStringLiteral(", %1 %2 to %3").arg(Velocity::shapeName(v.shape).toLower()).arg(v.from).arg(v.to); break;
         case Velocity::Mode::Curve: what += QStringLiteral(", %1 points").arg(v.curve.size()); break;
         case Velocity::Mode::Sheet: what += QStringLiteral(", %1 without its own").arg(v.constant); break;
-        case Velocity::Mode::Speed: what += QStringLiteral(", %1–%2").arg(v.speedMin).arg(v.speedMax); break;
+        case Velocity::Mode::Speed: what += QStringLiteral(", %1 to %2").arg(v.speedMin).arg(v.speedMax); break;
         }
         add(play, "MIDI velocity", what);
     }
@@ -392,7 +392,7 @@ QVector<Row> describe(const QJsonObject& c) {
         add(g, "Chord key variation", a.chordVariationMs ? QStringLiteral("up to %1 ms").arg(a.chordVariationMs) : "None");
         add(g, "Extra before runs", signedValue(a.runExtraMs, "ms"));
         add(g, "Variation", QStringLiteral("± %1 ms · ± %2%").arg(a.variationMs).arg(a.variationPercent));
-        add(g, "Shortest and longest delay", QStringLiteral("%1–%2 ms").arg(a.minDelayMs).arg(a.maxDelayMs));
+        add(g, "Shortest and longest delay", QStringLiteral("%1 to %2 ms").arg(a.minDelayMs).arg(a.maxDelayMs));
         add(g, "MIDI timing", a.useSourceTiming ? "Followed" : "Ignored");
         add(g, "Intensity", QStringLiteral("%1%").arg(a.intensity));
         add(g, "Same timing for repeated phrases", onOff(a.consistentPatterns));
@@ -414,7 +414,7 @@ QVector<Difference> compare(const QJsonObject& a, const QJsonObject& b) {
     QHash<QString, QString> bValues;
     for (const Row& r : rb) bValues.insert(key(r), r.value);
     QSet<QString> seen;
-    const QString none = QStringLiteral("–");
+    const QString none = QStringLiteral("None");
     for (const Row& r : ra) {
         const QString k = key(r);
         seen.insert(k);

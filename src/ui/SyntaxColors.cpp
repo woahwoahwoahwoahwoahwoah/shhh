@@ -44,7 +44,7 @@ QString SyntaxColors::key(SyntaxRole r) {
 
 QString SyntaxColors::name(SyntaxRole r) {
     static const char* names[] = {"Notes", "Chord brackets [ ]", "Chord notes", "Run brackets { }", "Run notes",
-                                  "Dashes – single", "Dashes – longest run", "Bar lines – single", "Bar lines – longest run",
+                                  "Dashes, single", "Dashes, longest run", "Bar lines, single", "Bar lines, longest run",
                                   "Unsupported text", "Invalid brackets"};
     return QString::fromUtf8(names[int(r)]);
 }

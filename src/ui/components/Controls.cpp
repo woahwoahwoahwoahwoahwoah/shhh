@@ -1,10 +1,12 @@
 #include "Controls.h"
+#include "Access.h"
 #include "Feedback.h"
 #include "ui/Glass.h"
 #include "ui/Icons.h"
 #include "ui/Pacer.h"
 #include "ui/Theme.h"
 
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QFontMetrics>
 #include <QKeyEvent>
@@ -53,10 +55,67 @@ bool plainControls(const QWidget* w) { return w->window()->property("plainContro
 
 namespace {
 QColor plainFill(const Palette& t, double hover = 0.0) { return withAlpha(t.text, (t.dark ? 0.06 : 0.05) + 0.04 * hover); }
-bool byKeyboard(const QFocusEvent* e) {
-    return (e->reason() == Qt::TabFocusReason || e->reason() == Qt::BacktabFocusReason) && QGuiApplication::mouseButtons() == Qt::NoButton;
+
+class FocusMark : public QWidget {
+public:
+    FocusMark(QWidget* on, double radius) : QWidget(on), m_radius(radius) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        hide();
+        on->installEventFilter(this);
+        if (auto* area = qobject_cast<QAbstractScrollArea*>(on)) area->viewport()->installEventFilter(this);
+    }
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override {
+        const bool own = o == parentWidget();
+        if (own && e->type() == QEvent::FocusIn) mark(focusedByKeys(static_cast<QFocusEvent*>(e), m_byKeys));
+        else if (own && e->type() == QEvent::FocusOut) hide();
+        else if (own && e->type() == QEvent::Resize) resize(parentWidget()->size());
+        else if (e->type() == QEvent::MouseButtonPress) mark(false);
+        return QWidget::eventFilter(o, e);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        focusRing(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_radius);
+    }
+private:
+    void mark(bool on) {
+        m_byKeys = on;
+        if (on) {
+            resize(parentWidget()->size());
+            raise();
+        }
+        setVisible(on);
+    }
+    double m_radius;
+    bool m_byKeys = false;
+};
 }
+
+bool focusedByKeys(const QFocusEvent* e, bool before) {
+    switch (e->reason()) {
+    case Qt::TabFocusReason: case Qt::BacktabFocusReason: return QGuiApplication::mouseButtons() == Qt::NoButton;
+    case Qt::ActiveWindowFocusReason: case Qt::PopupFocusReason: return before;
+    default: return false;
+    }
 }
+
+void focusRing(QPainter& p, const QRectF& r, double radius, const QColor& under) {
+    const Palette& t = Theme::p();
+    const QColor ground = under.isValid() ? under : t.panel;
+    QColor ink;
+    for (const QColor& c : {withAlpha(t.accent, 0.6), t.accent, t.onAccent, t.text}) {
+        ink = c;
+        if (Theme::contrast(mix(ground, withAlpha(c, 1.0), c.alphaF()), ground) >= 3.0) break;
+    }
+    const double in = under.isValid() ? 2.75 : 0.75;
+    const double k = std::max(0.0, radius * t.radius - (in - 0.75));
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(ink, 1.5));
+    p.drawRoundedRect(r.adjusted(in, in, -in, -in), k, k);
+}
+
+void showFocus(QWidget* w, double radius) { new FocusMark(w, radius); }
 
 QColor controlFill(const QColor& c, const QWidget* w) { return Glass::instance().surface(c, Glass::Layer::Control, w); }
 
@@ -64,6 +123,29 @@ void buttonBody(QPainter& p, const QRectF& r, double radius, const QColor& fill,
     const Glass& glass = Glass::instance();
     if (!glass.active()) { roundRect(p, r, radius, fill, line); return; }
     glass.paintPane(p, r, radius, glass.pane(fill, hover, ink), line, hover);
+}
+
+void fieldBody(QPainter& p, const QRectF& r, double radius, const QWidget* w, double hover, const QColor& line) {
+    const Palette& t = Theme::p();
+    const QColor fill = Glass::instance().active() ? controlFill(mix(t.raised, t.hover, hover), w) : mix(fieldColor(t), t.raised, 0.4 * hover);
+    roundRect(p, r, radius, fill, line.isValid() ? line : mix(t.borderStrong, t.borderHover, hover));
+}
+
+static void checkMark(QPainter& p, const QRectF& box, bool on, double hover) {
+    const Palette& t = Theme::p();
+    if (!on) {
+        roundRect(p, box, 4, Glass::instance().active() ? withAlpha(t.raised, 0.6) : fieldColor(t), mix(t.borderHover, t.text3, 0.25 + 0.45 * hover));
+        return;
+    }
+    roundRect(p, box, 4, mix(t.accent, t.dark ? Qt::black : Qt::white, 0.10 * hover));
+    const double s = box.width() / 16.0;
+    QPainterPath tick;
+    tick.moveTo(box.left() + 4.2 * s, box.top() + 8.4 * s);
+    tick.lineTo(box.left() + 7.0 * s, box.top() + 11.2 * s);
+    tick.lineTo(box.left() + 12.0 * s, box.top() + 5.2 * s);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(t.onAccent, 1.9 * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(tick);
 }
 
 Tween::Tween(QObject* parent, std::function<void(double)> setter, int duration)
@@ -115,16 +197,13 @@ void Interactive::begin(QPainter& p) const {
     if (!isEnabled()) p.setOpacity(0.4);
 }
 
-void Interactive::drawFocus(QPainter& p, const QRectF& r, double radius) const {
-    if (!hasFocus()) return;
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(withAlpha(Theme::p().accent, 0.6), 1.5));
-    p.drawRoundedRect(r.adjusted(0.75, 0.75, -0.75, -0.75), radius * Theme::p().radius, radius * Theme::p().radius);
+void Interactive::drawFocus(QPainter& p, const QRectF& r, double radius, const QColor& under) const {
+    if (hasFocus()) focusRing(p, r, radius, under);
 }
 
 Button::Button(const QString& text, const QString& icon, Variant v, bool small, QWidget* parent)
     : Interactive(parent), m_icon(icon), m_variant(v), m_height(small ? 28 : 32),
-      m_font(uiFont(small ? 12 : 13, QFont::Medium)) {
+      m_font(uiFont(small ? 12 : 13, v == Primary ? QFont::DemiBold : QFont::Medium)) {
     setText(text);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 }
@@ -183,7 +262,7 @@ void Button::paintEvent(QPaintEvent*) {
         fg = t.danger;
         break;
     }
-    drawFocus(p, r, 7);
+    drawFocus(p, r, 7, m_variant == Primary ? t.accent : QColor());
 
     p.setFont(m_font);
     const QFontMetrics fm(m_font);
@@ -191,15 +270,8 @@ void Button::paintEvent(QPaintEvent*) {
     const int iw = m_icon.isEmpty() && !m_checkStyle ? 0 : 16;
     const int gap = (iw && tw) ? 6 : 0;
     const double x = (width() - (tw + iw + gap)) / 2.0;
-    if (m_checkStyle) {
-        const QRectF box(x + 1, (height() - 14) / 2.0, 14, 14);
-        if (on) {
-            roundRect(p, box, 4, t.accent);
-            Icons::draw(p, "check", t.onAccent, box.left() + 1.5, box.top() + 1.5, 11, 2.4);
-        } else {
-            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 4, withAlpha(t.panel, 0.6), mix(t.borderStrong, t.text3, 0.35 + 0.4 * h));
-        }
-    } else if (iw) Icons::draw(p, m_icon, fg, x, (height() - 16) / 2.0, 16, 1.8);
+    if (m_checkStyle) checkMark(p, QRectF(std::floor(x) + 0.5, (height() - 14) / 2.0 + 0.5, 14, 14), on, h);
+    else if (iw) Icons::draw(p, m_icon, fg, x, (height() - 16) / 2.0, 16, 1.8);
     if (tw) {
         p.setPen(fg);
         p.drawText(QRectF(x + iw + gap, 0, tw + 2, height()), Qt::AlignVCenter, text());
@@ -219,13 +291,14 @@ void IconButton::paintEvent(QPaintEvent*) {
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool active = isChecked() || isDown();
+    const double radius = std::min(7.0, width() * 0.25);
     if (const double shown = std::max(m_hover, active ? 1.0 : 0.0); shown > 0.01) {
         p.save();
         p.setOpacity(p.opacity() * shown);
-        buttonBody(p, r, 7, t.hover, QColor(Qt::transparent), m_hover);
+        buttonBody(p, r, radius, t.hover, QColor(Qt::transparent), m_hover);
         p.restore();
     }
-    drawFocus(p, r, 7);
+    drawFocus(p, r, radius);
     const QColor c = isChecked() ? t.accent : mix(t.text2, t.text, m_hover);
     Icons::draw(p, m_icon, c, (width() - m_iconSize) / 2.0, (height() - m_iconSize) / 2.0, m_iconSize);
     if (m_badge) {
@@ -239,6 +312,7 @@ void IconButton::paintEvent(QPaintEvent*) {
 Avatar::Avatar(QWidget* parent) : Interactive(parent) {
     setFixedSize(36, 36);
     setToolTip("Control Panel");
+    setAccessibleName("Control Panel");
 }
 
 void Avatar::paintEvent(QPaintEvent*) {
@@ -246,13 +320,10 @@ void Avatar::paintEvent(QPaintEvent*) {
     begin(p);
     const Palette& t = Theme::p();
     const double s = 30, o = 3;
-    p.setPen(QPen(withAlpha(t.accent, 0.5 * std::max(m_hover, hasFocus() ? 1.0 : 0.0)), 1.5));
+    p.setPen(QPen(withAlpha(t.accent, hasFocus() ? 0.6 : 0.5 * m_hover), 1.5));
     p.setBrush(Qt::NoBrush);
     p.drawEllipse(QRectF(o - 2.5, o - 2.5, s + 5, s + 5));
-    QLinearGradient g(0, o, 0, o + s);
-    g.setColorAt(0, t.dark ? QColor("#2C2F35") : QColor("#FFFFFF"));
-    g.setColorAt(1, t.raised);
-    p.setBrush(g);
+    p.setBrush(mix(t.raised, t.hover, m_hover));
     p.setPen(QPen(t.borderStrong, 1));
     p.drawEllipse(QRectF(o, o, s, s));
     Icons::draw(p, "control-panel", mix(t.text2, t.accent, m_hover), o + 7, o + 7, 16);
@@ -261,6 +332,7 @@ void Avatar::paintEvent(QPaintEvent*) {
 Dropdown::Dropdown(const QStringList& options, const QString& current, const QString& icon, QWidget* parent)
     : Interactive(parent), m_options(options), m_current(options.contains(current) ? current : options.value(0)),
       m_icon(icon), m_font(uiFont(13, QFont::Medium)) {
+    teachScreenReaders();
     setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     connect(this, &QAbstractButton::clicked, this, &Dropdown::openMenu);
 }
@@ -270,6 +342,7 @@ void Dropdown::setCurrent(const QString& value, bool notify) {
     m_current = value;
     if (!m_descriptions.isEmpty()) setToolTip(m_descriptions.value(currentIndex()));
     update();
+    tellValue(this, value);
     if (notify) emit changed(value);
 }
 
@@ -309,10 +382,17 @@ void Dropdown::openMenu() {
     for (int i = 0; i < m_options.size(); ++i) {
         const QString o = m_options[i];
         const QString d = m_descriptions.value(i);
-        if (d.isEmpty()) menu.add(o, o == m_current ? "check" : QString(), {}, [this, o] { setCurrent(o); }, false, true);
-        else menu.addChoice(o, d, o == m_current, [this, o] { setCurrent(o); });
+        if (d.isEmpty()) {
+            QAction* a = menu.add(o, o == m_current ? "check" : QString(), {}, [this, o] { setCurrent(o); }, false, true);
+            QFont chosen = menu.font();
+            chosen.setWeight(QFont::DemiBold);
+            if (o == m_current) a->setFont(chosen);
+        } else menu.addChoice(o, d, o == m_current, [this, o] { setCurrent(o); });
     }
+    m_open = true;
+    update();
     menu.popupBelow(this);
+    m_open = false;
     m_hoverTween->to(m_hover, underMouse() ? 1.0 : 0.0);
 }
 
@@ -322,8 +402,8 @@ void Dropdown::paintEvent(QPaintEvent*) {
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool plain = m_flat || plainControls(this);
-    if (plain) roundRect(p, r, 7, mix(plainFill(t), t.hover, m_hover));
-    else buttonBody(p, r, 7, mix(t.raised, t.hover, m_hover), mix(t.borderStrong, t.borderHover, m_hover), m_hover);
+    if (plain) roundRect(p, r, 7, mix(plainFill(t), t.hover, m_hover), m_open ? withAlpha(t.accent, 0.55) : QColor());
+    else fieldBody(p, r, 7, this, m_hover, m_open ? withAlpha(t.accent, 0.55) : QColor());
     drawFocus(p, r, 7);
     double x = plain ? 10 : 12;
     if (!m_icon.isEmpty() && !plainControls(this)) {
@@ -366,13 +446,15 @@ void Toggle::paintEvent(QPaintEvent*) {
     begin(p);
     const Palette& t = Theme::p();
     const QRectF r(1, 2, 34, 18);
-    roundRect(p, r, 9, mix(mix(t.borderStrong, t.borderHover, m_hover), t.accent, m_pos));
+    const QColor track = mix(mix(t.borderStrong, t.borderHover, m_hover), t.accent, m_pos);
+    if (t.dark) roundRect(p, r, 9, track);
+    else roundRect(p, r.adjusted(0.5, 0.5, -0.5, -0.5), 8.5, track, mix(mix(t.borderHover, t.text3, 0.75), t.accent, m_pos));
     drawFocus(p, QRectF(rect()), 11);
-    const double d = 14, x = r.left() + 2 + m_pos * (r.width() - d - 4);
-    const QColor off = t.dark ? QColor("#C9CBD1") : QColor("#FFFFFF");
-    p.setBrush(mix(off, t.onAccent, m_pos));
+    const double tall = 12 + 2 * m_pos, wide = tall + (isDown() ? 3 : 0), inset = (r.height() - tall) / 2;
+    const double x = r.left() + inset + m_pos * (r.width() - wide - 2 * inset);
+    p.setBrush(mix(mix(t.text3, t.text2, 0.45 + 0.55 * m_hover), t.onAccent, m_pos));
     p.setPen(Qt::NoPen);
-    p.drawEllipse(QRectF(x, r.top() + 2, d, d));
+    p.drawRoundedRect(QRectF(x, r.top() + inset, wide, tall), tall / 2, tall / 2);
 }
 
 CheckBox::CheckBox(const QString& text, bool checked, QWidget* parent) : Interactive(parent) {
@@ -409,20 +491,9 @@ void CheckBox::paintEvent(QPaintEvent*) {
     QPainter p(this);
     begin(p);
     const Palette& t = Theme::p();
-    const QRectF box(1.5, (height() - 16) / 2.0, 16, 16);
+    const QRectF box(1.5, (height() - 16) / 2.0 + 0.5, 16, 16);
     const bool on = isChecked();
-    if (on) {
-        roundRect(p, box, 4, mix(t.accent, Qt::white, 0.08 * m_hover));
-        QPainterPath tick;
-        tick.moveTo(box.left() + 4, box.center().y() + 0.5);
-        tick.lineTo(box.left() + 7, box.center().y() + 3.5);
-        tick.lineTo(box.right() - 3.5, box.top() + 4.5);
-        p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(t.onAccent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPath(tick);
-    } else {
-        roundRect(p, box, 4, withAlpha(t.raised, 0.6), mix(t.borderStrong, t.borderHover, m_hover));
-    }
+    checkMark(p, box, on, m_hover);
     drawFocus(p, box.adjusted(-2, -2, 2, 2), 5);
     QRectF textRect(box.right() + 9, 0, width() - box.right() - 9, height());
     if (!m_detail.isEmpty()) {
@@ -444,6 +515,7 @@ void CheckBox::paintEvent(QPaintEvent*) {
 
 SegmentedControl::SegmentedControl(const QStringList& options, int index, QWidget* parent)
     : QWidget(parent), m_options(options), m_index(index), m_pill(index), m_font(uiFont(12, QFont::Medium)) {
+    teachScreenReaders();
     m_tween = new Tween(this, [this](double v) { m_pill = v; update(); }, 220);
     resizeToFit();
     setMouseTracking(true);
@@ -521,6 +593,7 @@ void SegmentedControl::setIndex(int i, bool notify) {
     if (i == m_index) return;
     m_index = i;
     m_tween->to(m_pill, i);
+    tellChoice(this, i);
     if (notify) emit changed(i);
 }
 
@@ -536,8 +609,9 @@ void SegmentedControl::mouseMoveEvent(QMouseEvent* e) {
 void SegmentedControl::leaveEvent(QEvent*) { m_hoverIdx = -1; update(); }
 
 void SegmentedControl::focusInEvent(QFocusEvent* e) {
-    m_byKeys = byKeyboard(e);
+    m_byKeys = focusedByKeys(e, m_byKeys);
     QWidget::focusInEvent(e);
+    tellChoice(this, m_index);
 }
 
 void SegmentedControl::mousePressEvent(QMouseEvent* e) {
@@ -558,10 +632,10 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool plain = plainControls(this);
     if (plain) roundRect(p, r, 8, plainFill(t));
-    else roundRect(p, r, 8, controlFill(t.panel, this), t.border);
+    else roundRect(p, r, 8, Glass::instance().active() ? controlFill(t.panel, this) : t.dark ? fieldColor(t) : t.raised, t.border);
     if (hasFocus() && m_byKeys) roundRect(p, r, 8, QColor(), withAlpha(t.accent, 0.6));
-    if (plain) roundRect(p, segment(m_pill), 6, t.dark ? withAlpha(t.text, 0.12) : t.sheet, t.dark ? QColor() : t.border);
-    else buttonBody(p, segment(m_pill), 6, t.dark ? t.hover : t.sheet, t.borderStrong, 0.5);
+    if (plain) roundRect(p, segment(m_pill), 5.5, t.dark ? withAlpha(t.text, 0.12) : t.sheet, t.dark ? QColor() : t.border);
+    else buttonBody(p, segment(m_pill), 5.5, t.dark ? t.hover : t.sheet, t.borderStrong, 0.5);
     p.setFont(m_font);
     const QFontMetrics fm(m_font);
     for (int i = 0; i < m_options.size(); ++i) {
@@ -586,6 +660,7 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
 TabBar::TabBar(const QStringList& tabs, int index, QWidget* parent)
     : QWidget(parent), m_tabs(tabs), m_index(std::clamp(index, 0, int(tabs.size()) - 1)), m_line(m_index),
       m_font(uiFont(13, QFont::Medium)) {
+    teachScreenReaders();
     m_tween = new Tween(this, [this](double v) { m_line = v; update(); }, 200);
     place();
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -608,9 +683,11 @@ void TabBar::place() {
     m_x.clear();
     m_w.clear();
     const int n = int(m_tabs.size());
-    const bool fill = m_fill && n > 0 && width() >= sizeHint().width();
+    const int spare = width() - sizeHint().width();
+    const bool fill = m_fill && n > 0 && spare >= 0;
+    const int pad = m_fill && n > 0 && spare < 0 ? std::max(8, m_pad - (n - 1 - spare) / n) : m_pad;
     for (int i = 0, x = 0; i < n; ++i) {
-        const int w = fill ? width() * (i + 1) / n - width() * i / n : fm.horizontalAdvance(m_tabs[i]) + m_pad;
+        const int w = fill ? width() * (i + 1) / n - width() * i / n : fm.horizontalAdvance(m_tabs[i]) + pad;
         m_x << x;
         m_w << w;
         x += w + (fill ? 0 : 2);
@@ -641,6 +718,7 @@ void TabBar::setIndex(int i, bool notify) {
     m_index = i;
     m_tween->to(m_line, i);
     update();
+    tellChoice(this, i);
     if (notify) emit changed(i);
 }
 
@@ -666,8 +744,9 @@ bool TabBar::event(QEvent* e) {
 }
 
 void TabBar::focusInEvent(QFocusEvent* e) {
-    m_byKeys = byKeyboard(e);
+    m_byKeys = focusedByKeys(e, m_byKeys);
     QWidget::focusInEvent(e);
+    tellChoice(this, m_index);
 }
 
 void TabBar::mousePressEvent(QMouseEvent* e) {
@@ -689,8 +768,7 @@ void TabBar::paintEvent(QPaintEvent*) {
     const Palette& t = Theme::p();
     const double base = height() - 1.0;
     p.fillRect(QRectF(0, base, width(), 1), t.border);
-    if (hasFocus() && m_byKeys)
-        roundRect(p, QRectF(m_x[m_index], 0, m_w[m_index], base).adjusted(2, 4, -2, -6), 6, withAlpha(t.accent, 0.14));
+    if (hasFocus() && m_byKeys) focusRing(p, QRectF(m_x[m_index], 0, m_w[m_index], base).adjusted(1.5, 3.5, -1.5, -5.5), 6);
     for (int i = 0; i < m_tabs.size(); ++i) {
         const double near = std::max(0.0, 1.0 - std::abs(m_line - i));
         const QRectF r(m_x[i], 0, m_w[i], base);
@@ -730,6 +808,7 @@ void KeyCap::paintEvent(QPaintEvent*) {
 }
 
 KeyRecorder::KeyRecorder(bool clearable, QWidget* parent) : Interactive(parent), m_clearable(clearable) {
+    teachScreenReaders();
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     connect(this, &QAbstractButton::clicked, this, [this] {
@@ -745,6 +824,7 @@ void KeyRecorder::setRecording(bool on) {
     if (on) { setFocus(Qt::MouseFocusReason); grabKeyboard(); }
     else releaseKeyboard();
     update();
+    tellName(this);
 }
 
 bool KeyRecorder::event(QEvent* e) {
@@ -837,10 +917,12 @@ void KeyRecorder::paintEvent(QPaintEvent*) {
     p.setFont(uiFont(12, QFont::Medium));
     p.drawText(QRectF(cap.right() + 8, 0, width() - cap.right() - 16, height()), Qt::AlignVCenter | Qt::AlignRight,
                QStringLiteral("Change"));
+    drawFocus(p, r, 7);
 }
 
 Slider::Slider(int min, int max, int value, int tickEvery, QWidget* parent)
     : QWidget(parent), m_min(min), m_max(max), m_value(std::clamp(value, min, max)), m_tick(std::max(1, tickEvery)) {
+    teachScreenReaders();
     setMinimumWidth(120);
     setFixedHeight(24);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -860,7 +942,14 @@ void Slider::setValue(int v, bool notify) {
     if (v == m_value) return;
     m_value = v;
     update();
+    tellValue(this, v);
     if (notify) emit valueChanged(v);
+}
+
+void Slider::pick(int v) {
+    const int before = m_value;
+    setValue(v);
+    if (m_value != before) emit committed(m_value);
 }
 
 double Slider::trackY() const { return m_low.isEmpty() && m_high.isEmpty() ? height() / 2.0 : 11.0; }
@@ -958,7 +1047,10 @@ void Slider::paintEvent(QPaintEvent*) {
         p.drawEllipse(QPointF(b, cy), m_drag ? 12 : 11, m_drag ? 12 : 11);
     }
     p.setPen(QPen(hasFocus() ? t.accent : withAlpha(Qt::black, t.dark ? 0.5 : 0.22), hasFocus() ? 1.6 : 1));
-    p.setBrush(t.dark ? QColor("#F2F3F5") : QColor(Qt::white));
+    QLinearGradient knob(0, cy - 7, 0, cy + 7);
+    knob.setColorAt(0, Qt::white);
+    knob.setColorAt(1, t.dark ? QColor("#D6D8DD") : QColor("#F1F1F3"));
+    p.setBrush(knob);
     p.drawEllipse(QPointF(b, cy), 7, 7);
 }
 
@@ -1103,8 +1195,9 @@ void NumberField::paintEvent(QPaintEvent*) {
         if (m_focus || underMouse()) roundRect(p, r, 6, plainFill(t));
         return;
     }
-    if (plainControls(this)) roundRect(p, r, 8, plainFill(t), m_focus ? withAlpha(t.accent, 0.5) : QColor());
-    else roundRect(p, r, 8, controlFill(t.raised, this), m_focus ? withAlpha(t.accent, 0.8) : t.borderStrong);
+    const QColor line = m_focus ? withAlpha(t.accent, 0.55) : QColor();
+    if (plainControls(this)) roundRect(p, r, 7, plainFill(t), line);
+    else fieldBody(p, r, 7, this, 0, line);
 }
 
 ValueControl::ValueControl(int min, int max, int value, int defaultValue, const QString& suffix, int sliderMin, int sliderMax, int step,
@@ -1346,7 +1439,7 @@ void Chip::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool on = isChecked();
     buttonBody(p, r, r.height() / 2, on ? t.accent : mix(t.panel, t.hover, m_hover), on ? t.accent : mix(t.border, t.borderStrong, m_hover), m_hover, on ? t.onAccent : QColor());
-    drawFocus(p, r, r.height() / 2);
+    drawFocus(p, r, r.height() / 2, on ? t.accent : QColor());
     double x = 14;
     if (!m_icon.isEmpty()) {
         Icons::draw(p, m_icon, on ? t.onAccent : mix(t.text3, t.text, m_hover), 12, (height() - 15) / 2.0, 15);

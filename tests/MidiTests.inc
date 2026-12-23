@@ -423,6 +423,11 @@ static void testVelocity() {
     CHECK(resolve(s, three, {}, {}, {}, 1)[2] == QVector<int>{40});
     v = resolve(s, three, {-1, 90, -1}, {}, {}, 1);
     CHECK(v[0] == QVector<int>{40} && v[1] == (QVector<int>{90, 90}));
+    CHECK(Settings{}.on && Settings::fromJson({}).on && !Settings{}.toJson().contains("on"));
+    s.on = false;
+    CHECK(!Settings::fromJson(s.toJson()).on && Settings::fromJson(s.toJson()) == s && typical(s) == 100);
+    v = resolve(s, three, {-1, 90, -1}, {}, {}, 1);
+    CHECK(v[0] == QVector<int>{100} && v[1] == (QVector<int>{100, 100}) && v[2] == QVector<int>{100});
     QString text;
     for (int i = 0; i < 200; ++i) text += i % 2 ? QStringLiteral("t ") : QStringLiteral("y ");
     const Notation::Sheet many = Notation::parse(text);
@@ -610,7 +615,7 @@ static void testVelocity() {
 static void testMidiKeys(FakeMidi* fake) {
     section("Keys to import (up to 88) and 88 Keys: MIDI sheets at their own pitch on the MIDI output, other sheets unchanged");
     const QByteArray bytes = midiFile({noteTrack({{21, 0}, {30, 480}, {100, 960}, {108, 1440}, {110, 1920}}, 240, "Piano")});
-    CHECK(Midi::Options::keyRangeText(88) == "88 keys, A0–C8" && Midi::Options::keyRangeText(61) == "61 keys, C2–C7");
+    CHECK(Midi::Options::keyRangeText(88) == "88 keys, A0 to C8" && Midi::Options::keyRangeText(61) == "61 keys, C2 to C7");
     CHECK(Midi::Options::keyRange(76) == qMakePair(28, 103) && Midi::Options::keyChoices() == (QList<int>{49, 61, 76, 88}));
     Midi::Conversion c61 = convertBytes(bytes, 61);
     CHECK(c61.folded == 5 && c61.timing.value("keys").isUndefined());
@@ -1099,7 +1104,7 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.7.0" && Guide::changelog().at(1).version == "0.6.5" && !Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.7.2" && Guide::changelog().at(1).version == "0.7.0" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
     CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
           && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
@@ -1425,6 +1430,31 @@ static void testMidiScreens(FakeMidi* fake) {
         wait(30);
         CHECK(Velocity::current().mode == Velocity::Mode::Sheet && !md.speedVelocity.load());
         CHECK(window.findChild<QWidget*>("velocitySpeedMin") && !window.findChild<QWidget*>("velocitySpeedMin")->isVisible());
+        auto* on = window.findChild<Toggle*>("velocityOn");
+        auto* offText = window.findChild<QLabel*>("velocityOffText");
+        CHECK(on && on->isVisible() && on->isChecked() && offText && !offText->isVisible());
+        if (on && offText) {
+            mode->setCurrent("Playing speed", true);
+            wait(30);
+            VelocityPanel full(VelocityPanel::Part::Full);
+            full.resize(420, 700);
+            full.show();
+            wait(40);
+            auto* fullOn = full.findChild<Toggle*>("full-velocityOn");
+            auto* sens = full.findChild<Slider*>("full-velocitySensitivity");
+            on->click();
+            wait(200);
+            CHECK(!Velocity::current().on && Velocity::current().mode == Velocity::Mode::Speed && !md.speedVelocity.load() && md.defaultVelocity.load() == 100);
+            CHECK(!mode->isEnabled() && offText->isVisible() && !window.findChild<QWidget*>("velocityPages")->isVisible());
+            CHECK(fullOn && !fullOn->isChecked() && sens && !sens->isVisible());
+            shootWidget(window.findChild<QWidget*>("sessionTabMidi"), "session_velocity_off");
+            shootWidget(&full, "velocity_full_off");
+            if (fullOn) fullOn->click();
+            wait(200);
+            CHECK(Velocity::current().on && on->isChecked() && mode->isEnabled() && !offText->isVisible() && md.speedVelocity.load());
+            CHECK(window.findChild<QWidget*>("velocitySpeedMin")->isVisible() && sens->isVisible());
+            shootWidget(window.findChild<QWidget*>("sessionTabMidi"), "session_velocity_on");
+        }
         mode->setCurrent("Constant", true);
         wait(30);
         sustain->click();
@@ -1765,6 +1795,25 @@ static void testTranscriptionVelocity(FakeMidi* fake) {
     heard.clear();
     for (quint32 m : fake->messages()) if (isOn(m)) heard << velocityOf(m);
     CHECK(heard == (QVector<int>{70, 70, 70}));
+    Velocity::Settings off;
+    off.on = false;
+    prefs.setVelocity(off.toJson());
+    fake->clear();
+    CHECK(ap.loadSheet(sheet.sheetId, &err) && ap.start(&err));
+    for (int i = 0; i < 3; ++i) { ap.advance(); wait(40); }
+    wait(120);
+    ap.stop();
+    heard.clear();
+    for (quint32 m : fake->messages()) if (isOn(m)) heard << velocityOf(m);
+    CHECK(heard == (QVector<int>{100, 100, 100}));
+    const QJsonObject config = Config::capture();
+    auto described = [](const QJsonObject& c) {
+        for (const auto& row : Config::describe(c)) if (row.label == "MIDI velocity") return row.value;
+        return QString();
+    };
+    CHECK(described(config) == "Off");
+    prefs.setVelocity(QJsonObject{});
+    CHECK(described(Config::capture()).startsWith("From the sheet"));
     prefs.setVelocity(QJsonObject{});
     ap.unload();
     SheetStore::instance().remove(sheet.sheetId);

@@ -11,6 +11,7 @@
 #include "core/SheetStore.h"
 #include "core/Input.h"
 #include "ui/Theme.h"
+#include "ui/components/Access.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
 #include "ui/components/MidiPanel.h"
@@ -127,8 +128,8 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     session->body()->addWidget(m_pages, 1);
     for (int i = 0; i < m_pages->count(); ++i)
         if (auto* area = qobject_cast<QScrollArea*>(m_pages->widget(i))) new OverlayScrollBar(area, this);
-    auto group = [](QVBoxLayout* box, const char* name, const QString& title, const QString& subtitle = {}) {
-        auto* g = new FieldGroup(title, subtitle);
+    auto group = [](QVBoxLayout* box, const char* name, const QString& title, const QString& icon, const QString& subtitle = {}) {
+        auto* g = new FieldGroup(title, icon, subtitle);
         g->setObjectName(QString::fromLatin1(name));
         box->addWidget(g);
         return g;
@@ -142,7 +143,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         return host;
     };
 
-    FieldGroup* keysGroup = group(playingBox, "sessionKeysGroup", "Keys");
+    FieldGroup* keysGroup = group(playingBox, "sessionKeysGroup", "Keys", "keyboard");
     m_pressMode = new SegmentedControl({"Hold", "Instant"}, prefs.instantPress() ? 1 : 0);
     m_pressMode->setObjectName("pressMode");
     m_pressMode->setToolTip("In Manual Mode. Hold: each note's keys stay down for their length (playback profile, Note Configuration) · "
@@ -201,7 +202,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     });
     keysGroup->addRow("88 Keys", "MIDI sheets use a full piano on the MIDI output", m_fullKeyboard,
                           "On the MIDI output, a sheet imported from a MIDI file plays every note at its own pitch, across a piano's 88 keys "
-                          "(A0–C8), instead of where it was moved to fit the game's 61. The keys pressed in the game stay the same. "
+                          "(A0 to C8), instead of where it was moved to fit the game's 61. The keys pressed in the game stay the same. "
                           "A sheet can have 88 Keys of its own too, in Sheets › Details.");
     m_noDoubles = new Toggle(prefs.noDoubles());
     m_noDoubles->setObjectName("noDoubles");
@@ -215,7 +216,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                       "two. Held notes, restrikes and sustain go on as they are; a key that has come up plays again as usual.");
     m_pressRow = keysGroup->addRow("Key presses", "Held, or let go at once", m_pressMode, m_pressMode->toolTip());
 
-    FieldGroup* timingGroup = group(playingBox, "sessionTimingGroup", "Note Configuration");
+    FieldGroup* timingGroup = group(playingBox, "sessionTimingGroup", "Note Configuration", "clock");
     timingGroup->titleLabel()->setObjectName("autoplayerTimingLabel");
     m_timingMode = new SegmentedControl({"Configured", "Original"}, prefs.originalTiming() ? 1 : 0);
     m_timingMode->setObjectName("autoplayerTiming");
@@ -237,7 +238,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         timingGroup->addHeaderWidget(editHum);
     }
 
-    FieldGroup* profileGroup = group(playingBox, "sessionProfileGroup", "Playback profile", "How long keys are held, and how often they're struck");
+    FieldGroup* profileGroup = group(playingBox, "sessionProfileGroup", "Playback profile", "activity", "How long keys are held, and how often they're struck");
     auto* manage = new Button("Choose…", {}, Button::Ghost, true);
     manage->setObjectName("profileChoose");
     manage->setToolTip("All your playback profiles, with what each does. Choose one, or open one to edit");
@@ -245,6 +246,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     profileGroup->addHeaderWidget(manage);
     m_profile = new Dropdown({}, {}, "activity");
     m_profile->setObjectName("profile");
+    m_profile->setAccessibleName("Playback profile");
     m_profile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     connect(m_profile, &Dropdown::aboutToOpen, this, &SessionBox::refreshProfiles);
     connect(m_profile, &Dropdown::changed, this, [this] {
@@ -256,9 +258,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     profileGroup->addPlain(m_profile);
     m_profileNote = profileGroup->addNote();
 
-    FieldGroup* speedGroup = group(soundBox, "sessionSpeedGroup", "Speed", "Faster or slower, at once. The sheet stays as it is.");
+    FieldGroup* speedGroup = group(soundBox, "sessionSpeedGroup", "Speed", "clock", "Faster or slower, at once. The sheet stays as it is.");
     m_speed = new SliderField(Preferences::kSpeedMin, Preferences::kSpeedMax, prefs.speedPercent(), 100, "%", 25);
     m_speed->setObjectName("speedControl");
+    nameControl(m_speed, "Speed");
     m_speed->slider()->setObjectName("speedSlider");
     m_speed->slider()->setAccessibleName("Speed");
     m_speed->slider()->setSnap(5);
@@ -289,7 +292,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     connect(m_bpm, &QSpinBox::valueChanged, this, [](int v) { Autoplayer::instance().setBpm(v); });
     m_tempoRow = speedGroup->addRow("Tempo", "Changing it changes the speed", m_bpm, m_bpm->toolTip());
 
-    FieldGroup* pitchGroup = group(soundBox, "sessionPitchGroup", "Pitch");
+    FieldGroup* pitchGroup = group(soundBox, "sessionPitchGroup", "Pitch", "transpose");
     m_transpose = new RangeControl(Preferences::kTransposeMin, Preferences::kTransposeMax, prefs.transpose(), 12);
     m_transpose->setObjectName("transpose");
     connect(m_transpose, &RangeControl::valueChanged, this, [](int v) { Preferences::instance().setTranspose(v); });
@@ -312,7 +315,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                        "doesn't change: turn it off and every note is back as written.");
     m_pitchNote = pitchGroup->addNote();
 
-    FieldGroup* sustainGroup = group(soundBox, "sessionSustainGroup", "Sustain");
+    FieldGroup* sustainGroup = group(soundBox, "sessionSustainGroup", "Sustain", "waveform");
     m_sustain = new Toggle(prefs.simulateSustain());
     m_sustain->setObjectName("simulateSustain");
     m_sustain->setAccessibleName("Simulate Sustain");
@@ -383,10 +386,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     connect(m_sustainCutoff, &SliderField::valueChanged, this, [](int tenths) { Preferences::instance().setSustainCutoffMs(tenths * 100); });
     m_sustainRows << sustainGroup->addRow("Cutoff", "How long notes can ring", m_sustainCutoff);
 
-    FieldGroup* devicesGroup = group(midiBox, "sessionMidiDevicesGroup", "MIDI Devices", "Your MIDI keyboard, and where notes go as MIDI");
+    FieldGroup* devicesGroup = group(midiBox, "sessionMidiDevicesGroup", "MIDI Devices", "piano", "Your MIDI keyboard, and where notes go as MIDI");
     devicesGroup->addPlain(new MidiPanel("session"));
 
-    m_midiPlayGroup = group(midiBox, "sessionMidiPlaybackGroup", "MIDI Playback", outputText());
+    m_midiPlayGroup = group(midiBox, "sessionMidiPlaybackGroup", "MIDI Playback", "play", outputText());
     m_midiPlayGroup->subtitleLabel()->setObjectName("sessionMidiModeNote");
     m_keepMidi = new Toggle(prefs.keepMidiPlaying());
     m_keepMidi->setObjectName("keepMidiPlaying");
@@ -400,16 +403,17 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                           "anything else. Off: it follows the target window, like keys do.");
     m_midiPlayGroup->addRow("Velocity", "How hard notes are played", new VelocityPanel(VelocityPanel::Part::Basic), {}, true);
 
-    FieldGroup* tracksGroup = group(midiBox, "sessionMidiTracksGroup", "MIDI Tracks", "Which parts of a MIDI sheet play");
+    FieldGroup* tracksGroup = group(midiBox, "sessionMidiTracksGroup", "MIDI Tracks", "bars", "Which parts of a MIDI sheet play");
     tracksGroup->addPlain(new MidiTracksPanel);
 
-    FieldGroup* sheetGroup = group(sheetBox, "sessionSheetGroup", "Sheet", "The one the Autoplayer plays");
+    FieldGroup* sheetGroup = group(sheetBox, "sessionSheetGroup", "Sheet", "sheets", "The one the Autoplayer plays");
     {
         auto* sheetLine = new QWidget;
         auto* sheetRow = new QHBoxLayout(sheetLine);
         sheetRow->setContentsMargins(0, 0, 0, 0);
         sheetRow->setSpacing(6);
         m_sheets = new Dropdown({}, {}, "sheets");
+        m_sheets->setAccessibleName("Sheet");
         m_sheets->setPlaceholder("Choose a sheet");
         m_sheets->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(m_sheets, &Dropdown::aboutToOpen, this, &SessionBox::refreshSheets);
@@ -428,10 +432,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         sheetGroup->addPlain(sheetLine);
     }
 
-    FieldGroup* queueGroup = group(sheetBox, "sessionQueueGroup", {});
+    FieldGroup* queueGroup = group(sheetBox, "sessionQueueGroup", {}, {});
     queueGroup->addPlain(new QueuePanel);
 
-    FieldGroup* presetGroup = group(sheetBox, "sessionPresetGroup", "Presets", "Your playback settings, saved to bring back at once");
+    FieldGroup* presetGroup = group(sheetBox, "sessionPresetGroup", "Presets", "layers", "Your playback settings, saved to bring back at once");
     {
         auto* managePresets = new Button("Manage", {}, Button::Ghost, true);
         managePresets->setToolTip("Rename, update and delete presets in Settings");
@@ -446,6 +450,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         presetRow->setSpacing(6);
         m_preset = new Dropdown({}, {}, "layers");
         m_preset->setObjectName("preset");
+        m_preset->setAccessibleName("Preset");
         m_preset->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(m_preset, &Dropdown::aboutToOpen, this, &SessionBox::refreshPresets);
         connect(m_preset, &Dropdown::changed, this, [this] {
@@ -470,9 +475,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         presetGroup->addPlain(presetLine);
     }
 
-    FieldGroup* sendGroup = group(targetBox, "sessionSendGroup", "Send notes to");
+    FieldGroup* sendGroup = group(targetBox, "sessionSendGroup", "Send notes to", "target");
     m_mode = new SegmentedControl({"System-wide", "Target window"},
                                   prefs.targetMode() == Preferences::TargetMode::Window ? 1 : 0);
+    m_mode->setAccessibleName("Send notes to");
     connect(m_mode, &SegmentedControl::changed, this, [](int i) {
         Preferences::instance().setTargetMode(i == 1 ? Preferences::TargetMode::Window : Preferences::TargetMode::SystemWide);
         toast(i == 1 ? "Notes go only to the target window" : "Notes go to whichever window is focused", "target");
@@ -482,7 +488,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_targetNote = sendGroup->addNote();
     m_targetBox = sendGroup->addRow("Target window", "The only window notes are played into", new TargetPicker, {}, true);
 
-    FieldGroup* resumeGroup = group(targetBox, "sessionResumeGroup", "When you leave the game");
+    FieldGroup* resumeGroup = group(targetBox, "sessionResumeGroup", "When you leave the game", "play");
     m_autoResume = new Toggle(prefs.autoResume());
     m_autoResume->setObjectName("autoResume");
     connect(m_autoResume, &QAbstractButton::toggled, this, [](bool on) {

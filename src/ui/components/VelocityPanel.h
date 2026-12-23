@@ -67,6 +67,8 @@ private:
     void save(const Velocity::Settings& s);
     Part m_part;
     Velocity::Settings m_shown;
+    Toggle* m_on = nullptr;
+    QLabel* m_offText = nullptr;
     Dropdown* m_mode = nullptr;
     QStackedWidget* m_pages = nullptr;
     SliderField* m_fallback = nullptr;

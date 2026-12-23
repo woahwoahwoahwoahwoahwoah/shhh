@@ -44,14 +44,17 @@ QJsonObject Settings::toJson() const {
     static const char* shapes[] = {"rise", "fall", "swell", "wave"};
     QJsonArray pts;
     for (const Point& p : curve) pts.append(QJsonArray{p.x, p.v});
-    return QJsonObject{{"mode", modes[int(mode)]}, {"constant", constant}, {"randomMin", randomMin}, {"randomMax", randomMax},
+    QJsonObject o{{"mode", modes[int(mode)]}, {"constant", constant}, {"randomMin", randomMin}, {"randomMax", randomMax},
                        {"randomStep", randomStep}, {"shape", shapes[int(shape)]}, {"from", from}, {"to", to}, {"waveNotes", waveNotes},
                        {"curve", pts}, {"curveEvery", curveEvery}, {"curveSmooth", curveSmooth}, {"speedMin", speedMin}, {"speedMax", speedMax},
                        {"speedSensitivity", speedSensitivity}, {"speedResponse", speedResponse}, {"speedSmoothing", speedSmoothing}};
+    if (!on) o["on"] = false;
+    return o;
 }
 
 Settings Settings::fromJson(const QJsonObject& o) {
     Settings s;
+    s.on = o.value("on").toBool(true);
     const QString mode = o.value("mode").toString();
     s.mode = mode == "random" ? Mode::Random : mode == "dynamic" ? Mode::Dynamic : mode == "curve" ? Mode::Curve
            : mode == "speed" ? Mode::Speed : mode == "constant" ? Mode::Constant : Mode::Sheet;
@@ -223,10 +226,11 @@ QVector<QVector<int>> resolve(const Settings& s, const Notation::Sheet& played, 
         const Notation::Event& e = played.events[i];
         int keys = 0;
         for (const auto& st : e.steps) keys += int(st.keys.size());
-        const int mode = modeAt(s, i, count, seed, previous);
+        const int mode = s.on ? modeAt(s, i, count, seed, previous) : Settings::kPlain;
         previous = mode;
         QVector<int>& v = out[i];
         v.fill(mode, keys);
+        if (!s.on) continue;
         const int own = perNote.value(i, -1);
         if (own >= Settings::kMin) { v.fill(std::min(own, int(Settings::kMax)), keys); continue; }
         if (s.mode == Mode::Speed) { v.fill(-1, keys); continue; }
@@ -246,6 +250,7 @@ QVector<QVector<int>> resolve(const Settings& s, const Notation::Sheet& played, 
 Settings current() { return Settings::fromJson(Preferences::instance().velocity()); }
 
 int typical(const Settings& s) {
+    if (!s.on) return Settings::kPlain;
     switch (s.mode) {
     case Mode::Constant:
     case Mode::Sheet: return clampV(s.constant);

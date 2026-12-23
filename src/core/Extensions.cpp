@@ -56,7 +56,7 @@ ExtensionInfo Extensions::load(const QString& dir) const {
     x.author = o.value("author").toString().simplified().left(60);
     x.description = o.value("description").toString().simplified().left(300);
     if (!QRegularExpression(QStringLiteral("^[A-Za-z0-9._-]{2,64}$")).match(x.id).hasMatch()) {
-        x.problem = QStringLiteral("The id must be 2–64 letters, digits, dots, dashes or underscores");
+        x.problem = QStringLiteral("The id must be 2 to 64 letters, digits, dots, dashes or underscores");
         return x;
     }
     if (x.name.isEmpty()) x.name = x.id;

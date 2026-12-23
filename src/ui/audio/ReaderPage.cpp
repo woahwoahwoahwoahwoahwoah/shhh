@@ -13,6 +13,7 @@
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
+#include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -700,6 +701,7 @@ QWidget* ReaderPage::buildReview() {
         m_sheetView = new SheetEditor;
         m_sheetView->setViewer(true);
         m_sheetView->setObjectName(named("SheetText"));
+        m_sheetView->setAccessibleName(QStringLiteral("The sheet it makes"));
         m_sheetView->setMinimumHeight(240);
         m_sheetView->setMaximumHeight(380);
         m_sheetView->followOctaveMarks([this] { return OctaveMarks::forStored(m_sheetView->toPlainText(), m_sheetTiming, OctaveMarks::Context::current()); });
@@ -750,6 +752,7 @@ QWidget* ReaderPage::buildWorkspace() {
         t->addWidget(label(QStringLiteral("Hear"), 12, QFont::Normal, "2"));
         m_hearControl = new SegmentedControl({say(QStringLiteral("Recording")), QStringLiteral("Both"), QStringLiteral("Notes")}, 0);
         m_hearControl->setObjectName(named("Hear"));
+        m_hearControl->setAccessibleName(QStringLiteral("What to hear"));
         m_hearControl->setToolTip(say(QStringLiteral("The recording itself, the notes found (through Windows' MIDI synthesizer), or both together to compare")));
         connect(m_hearControl, &SegmentedControl::changed, this, [this](int i) { setHear(Hear(i)); });
         t->addWidget(m_hearControl);
@@ -759,6 +762,7 @@ QWidget* ReaderPage::buildWorkspace() {
         t->addWidget(volumeIcon);
         m_volume = new Slider(0, 100, int(std::lround(m_playback->volume() * 100)), 0);
         m_volume->setFixedWidth(90);
+        m_volume->setAccessibleName(say(QStringLiteral("The recording's volume")));
         m_volume->setToolTip(say(QStringLiteral("The recording's volume")));
         connect(m_volume, &Slider::valueChanged, this, [this](int v) { m_playback->setVolume(v / 100.0); });
         connect(m_volume, &Slider::committed, this, [this](int v) { Paths::settings().setValue(settingKey("volume"), v); });
@@ -770,6 +774,7 @@ QWidget* ReaderPage::buildWorkspace() {
         auto* t = bar->left();
         m_loop = new Toggle(false);
         m_loop->setObjectName(named("Loop"));
+        m_loop->setAccessibleName(QStringLiteral("Loop the section"));
         m_loop->setToolTip(QStringLiteral("Play the marked section over and over"));
         connect(m_loop, &QAbstractButton::toggled, this, [this](bool on) {
             if (m_roll->hasSection()) m_playback->setSection(m_roll->sectionStart(), m_roll->sectionEnd(), on);
@@ -789,6 +794,7 @@ QWidget* ReaderPage::buildWorkspace() {
         t = bar->right();
         m_heard = new Toggle(Paths::settings().value(settingKey("showHeard"), true).toBool());
         m_heard->setObjectName(named("Heard"));
+        m_heard->setAccessibleName(m_kind.videos ? QStringLiteral("What was seen") : QStringLiteral("What was heard"));
         m_heard->setToolTip(m_kind.videos ? QStringLiteral("Show how brightly keys were seen lit (and heard, where its sound was listened to), faintly, behind the notes")
                                            : QStringLiteral("Show what the note model heard, faintly, behind the notes: where a note was missed or added, it shows"));
         connect(m_heard, &QAbstractButton::toggled, this, [this](bool on) { m_roll->setShowHeard(on); Paths::settings().setValue(settingKey("showHeard"), on); });
@@ -895,6 +901,7 @@ QWidget* ReaderPage::buildWorkspace() {
         auto* e = bar->left();
         m_tool = new SegmentedControl({"Select", "Draw"}, 0);
         m_tool->setObjectName(named("Tool"));
+        m_tool->setAccessibleName(QStringLiteral("Tool"));
         m_tool->setToolTip(QStringLiteral("Select: click and drag notes (double-click an empty spot adds one). Draw: drag on an empty spot to add a note"));
         connect(m_tool, &SegmentedControl::changed, this, [this](int i) { m_roll->setTool(i == 1 ? AudioRoll::Tool::Draw : AudioRoll::Tool::Select); });
         e->addWidget(m_tool);
@@ -907,6 +914,7 @@ QWidget* ReaderPage::buildWorkspace() {
         for (const GridChoice& g : grids()) if (g.division == savedGrid) current = QString::fromLatin1(g.name);
         m_grid = new Dropdown(names, current);
         m_grid->setObjectName(named("Grid"));
+        m_grid->setAccessibleName(QStringLiteral("Grid"));
         m_grid->setDescriptions(tips);
         m_grid->setToolTip(QStringLiteral("What notes snap to when they're moved, resized or added (hold Alt for none), and what Snap to grid uses"));
         connect(m_grid, &Dropdown::changed, this, [this] {
@@ -1047,7 +1055,8 @@ QWidget* ReaderPage::buildInspector() {
         grid->addWidget(steps(QStringLiteral("Shorter, by the grid (Shift+←)"), QStringLiteral("Longer, by the grid (Shift+→)"), QStringLiteral("length")), r++, 1);
         rowLabel(QStringLiteral("Velocity"));
         m_noteVelocity = new NumberField(1, 127, 80, {}, 5);
-        m_noteVelocity->setToolTip(QStringLiteral("How hard it's played (1–127): its loudness in the MIDI"));
+        nameControl(m_noteVelocity, QStringLiteral("Velocity"));
+        m_noteVelocity->setToolTip(QStringLiteral("How hard it's played (1 to 127): its loudness in the MIDI"));
         connect(m_noteVelocity, &NumberField::valueChanged, this, [this](int value) {
             if (m_building) return;
             const QList<int> ids = m_roll->selection();

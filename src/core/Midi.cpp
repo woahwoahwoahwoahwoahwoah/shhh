@@ -212,7 +212,7 @@ QPair<int, int> Options::keyRange(int keys) {
 QString Options::keyRangeText(int keys) {
     const auto r = keyRange(keys);
     const int count = keyChoices().contains(keys) ? keys : 61;
-    return QStringLiteral("%1 keys, %2–%3").arg(count).arg(Notation::midiName(r.first), Notation::midiName(r.second));
+    return QStringLiteral("%1 keys, %2 to %3").arg(count).arg(Notation::midiName(r.first), Notation::midiName(r.second));
 }
 
 Conversion convert(const File& file, const Options& o, const QString& sourceName) {

@@ -168,7 +168,7 @@ static void testVideoCore(const QString& tmp) {
         const Keyboard& k = a.keyboard;
         const int by = k.first - l.style.first;
         CHECK(a.found && k.keys() == l.style.last - l.style.first + 1 && by % 12 == 0);
-        if (!a.found || by % 12 != 0) { std::printf("  FAILINFO %s: %d–%d, meant %d–%d\n", l.name, k.first, k.last, l.style.first, l.style.last); continue; }
+        if (!a.found || by % 12 != 0) { std::printf("  FAILINFO %s: %d to %d, meant %d to %d\n", l.name, k.first, k.last, l.style.first, l.style.last); continue; }
         const bool told = QLatin1String(l.name) != "zoomed" && QLatin1String(l.name) != "upright";
         CHECK(a.certain() == told && (told ? by == 0 : a.doubts.join(' ').contains("octave")));
         CHECK(!a.rest.isNull());

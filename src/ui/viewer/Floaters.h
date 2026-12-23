@@ -13,6 +13,7 @@ class QVBoxLayout;
 class IconView;
 class ElidedLabel;
 class Menu;
+class Tween;
 
 namespace CaptureExclusion {
 bool supported();
@@ -76,12 +77,17 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
     void moveEvent(QMoveEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
     void closeEvent(QCloseEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
 
 private:
     void applyFlags();
     void applyCapture();
+    void startOpening();
+    void rise(double t);
+    void settle();
+    QRect restingPlace() const;
     void showMenu(const QPoint& globalPos);
     QRect freePlace(const QSize& size) const;
 
@@ -107,6 +113,11 @@ private:
     bool m_dragging = false;
     QSize m_preferred;
     QTimer m_save;
+    Tween* m_opening = nullptr;
+    QPoint m_rest;
+    int m_drop = 0;
+    bool m_rising = false;
+    bool m_waiting = false;
 };
 
 namespace FloaterPopups {
@@ -130,6 +141,8 @@ public:
     void hideAll();
     void showAll();
     void toggleAll();
+    void setUnder(QWidget* window);
+    void restack();
     bool anyShown() const;
     int hiddenCount() const;
     QKeySequence hotkey() const;
@@ -150,5 +163,6 @@ private:
     QObject* m_filter = nullptr;
     QVector<FloaterKind> m_kinds;
     QVector<QPointer<FloaterWindow>> m_open;
+    QPointer<QWidget> m_under;
     bool m_restoring = false;
 };

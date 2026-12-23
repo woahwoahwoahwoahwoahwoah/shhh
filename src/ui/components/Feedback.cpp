@@ -352,6 +352,7 @@ QWidgetAction* Menu::addWidget(QWidget* w) {
     if (wants.height() > room) {
         auto* area = new QScrollArea;
         area->setObjectName("menuPanelScroll");
+        area->setFocusPolicy(Qt::ClickFocus);
         area->setFrameShape(QFrame::NoFrame);
         area->setWidgetResizable(true);
         area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

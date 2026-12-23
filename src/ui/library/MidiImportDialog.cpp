@@ -53,7 +53,7 @@ protected:
         p.drawText(QRectF(40, 5, width() - 50, 18), Qt::AlignVCenter, QFontMetrics(p.font()).elidedText(m_track.name, Qt::ElideRight, width() - 50));
         p.setFont(uiFont(11));
         p.setPen(t.text3);
-        QString sub = m_track.notes ? QStringLiteral("%1 notes · %2–%3").arg(m_track.notes)
+        QString sub = m_track.notes ? QStringLiteral("%1 notes · %2 to %3").arg(m_track.notes)
                                           .arg(Notation::noteName(m_track.minPitch - 36), Notation::noteName(m_track.maxPitch - 36))
                                     : QStringLiteral("No notes");
         if (m_track.percussionOnly()) sub += QStringLiteral(" · drums");
@@ -161,6 +161,7 @@ void MidiImportView::build() {
     left->setSpacing(6);
     left->addWidget(new SectionLabel("Tracks"));
     auto* scroll = new QScrollArea;
+    scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* trackHost = new QWidget;
@@ -258,6 +259,7 @@ void MidiImportView::build() {
     nameRow->addWidget(makeLabel("Name", 12, QFont::Medium, "2"));
     m_name = new QLineEdit(SheetStore::instance().uniqueName(QFileInfo(m_path).completeBaseName()));
     m_name->setObjectName("midiSheetName");
+    m_name->setAccessibleName("Name");
     m_name->setMaxLength(80);
     nameRow->addWidget(m_name, 1);
     v->addLayout(nameRow);

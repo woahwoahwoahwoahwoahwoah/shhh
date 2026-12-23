@@ -72,7 +72,7 @@ int Keyboard::hands() const {
     return n;
 }
 
-QString Keyboard::rangeText() const { return QStringLiteral("%1 keys, %2–%3").arg(keys()).arg(Audio::noteName(first), Audio::noteName(last)); }
+QString Keyboard::rangeText() const { return QStringLiteral("%1 keys, %2 to %3").arg(keys()).arg(Audio::noteName(first), Audio::noteName(last)); }
 
 Keyboard Keyboard::scaledTo(const QSize& size) const {
     Keyboard k = *this;

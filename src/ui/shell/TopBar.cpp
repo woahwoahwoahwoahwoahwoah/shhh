@@ -53,7 +53,7 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        buttonBody(p, r, 8, t.panel, mix(t.border, t.borderStrong, m_hover), m_hover);
+        fieldBody(p, r, 8, this, m_hover);
         drawFocus(p, r, 8);
         const bool iconOnly = width() < 96;
         Icons::draw(p, "search", mix(t.text3, t.text2, m_hover), iconOnly ? (width() - 16) / 2.0 : 11, (height() - 16) / 2.0, 16);

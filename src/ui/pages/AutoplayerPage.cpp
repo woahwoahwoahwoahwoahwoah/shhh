@@ -65,8 +65,8 @@ Autoplayer::Mode modeAt(int i) { return Preferences::modeAt(i); }
 bool sideBySide() { return Paths::settings().value("autoplayer/layout", "side").toString() != QLatin1String("standard"); }
 constexpr int kFullHeight = 320;
 constexpr int kPlayerMin = 470;
-constexpr int kToolIcon = 28;
-constexpr int kSideBySideMin = kPlayerMin + 16 + 300;
+constexpr int kPlayerPad = 24, kColumnGap = 16, kSessionMin = 300, kSessionSnug = 312, kSessionMax = 400;
+constexpr int kSideBySideMin = kPlayerMin + kColumnGap + kSessionMin;
 
 QString noteLabel(int index) {
     const auto& ev = Autoplayer::instance().sheet().events;
@@ -140,7 +140,7 @@ protected:
             p.drawEllipse(c, r, r);
             if (hasFocus()) {
                 p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(withAlpha(t.accent, 0.4), 1.5));
+                p.setPen(QPen(withAlpha(t.accent, 0.6), 1.5));
                 p.drawEllipse(c, r + 3.5, r + 3.5);
             }
         }
@@ -351,11 +351,19 @@ private:
 class ToolbarFlow : public ChipFlow {
 public:
     std::function<void()> fit;
+    void setLeast(int width) {
+        if (width == m_least) return;
+        m_least = width;
+        updateGeometry();
+    }
+    QSize minimumSizeHint() const override { return {m_least, ChipFlow::minimumSizeHint().height()}; }
 protected:
     void resizeEvent(QResizeEvent* e) override {
         if (fit) fit();
         ChipFlow::resizeEvent(e);
     }
+private:
+    int m_least = 0;
 };
 
 class StartStopButton : public Interactive {
@@ -393,40 +401,48 @@ protected:
         const double lift = isDown() ? 0.5 : -1.0 * m_hover;
         const QRectF body = QRectF(4, 3, width() - 8, height() - 9).translated(0, lift);
 
-        p.setPen(Qt::NoPen);
-        for (int i = 0; i < 4; ++i) {
-            p.setBrush(withAlpha(Qt::black, (t.dark ? 0.10 : 0.05) * (0.6 + 0.4 * m_hover)));
-            p.drawRoundedRect(body.adjusted(1 - i * 0.5, 2 + i, -1 + i * 0.5, 1.5 + i * 1.2), 14, 14);
+        const Glass& glass = Glass::instance();
+        if (glass.active()) {
+            p.setPen(Qt::NoPen);
+            for (int i = 0; i < 4; ++i) {
+                p.setBrush(withAlpha(Qt::black, (t.dark ? 0.10 : 0.05) * (0.6 + 0.4 * m_hover)));
+                p.drawRoundedRect(body.adjusted(1 - i * 0.5, 2 + i, -1 + i * 0.5, 1.5 + i * 1.2), 14, 14);
+            }
         }
 
         QColor fg, sub;
         if (!m_active) {
-            const QColor edge = t.dark ? QColor(Qt::black) : QColor(Qt::white);
-            QLinearGradient g(body.topLeft(), body.bottomLeft());
-            const Glass& glass = Glass::instance();
-            g.setColorAt(0, glass.pane(mix(t.accent, t.dark ? QColor(Qt::white) : QColor(0x3A, 0x3B, 0x40), 0.10 * m_hover + (t.dark ? 0 : 0.10)), m_hover, t.onAccent));
-            g.setColorAt(1, glass.pane(mix(t.accent, edge, t.dark ? 0.11 : 0.0), m_hover, t.onAccent));
-            p.setBrush(g);
-            p.setPen(QPen(mix(t.accent, edge, 0.18), 1));
-            p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), 14, 14);
-            p.save();
-            p.setClipRect(QRectF(body.left(), body.top(), body.width(), 7));
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(QColor(255, 255, 255, t.dark ? 120 : 60), 1));
-            p.drawRoundedRect(body.adjusted(1, 1, -1, -1), 13, 13);
-            p.restore();
-            if (m_hover > 0.01) {
-                QPainterPath clip;
-                clip.addRoundedRect(body, 14, 14);
+            if (glass.active()) {
+                const QColor edge = t.dark ? QColor(Qt::black) : QColor(Qt::white);
+                QLinearGradient g(body.topLeft(), body.bottomLeft());
+                g.setColorAt(0, glass.pane(mix(t.accent, t.dark ? QColor(Qt::white) : QColor(0x3A, 0x3B, 0x40), 0.10 * m_hover + (t.dark ? 0 : 0.10)), m_hover, t.onAccent));
+                g.setColorAt(1, glass.pane(mix(t.accent, edge, t.dark ? 0.11 : 0.0), m_hover, t.onAccent));
+                p.setBrush(g);
+                p.setPen(QPen(mix(t.accent, edge, 0.18), 1));
+                p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), 14, 14);
                 p.save();
-                p.setClipPath(clip);
-                const double x = body.left() - 60 + (body.width() + 120) * m_hover;
-                QLinearGradient sheen(x - 40, 0, x + 40, 0);
-                sheen.setColorAt(0, QColor(255, 255, 255, 0));
-                sheen.setColorAt(0.5, QColor(255, 255, 255, t.dark ? 70 : 40));
-                sheen.setColorAt(1, QColor(255, 255, 255, 0));
-                p.fillRect(body, sheen);
+                p.setClipRect(QRectF(body.left(), body.top(), body.width(), 7));
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(255, 255, 255, t.dark ? 120 : 60), 1));
+                p.drawRoundedRect(body.adjusted(1, 1, -1, -1), 13, 13);
                 p.restore();
+                if (m_hover > 0.01) {
+                    QPainterPath clip;
+                    clip.addRoundedRect(body, 14, 14);
+                    p.save();
+                    p.setClipPath(clip);
+                    const double x = body.left() - 60 + (body.width() + 120) * m_hover;
+                    QLinearGradient sheen(x - 40, 0, x + 40, 0);
+                    sheen.setColorAt(0, QColor(255, 255, 255, 0));
+                    sheen.setColorAt(0.5, QColor(255, 255, 255, t.dark ? 70 : 40));
+                    sheen.setColorAt(1, QColor(255, 255, 255, 0));
+                    p.fillRect(body, sheen);
+                    p.restore();
+                }
+            } else {
+                p.setPen(Qt::NoPen);
+                p.setBrush(mix(t.accent, t.dark ? QColor(Qt::black) : QColor(Qt::white), isDown() ? 0.18 : 0.10 * m_hover));
+                p.drawRoundedRect(body, 14, 14);
             }
             fg = t.onAccent;
             sub = withAlpha(t.onAccent, 0.6);
@@ -437,7 +453,7 @@ protected:
             fg = t.danger;
             sub = t.text3;
         }
-        drawFocus(p, body, 14);
+        drawFocus(p, body, 14, m_active ? QColor() : t.accent);
 
         const QPointF c(body.left() + 26, body.center().y());
         p.setPen(Qt::NoPen);
@@ -490,6 +506,7 @@ AutoplayerPage::AutoplayerPage()
     m_layoutChoice = new SegmentedControl({"Side by side", "Standard"}, sideBySide() ? 0 : 1);
     m_layoutChoice->setIcons({"layout-side", "layout-stack"});
     m_layoutChoice->setObjectName("autoplayerLayout");
+    m_layoutChoice->setAccessibleName("Page layout");
     m_layoutChoice->setAccessibleName("Layout");
     m_layoutChoice->setOptionTips({"Side by side (the default): the Session box next to the player whenever the window has room",
                                    "Standard: the Session box under the player (beside it only on very wide windows)"});
@@ -515,9 +532,9 @@ AutoplayerPage::AutoplayerPage()
     m_dropHint = drop;
     body()->addWidget(drop);
 
-    m_row = new ResponsiveRow(1180, 16);
+    m_row = new ResponsiveRow(1180, kColumnGap);
 
-    auto* player = new Card(QMargins(24, 22, 24, 20), false, 0);
+    auto* player = new Card(QMargins(kPlayerPad, 22, kPlayerPad, 20), false, 0);
     player->setObjectName("playerBox");
     auto* titleBox = new QVBoxLayout;
     titleBox->setSpacing(0);
@@ -625,10 +642,12 @@ AutoplayerPage::AutoplayerPage()
     tbr->setSizeConstraint(QLayout::SetFixedSize);
     m_viewMode = new SegmentedControl({"Partial", "Full"}, 0);
     m_viewMode->setObjectName("autoplayerViewMode");
+    m_viewMode->setAccessibleName("How much of the sheet to show");
     m_viewMode->setToolTip("How much of the sheet to show. Click any note to play from there.");
     connect(m_viewMode, &SegmentedControl::changed, this, [this](int i) { setFullView(i == 1); });
     m_playMode = new SegmentedControl({"Automatic", "Manual", "Natural"}, modeIndex(ap.mode()));
     m_playMode->setObjectName("playMode");
+    m_playMode->setAccessibleName("Play mode");
     m_playMode->setOptionTips({"Automatic (the default): shhh plays the whole sheet by itself",
                                "Manual: each press of the trigger key plays the next note",
                                "Natural: you play the sheet yourself and shhh follows along"});
@@ -691,6 +710,7 @@ AutoplayerPage::AutoplayerPage()
     m_fullView->setObjectName("fullView");
     m_fullView->setViewer(true);
     m_fullView->setPlaceholderText("No sheet loaded");
+    m_fullView->setAccessibleName("The whole sheet");
     m_fullView->setNoteNavigation([](int pos) -> std::pair<int, int> {
         const auto& a = Autoplayer::instance();
         const int i = a.eventAt(pos);
@@ -739,6 +759,7 @@ AutoplayerPage::AutoplayerPage()
     m_editor = new SheetEditor;
     m_editor->followOctaveMarks([this] { return OctaveMarks::forStored(m_editor->toPlainText(), SheetDocument::live().state().timing, OctaveMarks::Context::current()); });
     m_editor->setPlaceholderText("Paste a whole sheet here, e.g.  [tu] u i o | o i u y | {tuo} …");
+    m_editor->setAccessibleName("Sheet text");
     m_editor->setMinimumHeight(320);
     connect(m_editor, &SheetEditor::cleaned, this, [this](int n) {
         m_cleanNote = QStringLiteral("Removed %1 unsupported character%2").arg(n).arg(n == 1 ? "" : "s");
@@ -806,7 +827,7 @@ AutoplayerPage::AutoplayerPage()
     connect(m_loopButton, &QAbstractButton::clicked, this, [this] {
         auto& a = Autoplayer::instance();
         a.setLoopEnabled(!a.loopEnabled());
-        if (a.loopEnabled()) toast(QStringLiteral("Looping notes %1–%2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "repeat");
+        if (a.loopEnabled()) toast(QStringLiteral("Looping notes %1 to %2").arg(a.loopFirst() + 1).arg(a.loopLast() + 1), "repeat");
     });
     m_loopStart = new Button("Set start", "flag", Button::Ghost, true);
     connect(m_loopStart, &QAbstractButton::clicked, this, [] {
@@ -990,8 +1011,9 @@ void AutoplayerPage::applyLayout(bool animate) {
     QWidget* sessionColumn = m_session->parentWidget();
     m_row->setItemStretch(sessionColumn, side ? 0 : 2);
     const bool beside = m_row->horizontal();
-    sessionColumn->setMinimumWidth(beside && side ? 300 : 0);
-    sessionColumn->setMaximumWidth(beside && side ? 400 : QWIDGETSIZE_MAX);
+    sessionColumn->setMinimumWidth(beside && side ? kSessionMin : 0);
+    if (!(beside && side)) sessionColumn->setMaximumWidth(QWIDGETSIZE_MAX);
+    fitToolbar();
     m_playerColumn->setMinimumWidth(beside ? kPlayerMin : 0);
     if (animate && beside != wasBeside && Theme::motion()) {
         auto* fx = new QGraphicsOpacityEffect(m_session);
@@ -1033,6 +1055,7 @@ int AutoplayerPage::fullHeight() const {
 
 void AutoplayerPage::resizeEvent(QResizeEvent* e) {
     Page::resizeEvent(e);
+    fitToolbar();
     if (m_focus && m_full && !m_editing && !m_viewerTween->isRunning()) {
         m_animFrom = m_animTo = fullHeight();
         setViewerHeight(1.0);
@@ -1065,7 +1088,7 @@ void AutoplayerPage::setFocusMode(bool on) {
 }
 
 void AutoplayerPage::fitToolbar() {
-    constexpr int kButtonGap = 6, kTightPad = 7;
+    constexpr int kButtonGap = 6, kTightPad = 6, kTightGap = 6, kEase = 30;
     auto* bar = static_cast<ToolbarFlow*>(m_toolbar);
     const int width = m_toolbar->width();
     const int gear = kButtonGap + m_naturalSettings->sizeHint().expandedTo(m_naturalSettings->minimumSize()).width();
@@ -1077,22 +1100,28 @@ void AutoplayerPage::fitToolbar() {
         return std::min(c->besideWidth(), (text + kTightPad) * int(c->options().size()) + 6);
     };
     const int leastModes = tight(m_playMode), leastView = tight(m_viewMode);
-    const int icons = 2 * kToolIcon + kButtonGap;
-    const int words = m_focus ? m_exitFocus->sizeHint().width() : m_toolWords + kButtonGap;
-    const bool gearShown = !m_naturalSettings->isHidden();
-    int gap = 16, toolGap = 12, keep = gear, tools = words;
-    auto spare = [&](int modes, int view) { return width - modes - keep - gap - view - toolGap - tools; };
-    if (spare(wideModes, wideView) < 0 && !m_focus) tools = icons;
+    const int tools = m_focus ? m_exitFocus->sizeHint().width() : m_toolWords + kButtonGap;
+    if (m_row->horizontal() && sideBySide()) {
+        const int least = leastModes + gear + leastView + tools + 2 * kTightGap + 2 * kPlayerPad;
+        const int left = m_row->width() - kColumnGap - least;
+        m_session->parentWidget()->setMaximumWidth(left < kSessionSnug ? kSessionMax : std::clamp(left - kEase, kSessionSnug, kSessionMax));
+    }
+    bar->setLeast(std::max(leastModes + gear, leastView + kTightGap + tools));
+    int gap = 16, toolGap = 12;
+    auto spare = [&](int modes, int view) { return width - modes - gear - gap - view - toolGap - tools; };
     if (spare(wideModes, wideView) < 0) gap = toolGap = 8;
-    if (spare(leastModes, leastView) < 0) gap = toolGap = 6;
-    if (spare(leastModes, leastView) < 0 && !gearShown) keep = 0;
-    const int over = spare(leastModes, leastView);
-    const int slack = (wideModes - leastModes) + (wideView - leastView);
-    const double open = slack > 0 ? std::clamp(double(over) / slack, 0.0, 1.0) : 1.0;
-    m_playMode->setFixedWidth(leastModes + int((wideModes - leastModes) * open));
-    m_viewMode->setFixedWidth(leastView + int((wideView - leastView) * open));
-    m_floatButton->setText(tools == icons ? QString() : QStringLiteral("Float"));
-    m_focusButton->setText(tools == icons ? QString() : QStringLiteral("Focus"));
+    if (spare(leastModes, leastView) < 0) gap = toolGap = kTightGap;
+    if (const int over = spare(leastModes, leastView); over >= 0) {
+        const int slack = (wideModes - leastModes) + (wideView - leastView);
+        const double open = slack > 0 ? std::min(double(over) / slack, 1.0) : 1.0;
+        m_playMode->setFixedWidth(leastModes + int((wideModes - leastModes) * open));
+        m_viewMode->setFixedWidth(leastView + int((wideView - leastView) * open));
+    } else {
+        const int view = std::clamp(width - toolGap - tools, leastView, wideView);
+        m_playMode->setFixedWidth(std::clamp(width - gear, leastModes, wideModes));
+        m_viewMode->setFixedWidth(view);
+        toolGap = std::max(toolGap, width - view - tools);
+    }
     m_viewAndTools->layout()->setSpacing(toolGap);
     bar->setSpacing(gap, 10);
 }
@@ -1564,7 +1593,7 @@ void AutoplayerPage::refresh() {
     const bool finished = ap.state() == Autoplayer::State::Finished;
     const int pos = finished ? total : ap.position();
     m_timeline->sync();
-    m_position->setText(!total ? QStringLiteral("–")
+    m_position->setText(!total ? QStringLiteral("No notes yet")
                         : finished ? QStringLiteral("All %1 notes played").arg(total)
                         : pos == 0 ? QStringLiteral("Next: note 1 of %1").arg(total)
                                    : QStringLiteral("Next: note %1 of %2 · %3% played").arg(pos + 1).arg(total).arg(qRound(100.0 * pos / total)));
@@ -1586,7 +1615,7 @@ void AutoplayerPage::refresh() {
     m_loopStart->setToolTip(QStringLiteral("Start the loop at the next note (note %1)").arg(std::min(ap.position(), std::max(0, total - 1)) + 1));
     m_loopEnd->setToolTip(QStringLiteral("End the loop at the last note played (note %1)").arg(std::max(1, ap.position())));
     m_loopClear->setVisible(hasLoop);
-    m_loopLabel->setText(hasLoop ? QStringLiteral("Loop: notes %1–%2%3").arg(ap.loopFirst() + 1).arg(ap.loopLast() + 1)
+    m_loopLabel->setText(hasLoop ? QStringLiteral("Loop: notes %1 to %2%3").arg(ap.loopFirst() + 1).arg(ap.loopLast() + 1)
                                        .arg(ap.loopEnabled() ? QString() : QStringLiteral(" (off)"))
                                  : QString());
 

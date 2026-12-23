@@ -29,7 +29,7 @@ onnxruntime.dll: the runtime that runs the model
               software it includes are in ThirdPartyNotices-onnxruntime.txt
   Source      https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0
               (onnxruntime-win-x64-1.32.0.zip, lib\onnxruntime.dll)
-  Needs       the Microsoft Visual C++ Redistributable (x64) for Visual Studio 2015–2022,
+  Needs       the Microsoft Visual C++ Redistributable (x64) for Visual Studio 2015 to 2022,
               which most Windows PCs already have. If yours doesn't, Audio Reader says so and
               links to Microsoft's download.
   Privacy     shhh switches off ONNX Runtime's telemetry events. Nothing is sent anywhere.

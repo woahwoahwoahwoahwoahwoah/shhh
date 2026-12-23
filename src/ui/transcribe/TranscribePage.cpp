@@ -12,6 +12,7 @@
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/library/BracketOptions.h"
+#include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -1008,6 +1009,8 @@ QWidget* TranscribePage::buildReview() {
         }), r++, 1);
         rowLabel(QStringLiteral("Sign"));
         m_noteSign = new SegmentedControl({"♭♭", "♭", "♮", "♯", "♯♯"}, 2);
+        m_noteSign->setAccessibleName(QStringLiteral("Sign"));
+        m_noteSign->setOptionTips({"Double flat", "Flat", "Natural", "Sharp", "Double sharp"});
         m_noteSign->setToolTip(QStringLiteral("The sign before the note. As in print, it holds for the same note later in the measure"));
         connect(m_noteSign, &SegmentedControl::changed, this, [this](int i) {
             if (m_building) return;
@@ -1019,6 +1022,7 @@ QWidget* TranscribePage::buildReview() {
         QStringList names;
         for (const Length& l : lengths()) names << QString::fromLatin1(l.name);
         m_noteLength = new Dropdown(names, QStringLiteral("Quarter"));
+        m_noteLength->setAccessibleName(QStringLiteral("Length"));
         connect(m_noteLength, &Dropdown::changed, this, [this](const QString& name) {
             if (m_building) return;
             const int id = m_selected;
@@ -1034,6 +1038,7 @@ QWidget* TranscribePage::buildReview() {
         }), r++, 1);
         rowLabel(QStringLiteral("Staff"));
         m_noteStaff = new SegmentedControl({"Upper", "Lower"}, 0);
+        m_noteStaff->setAccessibleName(QStringLiteral("Staff"));
         m_noteStaff->setToolTip(QStringLiteral("The staff it belongs to; its hand follows (upper: right, lower: left)"));
         connect(m_noteStaff, &SegmentedControl::changed, this, [this](int i) {
             if (m_building) return;
@@ -1043,6 +1048,7 @@ QWidget* TranscribePage::buildReview() {
         grid->addWidget(m_noteStaff, r++, 1);
         rowLabel(QStringLiteral("Hand"));
         m_noteHand = new SegmentedControl({"Right", "Left"}, 0);
+        m_noteHand->setAccessibleName(QStringLiteral("Hand"));
         m_noteHand->setToolTip(QStringLiteral("Which hand plays it (its MIDI track)"));
         connect(m_noteHand, &SegmentedControl::changed, this, [this](int i) {
             if (m_building) return;
@@ -1137,6 +1143,7 @@ QWidget* TranscribePage::buildReview() {
         head = bar->right();
         head->addWidget(label(QStringLiteral("Grid"), 12, QFont::Normal, "2"));
         m_grid = new Dropdown({"1/32", "1/16", "1/8", "1/4", "Triplet 1/8"}, "1/16");
+        m_grid->setAccessibleName(QStringLiteral("Grid"));
         m_grid->setToolTip(QStringLiteral("The steps notes move by and are added on"));
         connect(m_grid, &Dropdown::changed, this, [this](const QString& g) {
             static const QHash<QString, Frac> q = {{"1/32", Frac(1, 8)}, {"1/16", Frac(1, 4)}, {"1/8", Frac(1, 2)}, {"1/4", Frac(1)}, {"Triplet 1/8", Frac(1, 3)}};
@@ -1146,6 +1153,7 @@ QWidget* TranscribePage::buildReview() {
         head->addSpacing(6);
         head->addWidget(label(QStringLiteral("Add notes"), 12, QFont::Normal, "2"));
         m_addMode = new Toggle(false);
+        m_addMode->setAccessibleName(QStringLiteral("Add notes"));
         m_addMode->setToolTip(QStringLiteral("On: click an empty spot on the timeline to add a quarter note there"));
         connect(m_addMode, &QAbstractButton::toggled, this, [this](bool on) { m_roll->setAddMode(on); });
         head->addWidget(m_addMode);
@@ -1673,6 +1681,7 @@ void TranscribePage::refreshTempos() {
         auto* bpm = new NumberField(20, 400, int(std::lround(t.bpm)), QStringLiteral(" bpm"), 1);
         bpm->setToolTip(QStringLiteral("Quarter notes per minute"));
         bpm->setObjectName(QStringLiteral("tempo%1").arg(i));
+        nameControl(bpm, QStringLiteral("Tempo, %1").arg(from.toLower()));
         const int measure = t.measure;
         connect(bpm, &NumberField::valueChanged, this, [this, measure](int value) {
             edit(QStringLiteral("Change tempo"), [measure, value](Score* s) { return setTempo(s, measure, value); });
@@ -1690,6 +1699,7 @@ void TranscribePage::refreshTempos() {
         add->setSpacing(6);
         add->addWidget(label(QStringLiteral("Change it from measure"), 12, QFont::Normal, "3"));
         auto* at = new NumberField(2, int(m_score.measures.size()), std::min(2, int(m_score.measures.size())), {}, 1);
+        nameControl(at, QStringLiteral("Change the tempo from measure"));
         add->addWidget(at);
         auto* go = new Button(QStringLiteral("Add"), "plus", Button::Secondary, true);
         connect(go, &QAbstractButton::clicked, this, [this, at] {

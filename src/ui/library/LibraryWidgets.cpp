@@ -138,6 +138,7 @@ std::optional<SheetMeta> askSheetMeta(QWidget* parent, const SheetMeta& suggeste
     auto* author = new QLineEdit(suggested.author);
     auto* tags = new QLineEdit(suggested.tags.join(", "));
     tags->setPlaceholderText("e.g. practice, slow");
+    tags->setAccessibleName("Tags");
     auto* description = new QPlainTextEdit(suggested.description);
     description->setFixedHeight(80);
     form->addRow("Name", name);

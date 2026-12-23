@@ -187,6 +187,7 @@ CompactView::CompactView(QWidget* parent) : CompactPage(QStringLiteral("player")
 
     m_mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(Autoplayer::instance().mode()));
     m_mode->setObjectName("compactMode");
+    m_mode->setAccessibleName("Play mode");
     m_mode->setStretch(true);
     m_mode->setOptionTips({"shhh plays the sheet in its own time", "Each key you press plays the next note",
                            "You play the notes and shhh follows along"});
@@ -436,7 +437,8 @@ void CompactView::refreshMore() {
     const auto* tracks = m_tracks->findChild<MidiTracksPanel*>();
     static_cast<ElidedLabel*>(m_tracksNow)->setFullText(tracks->tracks() ? QStringLiteral("%1 of %2 on").arg(tracks->playing()).arg(tracks->tracks())
                                                                          : QStringLiteral("None"));
-    static_cast<ElidedLabel*>(m_velocityNow)->setFullText(Velocity::modeName(Velocity::current().mode));
+    const Velocity::Settings velocity = Velocity::current();
+    static_cast<ElidedLabel*>(m_velocityNow)->setFullText(velocity.on ? Velocity::modeName(velocity.mode) : QStringLiteral("Off"));
     const auto& midi = MidiDevices::instance();
     QStringList devices;
     const bool in = midi.inputStatus() == MidiDevices::Status::Connected;
@@ -691,6 +693,7 @@ void CompactWindow::applyOnTop() {
     if (testAttribute(Qt::WA_WState_Created))
         SetWindowPos(reinterpret_cast<HWND>(winId()), m_pinned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    FloaterManager::instance().setUnder(this);
 #else
     if (bool(windowFlags() & Qt::WindowStaysOnTopHint) == m_pinned) return;
     const bool shown = isVisible();
@@ -699,9 +702,22 @@ void CompactWindow::applyOnTop() {
 #endif
 }
 
+void CompactWindow::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange) FloaterManager::instance().restack();
+}
+
+void CompactWindow::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    FloaterManager::instance().restack();
+}
+
 bool CompactWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
 #ifdef Q_OS_WIN
-    if (static_cast<MSG*>(message)->message == WM_MOUSEACTIVATE && page()->keepsFocusAway(page()->mapFromGlobal(QCursor::pos()))) {
+    const MSG* msg = static_cast<MSG*>(message);
+    if (msg->message == WM_WINDOWPOSCHANGED && isVisible() && !(reinterpret_cast<const WINDOWPOS*>(msg->lParam)->flags & SWP_NOZORDER))
+        FloaterManager::instance().restack();
+    if (msg->message == WM_MOUSEACTIVATE && page()->keepsFocusAway(page()->mapFromGlobal(QCursor::pos()))) {
         *result = MA_NOACTIVATE;
         return true;
     }

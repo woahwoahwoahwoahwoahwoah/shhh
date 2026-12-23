@@ -40,6 +40,7 @@ namespace {
 class SideScroll : public QScrollArea {
 public:
     explicit SideScroll(QWidget* strip) {
+        setFocusPolicy(Qt::ClickFocus);
         setWidget(strip);
         setWidgetResizable(true);
         setFrameShape(QFrame::NoFrame);
@@ -132,10 +133,11 @@ protected:
 ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() : nullptr), m_anchor(anchor) {
     setObjectName("controlPanel");
     setAttribute(Qt::WA_DeleteOnClose);
-    setFocusPolicy(Qt::StrongFocus);
+    setFocusPolicy(Qt::ClickFocus);
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(kShadow, kShadow - 4, kShadow, kShadow + 2);
     m_scroll = new QScrollArea;
+    m_scroll->setFocusPolicy(Qt::ClickFocus);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

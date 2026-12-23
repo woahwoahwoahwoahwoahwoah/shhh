@@ -282,6 +282,78 @@ static void testCompactHeight(CompactWindow* cw) {
     CHECK(cw->contentHeight() == usual && cw->isVisible());
 }
 
+static void testCompactUnderFloaters(MainWindow& window) {
+    section("Compact window: always under every floater, pinned or not, clicked, reopened and with a menu open");
+    CompactWindow* cw = window.compactWindow();
+    auto& fm = FloaterManager::instance();
+    auto depth = [](QWidget* w) {
+        struct Search { HWND wanted; int at, found; } s{reinterpret_cast<HWND>(w->winId()), 0, -1};
+        EnumWindows([](HWND h, LPARAM p) -> BOOL {
+            auto* search = reinterpret_cast<Search*>(p);
+            if (h == search->wanted) search->found = search->at;
+            ++search->at;
+            return search->found < 0;
+        }, reinterpret_cast<LPARAM>(&s));
+        return s.found;
+    };
+    auto topmost = [](QWidget* w) { return bool(GetWindowLongPtrW(reinterpret_cast<HWND>(w->winId()), GWL_EXSTYLE) & WS_EX_TOPMOST); };
+    auto toFront = [&] {
+        SetWindowPos(reinterpret_cast<HWND>(cw->winId()), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        cw->raise();
+        cw->activateWindow();
+        wait(60);
+    };
+    CHECK(fm.openFloaters().isEmpty() && cw->isVisible());
+    cw->setPinned(true);
+    FloaterWindow* a = fm.open("pitch");
+    FloaterWindow* b = fm.open("next-note");
+    CHECK(a && b);
+    if (!a || !b) return;
+    auto under = [&](const char* when) {
+        const bool ok = waitUntil([&] { return depth(cw) > depth(a) && depth(cw) > depth(b); }, 1000);
+        if (!ok) std::printf("  FAILINFO %s: compact %d, floaters %d and %d\n", when, depth(cw), depth(a), depth(b));
+        return ok;
+    };
+    CHECK(under("opened") && topmost(cw));
+    toFront();
+    CHECK(under("pinned, brought forward") && topmost(cw));
+    {
+        QWidget menu(cw, Qt::Popup);
+        menu.resize(120, 80);
+        menu.show();
+        wait(60);
+        CHECK(under("a menu open") && depth(&menu) < depth(cw));
+    }
+    b->setOnTop(false);
+    wait(60);
+    CHECK(under("a floater not on top") && !b->onTop());
+    toFront();
+    CHECK(under("that floater, brought forward") && topmost(cw));
+    fm.hideAll();
+    fm.showAll();
+    CHECK(under("shown again"));
+    cw->showMinimized();
+    CHECK(waitUntil([&] { return !topmost(b) && topmost(a); }, 1000));
+    cw->showNormal();
+    CHECK(under("restored"));
+    cw->setPinned(false);
+    CHECK(waitUntil([&] { return !topmost(cw) && !topmost(b) && topmost(a); }, 1000) && under("unpinned"));
+    toFront();
+    CHECK(under("unpinned, brought forward") && !topmost(cw) && !topmost(b));
+    cw->setPinned(true);
+    CHECK(under("pinned again") && topmost(cw));
+    toFront();
+    CHECK(under("pinned again, brought forward") && topmost(cw));
+    window.setCompact(false, false);
+    CHECK(waitUntil([&] { return !topmost(b) && topmost(a); }, 1000));
+    window.setCompact(true, false);
+    CHECK(under("reopened") && topmost(cw));
+    a->close();
+    b->close();
+    wait(40);
+    CHECK(topmost(cw) && fm.openFloaters().isEmpty());
+}
+
 static void testCompactWindow(MainWindow& window, const QString& tmp) {
     section("Compact window: its own fixed window with a floater title bar, without touching the session");
     auto& ap = Autoplayer::instance();
@@ -426,6 +498,7 @@ static void testCompactWindow(MainWindow& window, const QString& tmp) {
     window.showFromTray();
     wait(60);
     CHECK(cw->isVisible() && !cw->isMinimized() && cw->pinned() && topmost(cw));
+    testCompactUnderFloaters(window);
     CommandPalette* pal = window.palette();
     pal->open();
     CHECK(pal->runId("action:compact"));
@@ -517,8 +590,97 @@ static void testCompactListening(CompactWindow* cw, AudioReaderPage* reader) {
     wait(60);
 }
 
+static void keepDoubtful() {
+    answerModal([](QWidget* m) {
+        auto* keep = m->objectName() == "choiceDialog" ? m->findChild<QAbstractButton*>("choice0") : nullptr;
+        if (keep) keep->click();
+        return keep != nullptr;
+    });
+}
+
+static void testFloaterOpening() {
+    section("Floaters: every kind fades and rises into place, and opens at once with Reduce motion on");
+    auto& fm = FloaterManager::instance();
+    const bool motion = Theme::motion();
+    Theme::instance().setMotion(true);
+    for (const FloaterKind& kind : fm.kinds()) {
+        FloaterWindow* w = fm.open(kind.id);
+        CHECK(w);
+        if (!w) continue;
+        const QPoint start = w->pos();
+        CHECK(w->isVisible() && w->windowOpacity() < 0.05);
+        QVector<double> shown;
+        QVector<int> tops;
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < 3000 && (shown.isEmpty() || shown.last() < w->opacityLevel() - 0.005 || tops.last() == start.y())) {
+            wait(8);
+            shown << w->windowOpacity();
+            tops << w->y();
+        }
+        const bool smooth = std::is_sorted(shown.begin(), shown.end()) && std::is_sorted(tops.rbegin(), tops.rend());
+        const bool rested = w->x() == start.x() && start.y() - w->y() == 12 && std::abs(w->windowOpacity() - w->opacityLevel()) < 0.005;
+        CHECK(smooth && rested);
+        if (!smooth || !rested) std::printf("  FAILINFO %s: opacity %.2f, moved %d after %lld ms\n", qPrintable(kind.id), w->windowOpacity(), start.y() - w->y(), clock.elapsed());
+        w->close();
+        wait(20);
+    }
+
+    FloaterWindow* w = fm.open("pitch");
+    CHECK(w);
+    if (w) {
+        CHECK(waitUntil([&] { return std::abs(w->windowOpacity() - w->opacityLevel()) < 0.005; }, 3000));
+        wait(40);
+        w->move(w->pos() + QPoint(-60, 30));
+        wait(20);
+        const QRect rest = w->geometry();
+        fm.hideAll();
+        CHECK(!w->isVisible());
+        fm.showAll();
+        w->saveState();
+        CHECK_EQ(Paths::settings().value(QStringLiteral("floaters/%1/geometry").arg(w->instanceId())).toRect(), rest);
+        fm.hideAll();
+        fm.showAll();
+        CHECK(waitUntil([&] { return w->geometry() == rest && std::abs(w->windowOpacity() - w->opacityLevel()) < 0.005; }, 3000));
+        fm.hideAll();
+        fm.showAll();
+        w->setOpacityLevel(0.6);
+        CHECK(w->geometry() == rest && std::abs(w->windowOpacity() - 0.6) < 0.005);
+        wait(300);
+        CHECK(w->geometry() == rest && std::abs(w->windowOpacity() - 0.6) < 0.005);
+
+        Theme::instance().setMotion(false);
+        fm.hideAll();
+        fm.showAll();
+        CHECK(w->isVisible() && w->geometry() == rest && std::abs(w->windowOpacity() - 0.6) < 0.005);
+        w->close();
+    }
+    Theme::instance().setMotion(motion);
+    wait(40);
+}
+
+static void testSessionIcons(MainWindow& window) {
+    section("Session box: every titled group has its icon beside the title");
+    window.go("autoplayer", false);
+    wait(120);
+    int seen = 0;
+    for (FieldGroup* g : window.findChildren<FieldGroup*>()) {
+        if (!g->objectName().startsWith("session") || g->titleLabel()->text().size() < 2) continue;
+        ++seen;
+        auto* icon = g->findChild<IconView*>("groupIcon");
+        CHECK(icon);
+        if (!icon) { std::printf("  FAILINFO no icon in %s\n", qPrintable(g->objectName())); continue; }
+        g->layout()->activate();
+        const QRect mark(icon->mapTo(g, QPoint(0, 0)), icon->size()), title(g->titleLabel()->mapTo(g, QPoint(0, 0)), g->titleLabel()->size());
+        const bool beside = !g->isVisible() || (mark.right() < title.left() && std::abs(mark.center().y() - title.center().y()) <= 1);
+        CHECK(beside);
+        if (!beside) std::printf("  FAILINFO icon in %s: %d from the title's middle\n", qPrintable(g->objectName()), mark.center().y() - title.center().y());
+    }
+    CHECK(seen >= 13);
+}
+
 static void testToolbarLine(MainWindow& window) {
-    section("Autoplayer: the modes, Partial, Full, Float and Focus stay on one line, down to half a window and less");
+    section("Autoplayer: Float and Focus always show their words, and the bar stays on one line where there's room");
     auto& ap = Autoplayer::instance();
     window.go("autoplayer", false);
     const auto mode = ap.mode();
@@ -538,14 +700,25 @@ static void testToolbarLine(MainWindow& window) {
             const bool settled = waitUntil([&] {
                 const QRect modes = at("playMode"), view = at("autoplayerViewMode"), floats = at("autoplayerFloat"), focus = at("autoplayerFocus");
                 const int mid = modes.center().y();
-                const bool line = std::abs(view.center().y() - mid) <= 1 && std::abs(floats.center().y() - mid) <= 1 && std::abs(focus.center().y() - mid) <= 1;
-                const bool sides = modes.left() == 0 && view.left() > modes.right() && floats.left() > view.right() && focus.left() > floats.right()
-                                   && std::abs(focus.right() + 1 - bar->width()) <= 1;
+                const bool room = width >= 683;
+                const bool line = std::abs(view.center().y() - floats.center().y()) <= 1 && std::abs(focus.center().y() - floats.center().y()) <= 1
+                                  && (room ? std::abs(view.center().y() - mid) <= 1 : view.top() > modes.bottom());
+                const bool sides = modes.left() == 0 && (room ? view.left() > modes.right() : view.left() == 0) && floats.left() > view.right()
+                                   && focus.left() > floats.right() && std::abs(focus.right() + 1 - bar->width()) <= 1;
                 return line && sides;
             }, 1500);
             CHECK(settled);
-            if (!settled) std::printf("  FAILINFO toolbar at %d, mode %d\n", width, int(m));
-            if (width == 683) shootWidget(&window, QStringLiteral("autoplayer_half_%1").arg(int(m)));
+            if (!settled) std::printf("  FAILINFO toolbar at %d, mode %d: %d wide\n", width, int(m), bar->width());
+            auto* tabs = window.findChild<TabBar*>("sessionTabs");
+            CHECK(tabs && tabs->tabRect(tabs->count() - 1).right() <= tabs->width());
+            const int over = window.findChild<AutoplayerPage*>()->horizontalScrollBar()->maximum();
+            CHECK(over == 0);
+            if (over) std::printf("  FAILINFO the page is %d too wide at %d\n", over, width);
+            for (const char* name : {"autoplayerFloat", "autoplayerFocus"}) {
+                auto* b = bar->findChild<Button*>(QString::fromLatin1(name));
+                CHECK(b && b->isVisible() && b->text() == b->accessibleName() && b->width() >= b->sizeHint().width());
+            }
+            if (width == 683 || width == 1200 || width == 560) shootWidget(&window, QStringLiteral("autoplayer_%1_%2").arg(width).arg(int(m)));
         }
     }
     ap.setMode(mode);
@@ -693,6 +866,13 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         other.mode = was.mode == Velocity::Mode::Curve ? Velocity::Mode::Constant : Velocity::Mode::Curve;
         prefs.setVelocity(other.toJson());
         CHECK(view->findChild<QLabel*>("compactNow-velocity")->text() == Velocity::modeName(other.mode));
+        other.on = false;
+        prefs.setVelocity(other.toJson());
+        velocity->setExpanded(true);
+        wait(320);
+        CHECK(view->findChild<QLabel*>("compactNow-velocity")->text() == "Off");
+        checkFits(view, velocity->objectName());
+        shootWidget(cw, "tab_player_velocity_off");
         prefs.setVelocity(was.toJson());
         tracks->setExpanded(false);
     }
@@ -852,6 +1032,7 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         testCompactListening(cw, reader);
         const int sheetsBefore = int(store.all().size());
         const QString loadedBefore = ap.sheetId();
+        keepDoubtful();
         clickButton(cw->findChild<Button*>("compactReaderLoad"));
         CHECK(waitUntil([&] { return cw->page()->key() == "player"; }, 3000) && window.compact());
         const QString madeId = ap.sheetId();
@@ -859,6 +1040,7 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         cw->showPage("transcribe");
         wait(80);
         CHECK(views->currentIndex() == 2);
+        keepDoubtful();
         clickButton(cw->findChild<Button*>("compactReaderLoad"));
         CHECK(waitUntil([&] { return cw->page()->key() == "player"; }, 3000) && ap.sheetId() == madeId && int(store.all().size()) == sheetsBefore + 1);
         cw->showPage("transcribe");
@@ -1281,7 +1463,9 @@ static void testV070(const QString& tmp) {
         testThemeGlassExport(window, tmp);
         testSustainPanel(window);
         testToolbarLine(window);
+        testSessionIcons(window);
     }
+    testFloaterOpening();
     sender.sent.clear();
     sender.simulate = simulated;
 }

@@ -104,6 +104,7 @@ ProfilePicker::ProfilePicker(QWidget* parent) : QDialog(parent) {
     v->addWidget(m_current);
     auto* scroll = new QScrollArea;
     scroll->setObjectName(QStringLiteral("profilePickerScroll"));
+    scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

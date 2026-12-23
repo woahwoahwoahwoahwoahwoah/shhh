@@ -457,7 +457,7 @@ QWidget* DashboardPage::build(const QString& key) {
             const auto most = history.mostPlayed(1);
             stats->addWidget(new Stat(QString::number(sessions.size()), "Sessions"));
             stats->addWidget(new Stat(PlaybackHistory::formatDuration(history.totalActiveMs()), "Listening time"));
-            stats->addWidget(new Stat(most.isEmpty() ? "–" : QString::number(most.first().second) + "×", "Most played",
+            stats->addWidget(new Stat(most.isEmpty() ? QStringLiteral("None") : QString::number(most.first().second) + "×", "Most played",
                                       most.isEmpty() ? QString() : most.first().first), 1);
             card->body()->addLayout(stats);
             card->body()->addSpacing(16);

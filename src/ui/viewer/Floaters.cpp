@@ -55,11 +55,24 @@
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
 #endif
+
+static constexpr UINT kStill = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+static bool topmost(HWND h) { return GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST; }
+static QVector<HWND> frontToBack() {
+    QVector<HWND> all;
+    EnumWindows([](HWND h, LPARAM out) -> BOOL {
+        reinterpret_cast<QVector<HWND>*>(out)->append(h);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&all));
+    return all;
+}
 #endif
 
 namespace {
 constexpr int kMargin = 10;
 constexpr int kGrip = 28;
+constexpr int kRise = 12;
+constexpr int kOpening = 200;
 
 QString key(const QString& id, const char* name) { return QStringLiteral("floaters/%1/%2").arg(id, QString::fromLatin1(name)); }
 }
@@ -124,7 +137,7 @@ void setOpaque(QWidget* window, bool opaque) {
     if (visible) {
         window->setGeometry(geometry);
         window->show();
-        window->setWindowOpacity(opacity < 1.0 ? 1.0 : 0.99);
+        window->setWindowOpacity(opacity < 0.99 ? opacity + 0.01 : 0.99);
         window->setWindowOpacity(opacity);
     }
 }
@@ -625,6 +638,8 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
     m_save.setInterval(400);
     connect(&m_save, &QTimer::timeout, this, &FloaterWindow::saveState);
     connect(&Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
+    m_opening = new Tween(this, [this](double t) { rise(t); }, kOpening);
+    connect(m_opening, &Tween::finished, this, &FloaterWindow::settle);
     if (kind.build) kind.build(this, m_body);
     applyFlags();
     setWindowOpacity(m_opacity);
@@ -666,6 +681,7 @@ void FloaterWindow::applyFlags() {
     if (m_onTop) f |= Qt::WindowStaysOnTopHint;
     if (m_clickThrough) f |= Qt::WindowTransparentForInput;
     if (windowFlags() == f) return;
+    settle();
     const bool visible = isVisible();
     const QRect g = geometry();
     setWindowFlags(f);
@@ -693,6 +709,7 @@ void FloaterWindow::setOnTop(bool on) {
 }
 
 void FloaterWindow::setOpacityLevel(double v) {
+    settle();
     m_opacity = std::clamp(v, 0.3, 1.0);
     setWindowOpacity(m_opacity);
     saveState();
@@ -709,7 +726,7 @@ void FloaterWindow::setHideFromCapture(bool on, bool quiet) {
 
 void FloaterWindow::saveState() const {
     QSettings& s = Paths::settings();
-    s.setValue(key(m_id, "geometry"), geometry());
+    s.setValue(key(m_id, "geometry"), restingPlace());
     s.setValue(key(m_id, "onTop"), m_onTop);
     s.setValue(key(m_id, "opacity"), m_opacity);
     s.setValue(key(m_id, "hideFromCapture"), m_hideCapture);
@@ -720,7 +737,7 @@ QRect FloaterWindow::freePlace(const QSize& size) const {
     const QRect area = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 720);
     QVector<QRect> taken;
     for (FloaterWindow* f : FloaterManager::instance().openFloaters())
-        if (f != this && f->isVisible()) taken << f->geometry();
+        if (f != this && f->isVisible()) taken << f->restingPlace();
     QPoint at(area.right() - size.width() - 16, area.top() + 16);
     for (int step = 0; step < 24; ++step) {
         const QRect r(at, size);
@@ -743,17 +760,48 @@ void FloaterWindow::present() {
         QRect place = onScreen ? saved : freePlace(m_preferred.isValid() ? m_preferred : m_kind.size.isValid() ? m_kind.size : QSize(320, 220));
         if (!m_kind.resizable && m_kind.size.isValid()) place.setSize(m_kind.size);
         setGeometry(place);
+        if (Theme::motion()) {
+            m_rest = place.topLeft();
+            m_drop = kRise;
+            m_rising = m_waiting = true;
+            rise(0);
+            QTimer::singleShot(kOpening, this, &FloaterWindow::startOpening);
+        }
     }
     show();
     raise();
 }
 
+void FloaterWindow::startOpening() {
+    if (!m_waiting || !isVisible()) return;
+    m_waiting = false;
+    m_opening->to(0.0, 1.0);
+}
+
+void FloaterWindow::rise(double t) {
+    if (!m_rising) return;
+    setWindowOpacity(m_opacity * t);
+    move(m_rest + QPoint(0, qRound(m_drop * (1.0 - t))));
+}
+
+void FloaterWindow::settle() {
+    if (!m_rising) return;
+    m_rising = m_waiting = false;
+    m_opening->stop();
+    move(m_rest);
+    setWindowOpacity(m_opacity);
+}
+
+QRect FloaterWindow::restingPlace() const { return m_rising ? QRect(m_rest, size()) : geometry(); }
+
 void FloaterWindow::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     applyCapture();
+    QMetaObject::invokeMethod(&FloaterManager::instance(), &FloaterManager::restack, Qt::QueuedConnection);
 }
 
 void FloaterWindow::paintEvent(QPaintEvent*) {
+    if (m_waiting) QTimer::singleShot(0, this, &FloaterWindow::startOpening);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
@@ -776,6 +824,7 @@ void FloaterWindow::paintEvent(QPaintEvent*) {
 
 void FloaterWindow::mousePressEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && !m_locked && m_grip->geometry().contains(e->position().toPoint())) {
+        settle();
         m_dragging = true;
         m_dragOffset = e->globalPosition().toPoint() - frameGeometry().topLeft();
     }
@@ -810,8 +859,19 @@ void FloaterWindow::resizeEvent(QResizeEvent* e) {
     if (isVisible()) m_save.start();
 }
 
+void FloaterWindow::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    if (!e->spontaneous() && !m_waiting) settle();
+}
+
 void FloaterWindow::moveEvent(QMoveEvent* e) {
     QWidget::moveEvent(e);
+    if (m_rising) {
+        const QPoint off = pos() - m_rest;
+        if (off.x() == 0 && off.y() >= 0 && off.y() <= m_drop) return;
+        m_rest = pos();
+        m_drop = 0;
+    }
     if (isVisible()) m_save.start();
 }
 
@@ -966,7 +1026,11 @@ void place(QWidget* dialog) {
         g.moveCenter(screen->availableGeometry().center());
         dialog->move(g.topLeft());
     }
-    if (floater->windowFlags().testFlag(Qt::WindowStaysOnTopHint))
+    bool above = floater->windowFlags().testFlag(Qt::WindowStaysOnTopHint);
+#ifdef Q_OS_WIN
+    above |= topmost(reinterpret_cast<HWND>(floater->winId()));
+#endif
+    if (above)
         if (QWindow* h = dialog->windowHandle()) h->setFlags(h->flags() | Qt::WindowStaysOnTopHint);
 }
 }
@@ -1104,6 +1168,34 @@ void FloaterManager::toggleAll() {
     else showAll();
 }
 
+void FloaterManager::setUnder(QWidget* window) {
+    m_under = window;
+    restack();
+}
+
+void FloaterManager::restack() {
+#ifdef Q_OS_WIN
+    const bool shown = m_under && m_under->isVisible() && !m_under->isMinimized();
+    const HWND under = shown ? reinterpret_cast<HWND>(m_under->winId()) : nullptr;
+    const bool lifted = under && topmost(under);
+    QSet<HWND> beside;
+    for (FloaterWindow* w : openFloaters()) {
+        if (!w->isVisible()) continue;
+        const HWND h = reinterpret_cast<HWND>(w->winId());
+        const bool above = w->onTop() || lifted;
+        if (topmost(h) != above) SetWindowPos(h, above ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, kStill);
+        if (above == lifted) beside << h;
+    }
+    if (!under || beside.isEmpty()) return;
+    const QVector<HWND> order = frontToBack();
+    const auto at = order.indexOf(under);
+    if (at < 0) return;
+    const HWND above = at > 0 ? order[at - 1] : HWND_TOP;
+    for (auto i = order.size(); --i > at;)
+        if (beside.contains(order[i])) SetWindowPos(order[i], above, 0, 0, 0, 0, kStill);
+#endif
+}
+
 bool FloaterManager::anyShown() const {
     for (FloaterWindow* w : openFloaters()) if (w->isVisible()) return true;
     return false;
@@ -1137,7 +1229,7 @@ bool FloaterManager::registerHotkey(const QKeySequence& keys, QString* error) {
     const QKeyCombination combo = keys[0];
     const UINT vk = virtualKey(combo.key());
     const Qt::KeyboardModifiers mods = combo.keyboardModifiers();
-    if (!vk) { if (error) *error = QStringLiteral("Use a letter, a digit, F1–F24 or a key like Insert or Pause"); return false; }
+    if (!vk) { if (error) *error = QStringLiteral("Use a letter, a digit, F1 to F24 or a key like Insert or Pause"); return false; }
     if (!(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !(vk >= VK_F1 && vk <= VK_F24)) {
         if (error) *error = QStringLiteral("Add Ctrl or Alt, so the shortcut doesn't take a key the game needs");
         return false;

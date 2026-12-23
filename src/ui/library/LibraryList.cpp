@@ -71,6 +71,7 @@ QLineEdit* searchField(const QString& placeholder, const QString& objectName) {
     auto* s = new QLineEdit;
     s->setObjectName(objectName);
     s->setPlaceholderText(placeholder);
+    s->setAccessibleName(placeholder);
     s->setClearButtonEnabled(true);
     s->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     return s;
@@ -78,6 +79,7 @@ QLineEdit* searchField(const QString& placeholder, const QString& objectName) {
 
 QScrollArea* listArea(QVBoxLayout** list) {
     auto* scroll = new QScrollArea;
+    scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

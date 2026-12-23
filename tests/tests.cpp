@@ -87,6 +87,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QAccessible>
 #include <QRegularExpression>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -3040,6 +3041,28 @@ static void clickInModal(const QString& text) {
     });
 }
 
+static void watchForUnansweredDialogs() {
+    struct Watched { QPointer<QWidget> window; QElapsedTimer since; };
+    auto open = std::make_shared<Watched>();
+    auto* timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, [open] {
+        QWidget* w = QApplication::activeModalWidget();
+        if (!w) w = QApplication::activePopupWidget();
+        if (w != open->window) {
+            open->window = w;
+            open->since.start();
+            return;
+        }
+        if (!w || open->since.elapsed() < 12000) return;
+        ++g_failed;
+        std::printf("  FAIL nobody answered \"%s\" (%s), so it was closed\n", qPrintable(w->windowTitle()), qPrintable(w->objectName()));
+        open->since.start();
+        if (auto* dialog = qobject_cast<QDialog*>(w)) dialog->reject();
+        else w->close();
+    });
+    timer->start(250);
+}
+
 #include "TranscribeTests.inc"
 #include "RecordingTests.inc"
 #include "AudioTests.inc"
@@ -3700,7 +3723,7 @@ static void testUi(const QString& tmp) {
         for (int r = 0; r < int(SyntaxRole::Count); ++r)
             namesClean &= !SyntaxColors::name(SyntaxRole(r)).contains(QChar(0xE2)) && !SyntaxColors::name(SyntaxRole(r)).isEmpty();
         CHECK(namesClean);
-        CHECK(SyntaxColors::name(SyntaxRole::DashLight) == QString::fromUtf8("Dashes – single"));
+        CHECK(SyntaxColors::name(SyntaxRole::DashLight) == QString::fromUtf8("Dashes, single"));
         CHECK(sc.color(SyntaxRole::ChordBracket) == QColor(0x6E, 0xE7, 0xA0));
         CHECK(sc.forKind(Notation::Syntax::Dash3) == QColor("#DB4A41"));
         CHECK(sc.forKind(Notation::Syntax::Note) == Theme::p().text);
@@ -3919,7 +3942,7 @@ static void testUi(const QString& tmp) {
         findByText<QAbstractButton>(player, "Set end")->click();
         CHECK(ap.loopFirst() == 1 && ap.loopLast() == 2);
         bool loopLabel = false;
-        for (QLabel* l : player->findChildren<QLabel*>()) loopLabel |= l->text() == "Loop: notes 2–3";
+        for (QLabel* l : player->findChildren<QLabel*>()) loopLabel |= l->text() == "Loop: notes 2 to 3";
         CHECK(loopLabel);
         findByText<QAbstractButton>(player, "Looping")->click();
         CHECK(!ap.loopEnabled() && ap.hasLoop());
@@ -5824,6 +5847,8 @@ static void testUi(const QString& tmp) {
         if (head) head->click();
         wait(20);
         CHECK(colls->findChild<QWidget*>("floaterCollectionSheet-" + fid));
+        CHECK(waitUntil([&] { return std::abs(next2->windowOpacity() - next2->opacityLevel()) < 0.005; }, 2000));
+        wait(20);
         const QRect g2 = next2->geometry();
         next->close();
         wait(20);
@@ -5852,7 +5877,7 @@ static void testUi(const QString& tmp) {
         fm.hideAll();
         CHECK(!fm.anyShown() && fm.hiddenCount() == 4 && fm.openFloaters().size() == 4);
         fm.toggleAll();
-        CHECK(fm.anyShown() && fm.hiddenCount() == 0 && next2->isVisible() && next2->geometry() == g2);
+        CHECK(fm.anyShown() && fm.hiddenCount() == 0 && next2->isVisible() && waitUntil([&] { return next2->geometry() == g2; }, 2000));
         fm.toggleAll();
         CHECK(!fm.anyShown());
         fm.showAll();
@@ -6172,11 +6197,15 @@ static void testUi(const QString& tmp) {
         auto* gear = player->findChild<QAbstractButton*>("naturalSettings");
         auto* modes = player->findChild<SegmentedControl*>("playMode");
         CHECK(gear && modes && gear->isHidden());
+        if (auto* tabs = player->findChild<TabBar*>("sessionTabs")) tabs->setIndex(0);
+        if (modes) modes->setIndex(1);
+        wait(20);
+        CHECK(player->findChild<QWidget*>("autoplayerAnyKeys")->isVisibleTo(player));
         if (modes) modes->setIndex(2);
         wait(20);
         CHECK(ap.natural() && gear && !gear->isHidden());
         CHECK(player->findChild<QWidget*>("naturalSkip") && !player->findChild<QWidget*>("naturalSkip")->isHidden());
-        CHECK(player->findChild<QWidget*>("autoplayerAnyKeys")->parentWidget()->isHidden());
+        CHECK(!player->findChild<QWidget*>("autoplayerAnyKeys")->isVisibleTo(player));
         if (gear) gear->click();
         wait(40);
         CHECK(window.current() == "humanizer" && hp && hp->showingNaturalMode());
@@ -6666,7 +6695,7 @@ static void testAppShortcuts() {
     CHECK(k.get("palette") == QKeySequence("Ctrl+K") && k.get("focus") == QKeySequence("F11"));
     const QList<QKeySequence> pages = k.sequences("pages");
     CHECK(pages.size() == 10 && pages.first() == QKeySequence("Ctrl+1") && pages.last() == QKeySequence("Ctrl+0"));
-    CHECK_EQ(k.caps("pages"), QString("Ctrl 1–0"));
+    CHECK_EQ(k.caps("pages"), QString("Ctrl 1-0"));
     CHECK_EQ(k.hint("settings"), QString("Ctrl+,"));
     CHECK_EQ(k.digitHint("pages", 2), QString("Ctrl+3"));
     for (const char* no : {"Alt+F4", "Alt+Tab", "Ctrl+Esc", "Meta+K", "Ctrl+C", "Ctrl+V", "Ctrl+A", "K", "Shift+K", "Space", "Esc", "Ctrl+Alt+Del"})
@@ -6686,7 +6715,7 @@ static void testAppShortcuts() {
     CHECK(!k.set("palette", {}).isEmpty() && k.get("palette") == QKeySequence("Ctrl+K"));
     CHECK(k.set("sidebar", {}).isEmpty() && k.get("sidebar").isEmpty() && k.sequences("sidebar").isEmpty() && k.hint("sidebar").isEmpty());
     CHECK(!k.set("pages", QKeySequence("Alt+K")).isEmpty());
-    CHECK(k.set("pages", QKeySequence("Alt+7")).isEmpty() && k.sequences("pages").first() == QKeySequence("Alt+1") && k.caps("pages") == "Alt 1–0");
+    CHECK(k.set("pages", QKeySequence("Alt+7")).isEmpty() && k.sequences("pages").first() == QKeySequence("Alt+1") && k.caps("pages") == "Alt 1-0");
     QWidget host;
     QShortcut* s = k.bind("newSheet", &host, Qt::WidgetWithChildrenShortcut, [] {});
     CHECK(s->keys() == QList<QKeySequence>{QKeySequence("Ctrl+N")});
@@ -6732,6 +6761,7 @@ int main(int argc, char* argv[]) {
     qputenv("SHHH_DATA_DIR", keepData ? qgetenv("SHHH_SAMPLES_DATA") : tmp.filePath("data").toUtf8());
     QApplication app(argc, argv);
     QApplication::setStyle("Fusion");
+    watchForUnansweredDialogs();
     if (!keepData) Paths::settings().setValue("target/background", true);
     Theme::instance().apply();
     Paths::settings().setValue("notifications/desktop", false);
@@ -6846,6 +6876,24 @@ int main(int argc, char* argv[]) {
         testReleaseLibrary();
         testTargetWindow();
         testRelease(tmp.path());
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("core")) {
+        testParser();
+        testSyntax();
+        testKeys();
+        testProfiles();
+        testStore(tmp.path());
+        testLibrary(tmp.path());
+        testServices(tmp.path());
+        testDelayPatterns();
+        testTiming();
+        testConfigurations(tmp.path());
+        testPlayback();
+        testAppShortcuts();
+        testUi(tmp.path());
         Autoplayer::instance().stop();
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;

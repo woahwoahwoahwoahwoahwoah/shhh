@@ -117,7 +117,7 @@ QList<int> Settings::parsePages(const QString& text, int pageCount, QString* err
         return out;
     }
     for (const QString& part : t.split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts)) {
-        const QStringList ends = part.trimmed().split(QRegularExpression(QStringLiteral("\\s*[-–]\\s*")));
+        const QStringList ends = part.trimmed().split(QRegularExpression(QStringLiteral("\\s*[-\\x{2013}]\\s*")));
         bool ok1 = false, ok2 = true;
         const int a = ends.value(0).toInt(&ok1);
         const int b = ends.size() > 1 ? ends.value(1).toInt(&ok2) : a;

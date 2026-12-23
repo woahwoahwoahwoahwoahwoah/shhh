@@ -109,7 +109,7 @@ QString AppShortcuts::caps(const QString& id) const {
     if (!d->digits) return caps(k);
     QString mods = caps(QKeySequence(QKeyCombination(first(k).keyboardModifiers(), Qt::Key_1)));
     mods.chop(1);
-    return mods + QStringLiteral("1–0");
+    return mods + QStringLiteral("1-0");
 }
 
 QString AppShortcuts::hint(const QString& id) const {
@@ -187,7 +187,7 @@ QString AppShortcuts::set(const QString& id, const QKeySequence& keys) {
     QKeySequence k = keys.isEmpty() ? QKeySequence() : QKeySequence(first(keys));
     if (d->digits && !k.isEmpty()) {
         const int key = first(k).key();
-        if (key < Qt::Key_0 || key > Qt::Key_9) return QStringLiteral("Press the modifiers with a number key (like Alt+1): they're used with 1–0");
+        if (key < Qt::Key_0 || key > Qt::Key_9) return QStringLiteral("Press the modifiers with a number key (like Alt+1): they're used with 1 to 9 and 0");
         k = withDigit(first(k).keyboardModifiers(), 0);
     }
     if (const QString why = unusable(k); !why.isEmpty()) return why;

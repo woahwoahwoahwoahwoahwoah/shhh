@@ -194,6 +194,7 @@ GlassSection::GlassSection(QWidget* parent) : QWidget(parent) {
         controls->setSpacing(8, 8);
         m_fit = new SegmentedControl({"Fill", "Fit", "Center"}, int(s.fit));
         m_fit->setObjectName(named("glassFit"));
+        m_fit->setAccessibleName("Picture size");
         m_fit->setOptionTips({"Covers the window; what doesn't fit its shape is past the edges", "The whole picture shows, its own colors carried on around it",
                               "At its own size in the middle, or smaller where the window is smaller"});
         connect(m_fit, &SegmentedControl::changed, this, [this](int i) {
@@ -203,6 +204,7 @@ GlassSection::GlassSection(QWidget* parent) : QWidget(parent) {
         });
         m_position = new Dropdown(kPositions, kPositions.value(positionOf(s.focusX, s.focusY)));
         m_position->setObjectName(named("glassPosition"));
+        m_position->setAccessibleName("Part of the picture kept in view");
         m_position->setToolTip(QStringLiteral("The part of the picture kept in view"));
         connect(m_position, &Dropdown::changed, this, [this] {
             GlassSettings n = m_now;

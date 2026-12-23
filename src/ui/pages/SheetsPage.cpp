@@ -283,6 +283,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     lw->addLayout(lh);
     m_search = new QLineEdit;
     m_search->setPlaceholderText("Search by title, author or tag");
+    m_search->setAccessibleName("Search your sheets");
     m_search->setClearButtonEnabled(true);
     m_search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString& q) { m_query = q.trimmed(); m_pager->reset(); m_rebuild.start(); });
@@ -291,6 +292,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     tools->setSpacing(6);
     m_filter = new Dropdown({}, {}, "layers");
     m_filter->setToolTip("Show all sheets, favorites, recent ones or a collection");
+    m_filter->setAccessibleName("Sheets to show");
     m_filter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     connect(m_filter, &Dropdown::aboutToOpen, this, &SheetsPage::rebuildFilters);
     connect(m_filter, &Dropdown::changed, this, [this] {
@@ -300,10 +302,12 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     tools->addWidget(m_filter, 1);
     m_sortBox = new Dropdown(kSortNames, "Name", "arrow-down");
     m_sortBox->setToolTip("Sort");
+    m_sortBox->setAccessibleName("Sort by");
     connect(m_sortBox, &Dropdown::changed, this, [this] { setSort(Sort(std::max(0, m_sortBox->currentIndex()))); });
     tools->addWidget(m_sortBox);
     m_viewToggle = new SegmentedControl({"List", "Grid"}, 0);
     m_viewToggle->setToolTip("List or grid");
+    m_viewToggle->setAccessibleName("List or grid");
     connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 1); });
     tools->addWidget(m_viewToggle);
     auto* pick = new IconButton("check-circle", "Select sheets, to delete several at once", 34, 17);
@@ -390,6 +394,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     nameRow->setSpacing(8);
     m_name = new QLineEdit;
     m_name->setPlaceholderText("Sheet name");
+    m_name->setAccessibleName("Sheet name");
     m_name->setMaxLength(80);
     m_name->setFont(uiFont(15, QFont::DemiBold));
     nameRow->addWidget(m_name, 1);
@@ -402,6 +407,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     detail->body()->addLayout(nameRow);
     detail->body()->addSpacing(12);
     m_tabs = new SegmentedControl({"Sheet", "Details", "History"}, 0);
+    m_tabs->setAccessibleName("Part of the sheet");
     connect(m_tabs, &SegmentedControl::changed, this, &SheetsPage::showTab);
     detail->body()->addWidget(m_tabs, 0, Qt::AlignLeft);
     detail->body()->addSpacing(14);
@@ -416,6 +422,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     auto* eb = editRow->left();
     m_editView = new SegmentedControl({"Visual", "Text", "Interactive text"}, 1);
     m_editView->setObjectName("editView");
+    m_editView->setAccessibleName("Editor");
     m_editView->setToolTip("Visual: the notes on a time line, as in the Visual Viewer · Text: a plain text editor, in syntax colors · "
                            "Interactive text: the same text, whose notes, [chords] and {runs} can be dragged to another place and "
                            "right-clicked for what you can do with them. All three edit the same sheet, with one undo.");
@@ -441,6 +448,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     st->addWidget(m_editBar);
     m_editor = new SheetEditor;
     m_editor->setPlaceholderText("Paste or type a sheet, e.g.  [tu] u i o | o i u y | {tuo} …");
+    m_editor->setAccessibleName("Sheet text");
     m_editor->setMinimumHeight(340);
     m_editor->viewport()->installEventFilter(this);
     m_editor->followOctaveMarks([this] {
@@ -566,12 +574,14 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     fields->addWidget(fieldLabel("Author"));
     m_author = new QLineEdit;
     m_author->setPlaceholderText("Composer or arranger");
+    m_author->setAccessibleName("Author");
     m_author->setMaxLength(80);
     fields->addWidget(m_author);
     fields->addSpacing(8);
     fields->addWidget(fieldLabel("Tags"));
     m_tags = new QLineEdit;
     m_tags->setPlaceholderText("Separate with commas, e.g. classical, practice");
+    m_tags->setAccessibleName("Tags");
     fields->addWidget(m_tags);
     fields->addStretch();
     top->addLayout(fields, 1);
@@ -608,6 +618,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     dt->addWidget(fieldLabel("Description"));
     m_description = new QPlainTextEdit;
     m_description->setPlaceholderText("Notes about this sheet: where it's from, how to play it, …");
+    m_description->setAccessibleName("Description");
     m_description->setFixedHeight(96);
     dt->addWidget(m_description);
     dt->addSpacing(10);
@@ -720,12 +731,14 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     auto* oldBox = new QVBoxLayout;
     oldBox->addWidget(makeLabel("SELECTED VERSION", 11, QFont::DemiBold, "3", false, false, 0.6));
     m_compareOld = new SheetEditor;
+    m_compareOld->setAccessibleName("Selected version");
     m_compareOld->setViewer(true);
     m_compareOld->setMinimumHeight(220);
     oldBox->addWidget(m_compareOld);
     auto* newBox = new QVBoxLayout;
     newBox->addWidget(makeLabel("CURRENT", 11, QFont::DemiBold, "3", false, false, 0.6));
     m_compareNew = new SheetEditor;
+    m_compareNew->setAccessibleName("Current version");
     m_compareNew->setViewer(true);
     m_compareNew->setMinimumHeight(220);
     newBox->addWidget(m_compareNew);
@@ -1197,8 +1210,10 @@ void SheetsPage::setEditing(bool on) {
         m_clickMenu->setVisible(mode == EditMode::InteractiveText);
     }
     m_name->setReadOnly(!on);
+    m_name->setFocusPolicy(on ? Qt::StrongFocus : Qt::ClickFocus);
     for (QLineEdit* l : {m_author, m_tags}) {
         l->setReadOnly(!on);
+        l->setFocusPolicy(on ? Qt::StrongFocus : Qt::ClickFocus);
         l->style()->unpolish(l);
         l->style()->polish(l);
     }
@@ -1940,6 +1955,7 @@ NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new QScrollArea;
+    showFocus(scroll);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* content = new QWidget;
@@ -1954,11 +1970,12 @@ NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
     example->body()->addWidget(new SectionLabel("Example"));
     auto* sample = new SheetEditor;
     sample->setObjectName("guideExample");
+    sample->setAccessibleName("Example sheet");
     sample->setViewer(true);
     sample->setPlainText("[tu] o p | o - u | {yui} o - |\n[8u] u u y t | [5y] - - -");
     sample->setFixedHeight(76);
     example->body()->addWidget(sample);
-    example->body()->addWidget(makeLabel("Line 1: a chord (t and u together), single notes, a pause (–), a bar line, and a run "
+    example->body()->addWidget(makeLabel("Line 1: a chord (t and u together), single notes, a pause (-), a bar line, and a run "
                                          "(y u i played one after another by one press). Line 2: chords with a low bass note "
                                          "(8 is C3, 5 is G2).", 12, QFont::Normal, "3", true));
     v->addWidget(example);

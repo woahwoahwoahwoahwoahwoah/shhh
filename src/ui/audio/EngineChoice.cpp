@@ -43,6 +43,7 @@ EngineChoice::EngineChoice(const QString& name, bool forVideo, Engine engine)
     if (forVideo) names << QStringLiteral("Picture only");
     m_pick = new SegmentedControl(names, indexOf(engine));
     m_pick->setObjectName(name + QStringLiteral("Engine"));
+    m_pick->setAccessibleName(QStringLiteral("Audio engine"));
     auto* pick = new QWidget;
     auto* ph = new QHBoxLayout(pick);
     ph->setContentsMargins(0, 0, 0, 0);

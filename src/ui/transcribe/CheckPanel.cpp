@@ -103,6 +103,7 @@ CheckPanel::CheckPanel(const QString& name, const QString& about, QWidget* paren
     rv->setSpacing(8);
     m_filter = new SegmentedControl({"All", "Likely", "Possible"}, 0);
     m_filter->setObjectName(name + QStringLiteral("CheckFilter"));
+    m_filter->setAccessibleName(QStringLiteral("Findings to show"));
     m_filter->setOptionTips({QStringLiteral("Everything found"), QStringLiteral("Backed by clear evidence"), QStringLiteral("Worth a look: the evidence is weaker")});
     rv->addWidget(m_filter, 0, Qt::AlignLeft);
     auto* scroll = new ListScroll;

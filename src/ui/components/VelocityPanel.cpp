@@ -334,7 +334,27 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
                                  QStringLiteral("Your own curve, drawn point by point"),
                                  QStringLiteral("Harder as notes come faster, softer as they slow down")});
         m_mode->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        v->addWidget(m_mode);
+        m_on = new Toggle(m_shown.on);
+        m_on->setObjectName(name("velocityOn"));
+        m_on->setAccessibleName(QStringLiteral("Velocity"));
+        m_on->setToolTip(QStringLiteral("Off: every note plays equally hard, at %1, whatever the sheet or the note's own velocity says. "
+                                        "Your settings are kept for when you turn it back on.").arg(Velocity::Settings::kPlain));
+        connect(m_on, &QAbstractButton::toggled, this, [this](bool on) {
+            Velocity::Settings s = m_shown;
+            s.on = on;
+            save(s);
+            toast(on ? QStringLiteral("Velocity is on: %1").arg(Velocity::modeName(s.mode)) : QStringLiteral("Velocity is off: every note plays equally hard"),
+                  "sound");
+        });
+        auto* line = new QHBoxLayout;
+        line->setContentsMargins(0, 0, 0, 0);
+        line->setSpacing(10);
+        line->addWidget(m_mode, 1);
+        line->addWidget(m_on, 0, Qt::AlignVCenter);
+        v->addLayout(line);
+        m_offText = makeLabel(QStringLiteral("Off: every note plays equally hard."), 11, QFont::Normal, "3", true);
+        m_offText->setObjectName(name("velocityOffText"));
+        v->addWidget(m_offText);
         connect(m_mode, &Dropdown::changed, this, [this] {
             const int i = m_mode->currentIndex();
             if (i < 0 || i >= Velocity::modeOrder().size()) return;
@@ -658,6 +678,10 @@ void VelocityPanel::sync() {
     const Velocity::Settings& s = m_shown;
     const int page = std::max(0, orderOf(s.mode));
     if (m_mode) {
+        m_on->setCheckedSilently(s.on);
+        m_offText->setVisible(!s.on);
+        m_mode->setEnabled(s.on);
+        m_pages->setVisible(s.on);
         m_mode->setCurrent(Velocity::modeName(s.mode), false);
         fitStack(m_pages, page);
         m_fallback->setValue(s.constant, false);
@@ -686,7 +710,7 @@ void VelocityPanel::sync() {
         m_smoothing->setValue(s.speedSmoothing, false);
         for (Slider* bar : {m_sensitivity, m_response, m_smoothing})
             if (auto* shown = findChild<QLabel*>(bar->objectName() + QStringLiteral("Value"))) shown->setText(QStringLiteral("%1%").arg(bar->value()));
-        const bool any = hasMore(s);
+        const bool any = s.on && hasMore(s);
         m_moreBox->setVisible(any);
     }
 }

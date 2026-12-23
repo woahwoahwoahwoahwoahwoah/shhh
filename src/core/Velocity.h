@@ -18,6 +18,7 @@ struct Point {
 };
 
 struct Settings {
+    bool on = true;
     Mode mode = Mode::Sheet;
     int constant = 100;
     int randomMin = 80, randomMax = 112;
@@ -32,7 +33,7 @@ struct Settings {
     int speedSensitivity = 50, speedResponse = 50, speedSmoothing = 40;
 
     static QVector<Point> defaultCurve();
-    static constexpr int kMin = 1, kMax = 127;
+    static constexpr int kMin = 1, kMax = 127, kPlain = 100;
     QJsonObject toJson() const;
     static Settings fromJson(const QJsonObject& o);
     bool operator==(const Settings&) const = default;

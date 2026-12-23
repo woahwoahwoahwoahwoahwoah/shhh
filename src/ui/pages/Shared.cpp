@@ -3,6 +3,7 @@
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
+#include "ui/components/Access.h"
 #include "ui/components/Controls.h"
 
 #include <QHBoxLayout>
@@ -23,6 +24,7 @@ SettingRow::SettingRow(const QString& title, const QString& description, QWidget
     text->addWidget(m_description);
     h->addLayout(text, 1);
     h->addWidget(control, 0, Qt::AlignVCenter);
+    nameControl(control, title);
     m_tween = new Tween(this, [this](double v) { m_glow = v; update(); }, 220);
     m_hold.setSingleShot(true);
     connect(&m_hold, &QTimer::timeout, this, [this] { m_tween->to(m_glow, 0.0, 700); });

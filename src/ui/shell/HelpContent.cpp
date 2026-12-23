@@ -76,7 +76,7 @@ QVector<Topic> topics() {
                         "right, wrong, assisted or skipped, and your place moves on. <b>Note Assist</b> can put a wrong key right "
                         "before it reaches the game. Its settings are in <b>Note Configuration › Natural</b>.</p>")},
         {play, QStringLiteral("Speed, tempo and pitch"),
-         QStringLiteral("<p><b>Speed</b> (25–400%) scales all of the timing at once, even while playing; <b>Tempo</b> is the same "
+         QStringLiteral("<p><b>Speed</b> (25 to 400%) scales all of the timing at once, even while playing; <b>Tempo</b> is the same "
                         "speed as beats per minute. <b>Transpose</b> and <b>Octave</b> move every note; notes pushed off the keyboard "
                         "move back by octaves (or are left out, if you turn that off). The sheet itself never changes.</p>")},
         {play, QStringLiteral("Queue, loops and scheduled starts"),
@@ -143,7 +143,7 @@ QVector<Topic> topics() {
                         "<ul><li>The <b>output</b> gets every note shhh plays, as MIDI, as long as its key is down. While it's "
                         "connected the notes go only there (no keys are pressed), for a game that reads MIDI.</li>"
                         "<li>The <b>input</b> is a MIDI keyboard: with <b>Bridge MIDI to QWERTY</b>, its notes press their QWERTY "
-                        "keys, chords and releases included; notes outside C2–C7 aren't pressed.</li></ul>")},
+                        "keys, chords and releases included; notes outside C2 to C7 aren't pressed.</li></ul>")},
         {session, QStringLiteral("Virtual MIDI outputs"),
          QStringLiteral("<p>The <b>+</b> on the Output line makes a MIDI device of shhh's own, under a name you choose: other apps "
                         "see it as a MIDI input and can choose it. Choose it as the output, and they get everything shhh plays: all 88 "
@@ -160,7 +160,9 @@ QVector<Topic> topics() {
                         "own velocities, key by key (the default; notes without one play at the velocity you set) · <b>Playing "
                         "speed</b>: faster playing plays harder, slower plays softer, between a softest and a hardest.</p><p>A note's "
                         "own velocity, set in the Visual Viewer, comes before everything. Keys pressed in a game have no velocity: it's "
-                        "only ever MIDI. <b>Note Configuration › Velocity</b> (Advanced) holds each mode's finer settings.</p>")},
+                        "only ever MIDI. <b>Note Configuration › Velocity</b> (Advanced) holds each mode's finer settings.</p><p>The switch beside "
+                        "the mode turns velocity <b>off</b> (it's on by default): every note then plays equally hard, at 100, a note's own "
+                        "velocity included. Your settings come back when you turn it on again.</p>")},
         {session, QStringLiteral("Playing speed velocity"),
          QStringLiteral("<p>Measures the time between notes as they're played and turns it into velocity: quicker notes are louder. "
                         "<b>Softest</b> and <b>Hardest</b> set the range. In Note Configuration › Velocity: <b>Sensitivity</b> (how much a change of "
@@ -286,8 +288,8 @@ QVector<Topic> topics() {
                         "unsure of marked. Correct, add or delete notes, then <b>Load</b> makes it a shhh sheet, through the same "
                         "MIDI import as a .mid file; loading again updates that sheet. <b>Export</b> saves the MIDI.</p>")},
         {transcribe, QStringLiteral("How many keys to import"),
-         QStringLiteral("<p>Each tool asks how many keys to import: <b>49</b> (C2–C6), <b>61</b> (C2–C7, a game's), <b>76</b> (E1–G7) "
-                        "or <b>88</b> (A0–C8, a whole piano). Notes outside them move by octaves or are left out, as you choose; "
+         QStringLiteral("<p>Each tool asks how many keys to import: <b>49</b> (C2 to C6), <b>61</b> (C2 to C7, a game's), <b>76</b> (E1 to G7) "
+                        "or <b>88</b> (A0 to C8, a whole piano). Notes outside them move by octaves or are left out, as you choose; "
                         "notes beyond the game's 61 move onto its keyboard and keep their own pitch for <b>88 Keys</b>.</p>")},
         {transcribe, QStringLiteral("Auto-check"),
          QStringLiteral("<p><b>Check notes</b> takes a second look at what was read, by other evidence, and suggests changes with how "
@@ -317,7 +319,7 @@ QVector<Topic> topics() {
                         "Sheet Library. <b>Config</b> is Note Configuration for the mode you play in. <b>Transcribe</b> reads a recording and writes the sheet in front of you as it listens; <b>Load</b> plays it. <b>Settings</b> has the hotkeys, "
                         "System-wide, the target window and Auto Resume.</p>"
                         "<p>It's the same shhh: a change in one window shows in the other, and switching tabs never stops anything. "
-                        "It stays on top of other windows (the pin turns that off), and Start gives the focus "
+                        "It stays on top of other windows (the pin turns that off) but always under your floaters, and Start gives the focus "
                         "back to the window under it, so playing begins in your game. Its notices show as desktop notifications. Drag its title "
                         "bar to move it and its bottom edge to change its height (double-click that edge for the usual one); the expand "
                         "button brings the full window back where it was. Switching never stops or changes what's "
@@ -344,8 +346,8 @@ QVector<Topic> topics() {
                         "keys. A virtual output lets another app on this PC hear shhh.</p>")},
         {advanced, QStringLiteral("Note velocity"),
          QStringLiteral("<p>Select notes in the Visual Viewer (or a sheet's notes in Sheets) and set their <b>Velocity</b> in the note "
-                        "settings, 1–127: it comes before the Session box's velocity mode and the sheet's own. <b>Default</b> lets the "
-                        "Session box decide again. With several selected, <b>Velocity curve…</b> goes from one velocity to another "
+                        "settings, 1 to 127: it comes before the Session box's velocity mode and the sheet's own. <b>Default</b> lets the "
+                        "Session box decide again; while Velocity is off there, it isn't used. With several selected, <b>Velocity curve…</b> goes from one velocity to another "
                         "across them, or follows a curve you draw. Each note keeps its velocity through later edits.</p><p><b>Note "
                         "Configuration</b> (Advanced) has every velocity setting in full, with the curve drawn in place.</p>")},
         {advanced, QStringLiteral("Sustain simulation"),
@@ -396,6 +398,22 @@ QVector<Topic> search(const QString& query) {
 
 QVector<Release> changelog() {
     return {
+        {QStringLiteral("0.7.2"), QStringLiteral("A switch for velocity, floaters that open smoothly, and controls that are easier to see and use"),
+         {QStringLiteral("Velocity has a switch, in the Session box and in Note Configuration, on by default. Off, every note plays equally hard, and your velocity settings are kept for when you turn it back on"),
+          QStringLiteral("Floaters open smoothly: each one fades in and rises into place. Reduce motion, in Settings › Themes & Appearance, turns this off"),
+          QStringLiteral("Screen readers can read and use shhh's own controls: switches, tabs, sliders, dropdowns and buttons say their name, their value and whether they're on")},
+         {QStringLiteral("The compact window always stays under your floaters, whatever you click, pin or open last"),
+          QStringLiteral("Moving through shhh with Tab shows a clear ring around the control you're on, in every theme"),
+          QStringLiteral("The Theme Editor's readability check covers buttons and the success, warning, error and info colors too, and can fix them"),
+          QStringLiteral("The compact window shows Off beside Velocity while it's turned off")},
+         {QStringLiteral("The Session box has its icons back beside each heading"),
+          QStringLiteral("Float and Focus in the Autoplayer always show their names, in a narrow window too"),
+          QStringLiteral("Buttons, dropdowns, menus, switches, checkboxes, text boxes and cards have cleaner edges and spacing, in the same dark look"),
+          QStringLiteral("The Start button is flat like the other buttons, with no shading or shine, unless your theme uses glass"),
+          QStringLiteral("Ranges read as words, like 25 to 400%")},
+         {QStringLiteral("Success, warning and error text in the White theme is no longer too pale to read"),
+          QStringLiteral("Switches that are off no longer fade into the background in the White theme")},
+         {QStringLiteral("A floater closed or moved while it's still opening keeps its right place and opacity the next time")}},
         {QStringLiteral("0.7.0"), QStringLiteral("A compact window, sustain modes, velocity curve presets and Visual Viewer floaters"),
          {QStringLiteral("Compact window: a small shhh in a window of its own, with five tabs: Play, Library, Config, Transcribe and Settings. Switch from the top bar, the Control Panel, the tray, the command palette or Ctrl+Shift+M, and back again without stopping what's playing"),
           QStringLiteral("Play, in the compact window, has Import MIDI and the Viewer and Session floaters on top, then a sheet picker, the sheet and its notes, the playback controls, the mode and speed. A Playback box has Sustain, No Doubles, 88 Keys, Transpose, Octave and Smart Transpose, and a MIDI box has the tracks, the velocity modes and the devices with the MIDI to QWERTY bridge"),
@@ -479,7 +497,7 @@ QVector<Release> changelog() {
         {QStringLiteral("0.6.0"), QStringLiteral("MIDI, the Sheet Library, a Session box floater and a Help window"),
          {QStringLiteral("MIDI devices: a MIDI input and a MIDI output, chosen, connected and disconnected apart, with their status; a device that's unplugged is let go of and taken back when it returns"),
           QStringLiteral("MIDI output: while one is connected, the notes go only there and no keys are pressed, for a game or app that reads MIDI; with none connected, keys are pressed as usual"),
-          QStringLiteral("Bridge MIDI to QWERTY: your MIDI keyboard presses the QWERTY keys of its notes (C2–C7) in your game, chords and releases included, without starting the Autoplayer; Natural Mode follows it as your playing"),
+          QStringLiteral("Bridge MIDI to QWERTY: your MIDI keyboard presses the QWERTY keys of its notes (C2 to C7) in your game, chords and releases included, without starting the Autoplayer; Natural Mode follows it as your playing"),
           QStringLiteral("Keep MIDI Playing: with a MIDI output connected, playback goes on whatever window is in front"),
           QStringLiteral("Smart Transpose (Session › Sound › Pitch, off by default): notes past the keyboard move by whole octaves into range, in what you see and in what plays, keys and MIDI alike; the sheet itself doesn't change"),
           QStringLiteral("Octave marks: a note that sounds in another octave than its key has a small raised mark beside it, +1 or (−1), in every sheet viewer and the Visual Viewer"),

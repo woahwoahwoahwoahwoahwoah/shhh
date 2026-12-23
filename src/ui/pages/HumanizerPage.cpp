@@ -8,6 +8,7 @@
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
+#include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
@@ -175,10 +176,12 @@ private:
             line->setSpacing(6);
             auto* on = new Toggle(r.enabled);
             on->setToolTip("Use this rule");
+            on->setAccessibleName(QStringLiteral("Use rule %1").arg(i + 1));
             connect(on, &QAbstractButton::toggled, this, [this, i](bool v) { m_rules[i].enabled = v; emitChange(); });
             line->addWidget(on);
             line->addWidget(makeLabel("When it's", 12, QFont::Normal, "3"));
             auto* when = new Dropdown(Rule::whenNames(), Rule::whenNames().value(int(r.when)));
+            when->setAccessibleName(QStringLiteral("Rule %1: when it's").arg(i + 1));
             connect(when, &Dropdown::changed, this, [this, i, when] { m_rules[i].when = Rule::When(when->currentIndex()); emitChange(); rebuildLater(); });
             line->addWidget(when);
             if (Rule::needsParam(r.when)) {
@@ -186,18 +189,22 @@ private:
                 auto* param = new NumberField(pitch ? 0 : r.when == Rule::When::EveryNth ? 1 : 0, pitch ? Notation::keyCount() - 1 : 100000,
                                               r.param, r.when == Rule::When::LongGap ? " ms" : "", r.when == Rule::When::LongGap ? 50 : 1);
                 if (pitch) param->setToolTip(QStringLiteral("Pitch: 0 = C2, 24 = C4, 60 = C7 (now %1)").arg(Notation::noteName(r.param)));
+                nameControl(param, QStringLiteral("Rule %1: how many").arg(i + 1));
                 connect(param, &NumberField::valueChanged, this, [this, i](int v) { m_rules[i].param = v; emitChange(); });
                 line->addWidget(param);
             }
             auto* act = new Dropdown(Rule::doNames(), Rule::doNames().value(int(r.action)));
+            act->setAccessibleName(QStringLiteral("Rule %1: what to do").arg(i + 1));
             connect(act, &Dropdown::changed, this, [this, i, act] { m_rules[i].action = Rule::Do(act->currentIndex()); emitChange(); rebuildLater(); });
             line->addWidget(act);
             auto* value = new NumberField(-10000, 10000, r.value, r.action == Rule::Do::Scale ? "%" : " ms", 5);
+            nameControl(value, QStringLiteral("Rule %1: how much").arg(i + 1));
             connect(value, &NumberField::valueChanged, this, [this, i](int v) { m_rules[i].value = v; emitChange(); });
             line->addWidget(value);
             QStringList targetNames;
             for (auto tg : m_targets) targetNames << Rule::targetNames().value(int(tg));
             auto* target = new Dropdown(targetNames, Rule::targetNames().value(int(r.target)));
+            target->setAccessibleName(QStringLiteral("Rule %1: what it changes").arg(i + 1));
             connect(target, &Dropdown::changed, this, [this, i, target] { m_rules[i].target = m_targets.value(target->currentIndex()); emitChange(); });
             line->addWidget(target, 1);
             auto* del = new IconButton("x", "Remove rule", 28, 14);
@@ -683,6 +690,7 @@ HumanizerPage::HumanizerPage(bool compact)
     if (!compact) setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     d->level = new SegmentedControl({"Basic", "Advanced", "Expert"}, int(Preferences::instance().detailLevel()));
     d->level->setObjectName("detailLevel");
+    d->level->setAccessibleName("How many settings to show");
     d->level->setToolTip("How many settings to show: Basic for the essentials, Advanced and Expert for patterns, curves and rules. "
                          "Switching never changes a setting.");
     connect(d->level, &SegmentedControl::changed, this, [](int i) { Preferences::instance().setDetailLevel(Preferences::DetailLevel(i)); });
@@ -762,6 +770,7 @@ HumanizerPage::HumanizerPage(bool compact)
     bh->addWidget(makeLabel("Profile", 13, QFont::DemiBold, "1"));
     d->profiles = new Dropdown({}, {}, {});
     d->profiles->setObjectName("humanizerProfile");
+    d->profiles->setAccessibleName("Profile");
     d->profiles->setMinimumWidth(compact ? 0 : 170);
     d->profiles->setToolTip("The profile this configuration uses. Each profile keeps a whole set of the settings below.");
     connect(d->profiles, &Dropdown::changed, this, [this] {
@@ -1225,7 +1234,7 @@ void HumanizerPage::Impl::phrasesPanel(bool automaticMode) {
         refreshPreview();
         toast(on ? "Repeated phrases keep their timing" : "Repeated phrases are timed afresh each time", "layers");
     });
-    row(p, "Same timing for repeats", "Found in the loaded sheet: runs of 3–8 notes that come back.", same,
+    row(p, "Same timing for repeats", "Found in the loaded sheet: runs of 3 to 8 notes that come back.", same,
         Help{"Every time a phrase returns, it reuses the random values it had the first time.", "Off: each repeat gets new random timing.",
              "On: repeats sound identical, like a rehearsed passage.", "Useful for choruses and riffs that should feel the same each time."});
     QStringList displays;
@@ -1294,7 +1303,7 @@ void HumanizerPage::Impl::sectionsPanel(bool automaticMode) {
             if (!d.commit(s, &err)) notifyError(err);
             else toast(QStringLiteral("“%1” uses %2").arg(s.state.labels[k].text, pick->current()), "sparkle");
         });
-        ControlRow* r = row(p, l.text, QStringLiteral("Notes %1–%2%3").arg(l.index + 1).arg(l.endIndex + 1).arg(l.kind.isEmpty() || l.kind == l.text ? QString()
+        ControlRow* r = row(p, l.text, QStringLiteral("Notes %1 to %2%3").arg(l.index + 1).arg(l.endIndex + 1).arg(l.kind.isEmpty() || l.kind == l.text ? QString()
                                                                                                     : QStringLiteral(" · %1").arg(l.kind)), pick);
         if (!editable) r->setBlocked(why);
     }
@@ -1356,6 +1365,7 @@ void HumanizerPage::Impl::previewPanel() {
     actions->add(timingLabel);
     playTiming = new SegmentedControl({"Configured", "Original"}, Preferences::instance().originalTiming() ? 1 : 0);
     playTiming->setObjectName("playTiming");
+    playTiming->setAccessibleName("Configuration");
     playTiming->setToolTip("Shared by Manual and Automatic. Original: play the sheet's own timing, with no Note Configuration at all, "
                            "to hear the difference. Configured: as set in each tab.");
     QObject::connect(playTiming, &SegmentedControl::changed, q, [](int i) {
@@ -1497,7 +1507,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
     QVector<ControlRow*> rows;
     rows << row(p, "Missed notes", "The chance a note is missed.",
                 value(0, 20, miss, defaults.missPercent, "%", 0, 20, 1, "naturalMiss", set(&NaturalPlaying::missPercent, &NaturalPlaying::ManualSlips::missPercent), "Never"),
-                Help{"How often a note doesn't come out as written.", "Clean playing.", "Clearly sloppy playing.", "1–3% sounds human."});
+                Help{"How often a note doesn't come out as written.", "Clean playing.", "Clearly sloppy playing.", "1 to 3% sounds human."});
     auto* kind = new Dropdown(NaturalPlaying::missNames(), NaturalPlaying::missNames().value(int(kindNow)), "sparkle");
     kind->setObjectName("naturalMissKind");
     kind->setDescriptions({"The note is skipped: nothing plays.", "A key right next to one of its keys plays instead: a slip of the finger.",
@@ -1521,7 +1531,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
         rows << row(p, "Tempo drift", "The tempo wanders slowly, up to this much faster or slower.",
                     value(0, 20, n.driftPercent, defaults.driftPercent, "%", 0, 20, 1, "naturalDrift",
                           [change](int v) { change([v](NaturalPlaying& x) { x.driftPercent = v; }); }, "None"),
-                    Help{"Over several notes the tempo eases a little faster, then a little slower, never a metronome.", "Steady.", "Loose.", "3–5% feels human."});
+                    Help{"Over several notes the tempo eases a little faster, then a little slower, never a metronome.", "Steady.", "Loose.", "3 to 5% feels human."});
     rows << row(p, "Accidental double strikes", "The chance a key is struck twice.",
                 value(0, 10, dbl, defaults.doublePercent, "%", 0, 10, 1, "naturalDouble",
                       set(&NaturalPlaying::doublePercent, &NaturalPlaying::ManualSlips::doublePercent), "Never"),
@@ -1872,7 +1882,7 @@ void HumanizerPage::Impl::build() {
                       [this](int v) { manual.chordVariationMs = v; saveManual("chord variation"); refreshPreview(); }, "None"),
                 Help{"A little randomness inside every [chord]: the keys after the first each come a random amount later, never earlier, "
                      "so they keep their order.", "Every chord's keys land exactly as spread.", "Chords sound looser, like real fingers.",
-                     "3–8 ms is barely audible but human; 30 ms is clearly loose."});
+                     "3 to 8 ms is barely audible but human; 30 ms is clearly loose."});
             auto* run = value(0, 5000, m.run.at(0, 0), 100, " ms", 20, 300, 5, "runSpacing",
                               [this](int v) { manual.run = DelayPattern(v); saveManual("run"); refreshPreview(); });
             ControlRow* rr = row(p, "Run spacing", "Time between the notes of a {run}, which plays on its own after one press.", run,
@@ -1974,6 +1984,7 @@ void HumanizerPage::Impl::build() {
                              L::Expert)) {
             auto* edit = new QLineEdit(m.bracketConfig());
             edit->setObjectName("bracketConfig");
+            edit->setAccessibleName("Bracket configuration");
             edit->setFont(sheetFont(13));
             edit->setToolTip("Leave a block out to keep its current value. Press Enter to apply.");
             auto* status = makeLabel("Press Enter or Apply. Blocks you leave out keep their values.", 12, QFont::Normal, "3", true);
@@ -2131,7 +2142,7 @@ void HumanizerPage::Impl::build() {
                       [this](int v) { autoProfile.chordVariationMs = v; saveAuto("chord variation"); refreshPreview(); }, "None"),
                 Help{"A little randomness inside every [chord]: the keys after the first each come a random amount later, never earlier, "
                      "so they keep their order.", "Every chord's keys land exactly as spread.", "Chords sound looser, like real fingers.",
-                     "3–8 ms is barely audible but human; 30 ms is clearly loose."});
+                     "3 to 8 ms is barely audible but human; 30 ms is clearly loose."});
             auto* intensity = value(0, 200, a.intensity, 100, "%", 0, 200, 5, nullptr,
                                     [this](int v) { autoProfile.intensity = v; saveAuto("intensity"); refreshPreview(); });
             intensity->slider()->setObjectName("autoIntensity");

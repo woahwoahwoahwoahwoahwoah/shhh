@@ -207,6 +207,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     v->addWidget(new Divider(false, 4));
     v->addSpacing(2);
     m_scroll = new QScrollArea;
+    m_scroll->setFocusPolicy(Qt::ClickFocus);
     m_scroll->setObjectName("sidebarPages");
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);

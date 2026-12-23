@@ -1506,9 +1506,9 @@ void Autoplayer::afterPlayed() {
         if (m_mode == Mode::Natural) { publish(); resetStatuses(m_loopFirst, m_loopLast); }
         if (m_recording) { ++m_record.loops; m_record.sectionLoop = true; }
         emit progressChanged(m_position, total());
-        emit notice(m_loopCount ? QStringLiteral("Looping notes %1–%2 (%3 of %4)").arg(m_loopFirst + 1).arg(m_loopLast + 1)
+        emit notice(m_loopCount ? QStringLiteral("Looping notes %1 to %2 (%3 of %4)").arg(m_loopFirst + 1).arg(m_loopLast + 1)
                                       .arg(m_loopsDone + 1).arg(m_loopCount)
-                                : QStringLiteral("Looping notes %1–%2").arg(m_loopFirst + 1).arg(m_loopLast + 1));
+                                : QStringLiteral("Looping notes %1 to %2").arg(m_loopFirst + 1).arg(m_loopLast + 1));
         return;
     }
     if (m_position >= total()) {

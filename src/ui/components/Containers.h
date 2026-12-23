@@ -221,7 +221,7 @@ struct Help {
 
 class SteadyScroll : public QScrollArea {
 public:
-    using QScrollArea::QScrollArea;
+    explicit SteadyScroll(QWidget* parent = nullptr);
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
     bool event(QEvent* e) override;
@@ -330,7 +330,7 @@ public:
 class FieldGroup : public QFrame {
     Q_OBJECT
 public:
-    explicit FieldGroup(const QString& title, const QString& subtitle = {}, QWidget* parent = nullptr);
+    explicit FieldGroup(const QString& title, const QString& icon = {}, const QString& subtitle = {}, QWidget* parent = nullptr);
     void addHeaderWidget(QWidget* w);
     BriefRow* addRow(const QString& title, const QString& description, QWidget* control, const QString& tip = {}, bool under = false);
     void addPlain(QWidget* w);

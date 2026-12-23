@@ -228,6 +228,7 @@ RecordingReview::RecordingReview(const Recording& recording, bool isNew, QWidget
     nameRow->addWidget(makeLabel(QStringLiteral("Name"), 12, QFont::Normal, "2"));
     m_name = new QLineEdit(recording.name);
     m_name->setObjectName("recordingName");
+    m_name->setAccessibleName("Name");
     m_name->setMaxLength(120);
     nameRow->addWidget(m_name, 1);
     v->addLayout(nameRow);
@@ -343,7 +344,7 @@ void RecordingReview::refresh() {
     m_stats->setText(QStringLiteral("%1 · %2 note%3 · %4 chord%5 · %6 from shhh · %7 from your keys")
                          .arg(Recordings::preciseClock(m_rec.duration)).arg(m_rec.notes.size()).arg(m_rec.notes.size() == 1 ? "" : "s")
                          .arg(m_rec.chords(30)).arg(m_rec.chords(30) == 1 ? "" : "s").arg(m_rec.fromShhh()).arg(m_rec.fromKeys()));
-    m_range->setText(QStringLiteral("Keeping %1 – %2 · %3 note%4").arg(Recordings::preciseClock(m_preview->trimFrom()), Recordings::preciseClock(m_preview->trimTo()))
+    m_range->setText(QStringLiteral("Keeping %1 to %2 · %3 note%4").arg(Recordings::preciseClock(m_preview->trimFrom()), Recordings::preciseClock(m_preview->trimTo()))
                          .arg(r.notes.size()).arg(r.notes.size() == 1 ? "" : "s"));
 }
 
@@ -453,6 +454,7 @@ RecordingsDialog::RecordingsDialog(QWidget* parent) : QDialog(parent) {
     connect(m_record, &QAbstractButton::clicked, this, [this] { Recordings::toggle(this); });
     connect(m_pause, &QAbstractButton::clicked, this, [] { Recordings::pauseOrResume(); });
     auto* scroll = new QScrollArea;
+    scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto* inner = new QWidget;

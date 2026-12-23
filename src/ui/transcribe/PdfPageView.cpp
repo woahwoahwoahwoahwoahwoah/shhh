@@ -144,6 +144,7 @@ PdfPageView::PdfPageView(QWidget* parent) : QWidget(parent) {
     m_zoomLabel->setAlignment(Qt::AlignCenter);
     m_marksToggle = new Toggle(true);
     m_marksToggle->setToolTip(QStringLiteral("Show a box around each note that was recognized, colored by how sure the reading is"));
+    m_marksToggle->setAccessibleName(QStringLiteral("Recognized notes"));
     auto* marksLabel = new QLabel(QStringLiteral("Recognized notes"));
     marksLabel->setToolTip(m_marksToggle->toolTip());
     bar->addWidget(m_prev);
@@ -160,6 +161,7 @@ PdfPageView::PdfPageView(QWidget* parent) : QWidget(parent) {
     v->addLayout(bar);
 
     m_scroll = new QScrollArea;
+    showFocus(m_scroll);
     m_scroll->setObjectName("pdfScroll");
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setWidgetResizable(false);

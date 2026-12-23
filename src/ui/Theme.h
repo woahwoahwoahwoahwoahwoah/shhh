@@ -125,6 +125,7 @@ private:
 
 QColor mix(const QColor& a, const QColor& b, double t);
 QColor withAlpha(QColor c, double a);
+QColor fieldColor(const Palette& p);
 class QWidget;
 void applyNativeTitleBar(QWidget* window);
 

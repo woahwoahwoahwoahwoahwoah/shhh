@@ -234,7 +234,7 @@ private:
 QWidget* histogramChart(const Analysis::Histogram& h, const QString& what, const QString& name) {
     QVector<ColumnChart::Column> cols;
     for (int i = 0; i < h.counts.size(); ++i) {
-        const QString range = QStringLiteral("%1–%2").arg(Analysis::formatMs(h.edgesMs[i]), Analysis::formatMs(h.edgesMs[i + 1]));
+        const QString range = QStringLiteral("%1 to %2").arg(Analysis::formatMs(h.edgesMs[i]), Analysis::formatMs(h.edgesMs[i + 1]));
         cols.push_back({Analysis::formatMs(h.edgesMs[i]), double(h.counts[i]),
                         QStringLiteral("%1: %2 %3 (%4%)").arg(range).arg(h.counts[i]).arg(what)
                             .arg(h.total ? qRound(100.0 * h.counts[i] / h.total) : 0)});
@@ -466,7 +466,7 @@ void StatisticsPage::buildAnalysis() {
           r.originalDurationMs != r.durationMs ? QStringLiteral("%1 as written").arg(PlaybackHistory::formatDuration(r.originalDurationMs))
                                                : QStringLiteral("%1 notes a second").arg(r.notesPerSecond, 0, 'f', 1)},
          {Analysis::formatMs(r.gaps.median), "Usual delay",
-          QStringLiteral("average %1 · %2–%3").arg(Analysis::formatMs(r.gaps.mean), Analysis::formatMs(r.gaps.min), Analysis::formatMs(r.gaps.max))}},
+          QStringLiteral("average %1 · %2 to %3").arg(Analysis::formatMs(r.gaps.mean), Analysis::formatMs(r.gaps.min), Analysis::formatMs(r.gaps.max))}},
         {{QStringLiteral("%1%").arg(qRound(r.gaps.consistency)), "Timing consistency", QStringLiteral("delays vary by ± %1").arg(Analysis::formatMs(r.gaps.stdDev))},
          {Analysis::formatMs(r.lengths.mean), "Average note length", "key hold, chord spread and runs"},
          {original ? QStringLiteral("Off") : Analysis::formatMs(r.humanizedShiftMs), "Configuration change",
@@ -499,14 +499,14 @@ void StatisticsPage::buildAnalysis() {
     QVector<ColumnChart::Column> octaves;
     for (int i = 0; i < r.octaveCounts.size(); ++i)
         octaves.push_back({QStringLiteral("Octave %1").arg(i + 2), double(r.octaveCounts[i]),
-                           QStringLiteral("Octave %1 (C%1–B%1): %2 keys").arg(i + 2).arg(r.octaveCounts[i])});
+                           QStringLiteral("Octave %1 (C%1 to B%1): %2 keys").arg(i + 2).arg(r.octaveCounts[i])});
     auto* oct = new ColumnChart(octaves, "Octaves");
     oct->setObjectName("octaveDistribution");
     row2->box()->addWidget(section("Octaves", oct), 1, Qt::AlignTop);
     QVector<ColumnChart::Column> density;
     for (int i = 0; i < r.density.size(); ++i)
         density.push_back({i % 5 == 0 ? QStringLiteral("%1%").arg(i * 5) : QString(), r.density[i],
-                           QStringLiteral("%1–%2% of the way: %3 notes a second").arg(i * 5).arg(i * 5 + 5).arg(r.density[i], 0, 'f', 1)});
+                           QStringLiteral("%1 to %2% of the way: %3 notes a second").arg(i * 5).arg(i * 5 + 5).arg(r.density[i], 0, 'f', 1)});
     auto* dens = new ColumnChart(density, "Notes per second through the sheet");
     dens->setObjectName("densityChart");
     row2->box()->addWidget(section("Busy and quiet passages", dens, "Notes a second, through the sheet."), 1, Qt::AlignTop);
@@ -526,7 +526,7 @@ void StatisticsPage::buildAnalysis() {
         line->setContentsMargins(0, 7, 0, 7);
         line->addWidget(new IconView("info", 14, "3"));
         line->addSpacing(6);
-        line->addWidget(makeLabel(u.first == u.last ? QStringLiteral("Note %1").arg(u.first + 1) : QStringLiteral("Notes %1–%2").arg(u.first + 1).arg(u.last + 1),
+        line->addWidget(makeLabel(u.first == u.last ? QStringLiteral("Note %1").arg(u.first + 1) : QStringLiteral("Notes %1 to %2").arg(u.first + 1).arg(u.last + 1),
                                   13, QFont::Medium));
         line->addWidget(makeLabel(u.why, 12, QFont::Normal, "3", true), 1);
         auto* show = new Button("Show", "eye", Button::Ghost, true);

@@ -34,6 +34,7 @@ SheetWindow::SheetWindow(const QString& sheetId) : QWidget(nullptr, Qt::Window),
     auto* head = new QHBoxLayout;
     head->setSpacing(8);
     m_name = new QLineEdit;
+    m_name->setAccessibleName("Sheet name");
     m_name->setMaxLength(80);
     m_name->setFont(uiFont(16, QFont::DemiBold));
     head->addWidget(m_name, 1);
@@ -172,6 +173,7 @@ void SheetWindow::setEditing(bool on) {
     m_editing = on;
     m_editor->setViewer(!on);
     m_name->setReadOnly(!on);
+    m_name->setFocusPolicy(on ? Qt::StrongFocus : Qt::ClickFocus);
     m_name->style()->unpolish(m_name);
     m_name->style()->polish(m_name);
     m_mode->setText(on ? "Editing" : "Read-only");

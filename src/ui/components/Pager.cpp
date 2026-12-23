@@ -79,6 +79,7 @@ Pager::Pager(const QString& settingsKey, bool compact, QWidget* parent) : QWidge
     auto* per = makeLabel("Per page", 12, QFont::Normal, "3");
     m_sizes = new Dropdown({}, {});
     m_sizes->setObjectName("pagerSize");
+    m_sizes->setAccessibleName("Per page");
     m_sizes->setFlat(true);
     m_sizes->setFixedHeight(PageField::kRowHeight);
     m_sizes->setToolTip(QStringLiteral("How many a page shows (%1 by default)").arg(kDefaultSize));

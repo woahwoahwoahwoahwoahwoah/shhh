@@ -35,6 +35,7 @@ CommandPalette::CommandPalette(QWidget* parent) : QWidget(parent) {
     m_edit = new QLineEdit(this);
     m_edit->setObjectName("Bare");
     m_edit->setPlaceholderText("Search pages, sheets, settings and actions…");
+    m_edit->setAccessibleName("Search or run a command");
     m_edit->setFont(uiFont(16));
     m_edit->setTextMargins(0, 0, 0, 0);
     m_edit->installEventFilter(this);

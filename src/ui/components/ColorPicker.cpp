@@ -93,6 +93,7 @@ ColorPopover::ColorPopover(const QColor& current, const QColor& fallback, QWidge
     auto* row = new QHBoxLayout;
     row->setSpacing(6);
     m_hex = new QLineEdit(current.name().toUpper());
+    m_hex->setAccessibleName("Color, as #RRGGBB");
     m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression("#?[0-9A-Fa-f]{0,6}"), m_hex));
     m_hex->setFixedWidth(96);
     m_hex->setFont(uiFont(13, QFont::Medium));

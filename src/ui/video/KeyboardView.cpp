@@ -1,5 +1,6 @@
 #include "KeyboardView.h"
 #include "core/audio/Transcription.h"
+#include "ui/components/Controls.h"
 #include "ui/Theme.h"
 
 #include <QKeyEvent>
@@ -22,6 +23,7 @@ QColor handColor(int hand) {
 KeyboardView::KeyboardView(bool editable, QWidget* parent) : QWidget(parent), m_editable(editable) {
     setMouseTracking(true);
     setFocusPolicy(editable ? Qt::StrongFocus : Qt::NoFocus);
+    if (editable) showFocus(this, 10);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAccessibleName(editable ? QStringLiteral("The video's picture with its keys' points") : QStringLiteral("The video's picture"));
 }

@@ -6,6 +6,7 @@
 #include "core/Preferences.h"
 #include "ui/SyntaxColors.h"
 #include "ui/Theme.h"
+#include "ui/components/Access.h"
 #include "ui/components/ColorPicker.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -71,6 +72,7 @@ PianoVisualizerPage::PianoVisualizerPage()
     tempo->addWidget(m_bpmLabel, 0, Qt::AlignVCenter);
     m_bpm = new NumberField(1, 999, 120, " BPM", 1);
     m_bpm->setObjectName("pianoBpm");
+    nameControl(m_bpm, "Tempo");
     m_bpm->setToolTip("The tempo playback goes at. The sheet itself doesn't change (the Autoplayer's speed)");
     connect(m_bpm, &NumberField::valueChanged, this, [](int v) { Autoplayer::instance().setBpm(v); });
     tempo->addWidget(m_bpm, 0, Qt::AlignVCenter);

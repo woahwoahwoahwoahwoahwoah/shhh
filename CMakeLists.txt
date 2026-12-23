@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(shhh VERSION 0.7.0 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
+project(shhh VERSION 0.7.2 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
