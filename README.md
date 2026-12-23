@@ -139,7 +139,7 @@
 *Read [Documentation](https://github.com/woahwoahwoahwoahwoahwoah/shhh/blob/main/DOCUMENTATION.md) for a full list of features.*
 
 
-**SHHH 0.7.2 now comes with it's own on-top compacted window, perfect if you don't want to switch back and forth \:)**
+**SHHH 0.7.2 now comes with it's own on-top compacted window, perfect if you don't want to switch back and forth**
 
 <img width="408" alt="image" src="https://github.com/user-attachments/assets/7efe31f5-f732-45b4-9449-c362c142f9b4" />
 
