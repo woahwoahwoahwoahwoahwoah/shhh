@@ -37,7 +37,6 @@
 
 ---
 ## Main Features
->  **shhh is still in early development:** Expect performance issues. Everything works, but you may run into bugs and settings may change between versions. Back up your sheets folder before updating (your sheets are plain files you can copy). If something doesn't work as expected, please [open an issue](../../issues) and say what you did, what you expected and what you were playing.
 
 <table>
 <tr>
