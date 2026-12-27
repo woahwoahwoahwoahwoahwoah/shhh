@@ -15,6 +15,7 @@ Everything that changed since the last version on GitHub (0.7.2). The same list 
 - After you stop listening, the Shhh Audio Engine goes over the same sound once more and puts its more exact notes in place. You can wait for it, skip it or save right away
 - Listen to this PC, in the Audio Reader, starts, pauses and saves the Listening floater from the page
 - LibreScore, a new page under Transcribe, turns MuseScore files (.mscz and .mscx, from MuseScore 2, 3 and 4) and MusicXML into sheets. See the notes and hear them before you save, choose the instruments, and have repeats written out in the order they're played. Ornaments, swing, arpeggios, dynamics and tempo changes play as they do in MuseScore
+- Import a MuseScore link: paste it into LibreScore, and shhh reads the score for you. It asks before it opens a browser, then shows the notes in the same preview as your own files, and nothing is saved until you choose to. A score you already saved is found again without a new download
 - MuseScore scores, a new tab in the Sheet Library, searches more than 3,000 openly licensed scores by title, composer or work, also without a connection. Click one to look at it, listen to it and make a sheet of it without leaving the page
 - Search musescore.com opens your search there in your own browser. When you save a score, shhh notices it in your Downloads folder and offers to convert it
 - The Autoplayer's Full view can be made taller or shorter. Drag its lower edge, or double-click the edge for the usual height. The height is kept, and layouts keep it too
@@ -27,6 +28,7 @@ Everything that changed since the last version on GitHub (0.7.2). The same list 
 - Sustain has two modes, Pedal and Always. Hold is gone, since Pedal now does its job better, and settings that used it use Pedal
 - The pedal key in Session › Sound is a small key you click to change, and it lights up while it's held
 - Settings has a group for updates, and the tray menu and the command palette show when one is waiting
+- The folder you download has only shhh.exe and a folder named app in it, with everything shhh needs inside. Keep the two together
 
 ## UI/UX Changes
 
