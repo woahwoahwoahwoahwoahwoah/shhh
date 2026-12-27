@@ -1,6 +1,6 @@
 .head { padding-block: clamp(3rem, 7vw, 6.5rem) clamp(2.5rem, 5vw, 4.5rem); align-items: end; }
-.head h1 { grid-column: 2 / 18; }
-.head .lead { grid-column: 20 / 35; }
+.head h1 { grid-column: 2 / 36; }
+.head .lead { grid-column: 9 / 34; margin-top: 1.6rem; }
 .index { grid-column: 2 / 8; position: sticky; top: 3.75rem; align-self: start; display: flex; flex-direction: column; padding-block: 1.4rem; max-height: calc(100vh - 3.75rem); overflow-y: auto; }
 .index a { padding: 0.36rem 0; color: var(--text-3); font-size: 0.9688rem; text-decoration: none; transition: color 160ms; }
 .index a:hover, .index a.on { color: var(--text); }

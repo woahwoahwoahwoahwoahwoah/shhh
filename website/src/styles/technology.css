@@ -3,8 +3,8 @@
 .chapters a { padding: 0.35rem 0; color: var(--text-3); font-size: 0.9688rem; font-weight: 520; text-decoration: none; border-bottom: 1px solid transparent; }
 .chapters a:hover { color: var(--text); }
 .chapters a[aria-current] { color: var(--text); border-color: #fff; }
-.opening h1 { grid-column: 2 / 20; }
-.opening .lead { grid-column: 22 / 36; }
+.opening h1 { grid-column: 2 / 36; }
+.opening .lead { grid-column: 15 / 34; margin-top: 1.6rem; }
 
 .strata { border-top: 1px solid var(--line-strong); }
 .layer { display: grid; grid-template-columns: repeat(36, minmax(0, 1fr)); align-items: center; border-bottom: 1px solid var(--line); }
@@ -72,9 +72,9 @@ table { border-collapse: collapse; }
 .onward a:hover .icon { transform: translateX(6px); }
 
 .ledger { margin-top: clamp(4rem, 7vw, 7rem); }
-.ledger > h2 { grid-column: 2 / 9; font-size: clamp(1.4rem, 1.1rem + 0.9vw, 1.9rem); position: sticky; top: 5.4rem; align-self: start; }
-.rows { grid-column: 9 / 36; }
-.rows article { display: grid; grid-template-columns: 11fr 16fr; column-gap: calc(100% / 27); padding-block: 1.5rem 1.7rem; border-top: 1px solid var(--line-strong); }
+.ledger > h2 { grid-column: 2 / 13; font-size: clamp(1.4rem, 1.1rem + 0.9vw, 1.9rem); position: sticky; top: 5.4rem; align-self: start; }
+.rows { grid-column: 15 / 36; }
+.rows article { display: grid; grid-template: auto 1fr / 9fr 12fr; column-gap: calc(100% / 21); padding-block: 1.5rem 1.7rem; border-top: 1px solid var(--line-strong); }
 .rows h3 { grid-column: 1; font-size: 1.3rem; line-height: 1.22; }
 .rows .why { grid-column: 1; margin-top: 0.5rem; color: var(--text-3); font-size: 1rem; line-height: 1.52; }
 .rows .how { grid-column: 2; grid-row: 1 / 3; }
