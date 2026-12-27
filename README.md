@@ -570,21 +570,6 @@ It has limits. A guitar, a harp or a music box behaves much like a piano, and a 
 
 `src/core/update`
 
-```mermaid
-flowchart TD
-    A[Ask GitHub for the latest release<br>at most every six hours] --> B{Newer?}
-    B -- no --> A
-    B -- yes --> C[Offer it]
-    C --> D[Download from the release page<br>goes on after a break]
-    D --> E{Size and SHA-256 as GitHub says?}
-    E -- no --> F[Delete it, nothing is opened]
-    E -- yes --> G[Unpack beside the installed files<br>check each file against release.json]
-    G --> H[On restart: move old files aside,<br>new files into place]
-    H --> I{New version opens?}
-    I -- yes --> J[Remove the old files]
-    I -- no --> K[Put the old files back and say why]
-```
-
 A running program can't be overwritten on Windows, but its files can be renamed. That is how shhh replaces itself without a separate installer. Every step is written down before it is taken, so an update that is cut off by a power failure is undone at the next start. Only files that changed are touched, and only files that belong to a release. Your data is stored elsewhere and isn't part of it.
 
 ## Notation
