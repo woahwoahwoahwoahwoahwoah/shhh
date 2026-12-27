@@ -2,9 +2,9 @@ import { icon, shot } from '../html.mjs'
 import { site } from '../site.mjs'
 
 const groups = [
-  ['playing', 'Playing a sheet', 'Three modes, and everything you need to steer a piece without leaving the game.', [
+  ['playing', 'Playing a sheet', 'The three modes and the controls for playback.', [
     ['Automatic', 'Press Start and the whole sheet plays, timed by the sheet or by your own settings. A countdown gives you time to change windows.'],
-    ['Manual', 'Each press of one key plays the next note, chord or run. You decide the rhythm, so a hard piece needs one finger.'],
+    ['Manual', 'Each press of one key plays the next note, chord or run. You decide the rhythm.'],
     ['Natural', 'You play on your own keyboard or MIDI keyboard. shhh follows, marks each note right or wrong and keeps your place.'],
     ['Hold to play', 'Notes only play while you hold a key. In Manual it carries you through a fast passage, and you take over again when you let go.'],
     ['Play with any keys', 'Press any keys in rhythm and the right notes come out. Keys pressed together count as one press.'],
@@ -22,11 +22,11 @@ const groups = [
     ['Auto Resume', 'When a pause came from leaving the game, playing goes on once the game is back.'],
     ['Keys that work in the game', 'Start, pause, restart, step back and repeat, without switching windows. Up to three keys for each.']
   ]],
-  ['sound', 'How it sounds', 'A sheet played with perfectly even gaps sounds like a machine. Note Configuration shapes every gap, spread and length, separately for each mode.', [
+  ['sound', 'Note Configuration', 'Sets the gaps, spread and length of notes, separately for each mode.', [
     ['Original or Configured', 'One switch between the sheet as written and your own timing, while it plays.'],
     ['Delay patterns', 'Write 40;60;80 for three gaps in turn or 30-50 for a value in between. Patterns work for gaps, chords and runs.'],
-    ['Chord spread and run spacing', 'Chords can roll upward like a harp, runs can hurry or take their time.'],
-    ['Variation', 'Small random differences between notes. The same seed is used in the preview, so you hear what you saw.'],
+    ['Chord spread and run spacing', 'Chords can be rolled, and runs can be played faster or slower.'],
+    ['Variation', 'Small random differences between notes. The preview uses the same values as playback.'],
     ['Note length', 'As written, a fixed time, until the next note, or a short tap.'],
     ['Timing curve', 'A speed that changes through the piece. Draw it, or pick slowing down, speeding up or faster in the middle.'],
     ['Rules', 'Change timing only where a condition is met, such as after a bar line, on chords or on every fourth note.'],
@@ -36,14 +36,14 @@ const groups = [
     ['Single notes', 'Give one note, a selection or a group its own delay, length, speed, velocity or number of strikes.'],
     ['Profiles and preview', 'Built-in profiles to start from, your own to keep, share and compare. The preview shows the first notes before and after.']
   ], ['note-configuration', 'The Note Configuration page with the Automatic settings and a preview of the first notes']],
-  ['assist', 'Help while you play', 'Natural mode is for people who want to play themselves and still sound right.', [
+  ['assist', 'Help while you play', 'Options for Natural mode, where you play the sheet yourself.', [
     ['Note Assist', 'A wrong key is kept from the game and the sheet\'s note plays in its place, for as long as you hold yours. The game never gets both.'],
-    ['As much help as you want', 'Every wrong key put right, or only near misses. For single notes, chords or both.'],
+    ['Strength', 'Every wrong key put right, or only near misses. For single notes, chords or both.'],
     ['Upper and lower case', 'Count e and E as the same note, or have the sheet\'s case played whatever you pressed.'],
     ['Playing ahead', 'Skip a few notes and shhh finds your place again.'],
     ['Feedback', 'Right, wrong, assisted and skipped notes each look different, in the sheet and in the viewers.']
   ]],
-  ['find', 'Finding music', 'The Sheet Library brings together what the community has shared, and keeps it on your PC.', [
+  ['find', 'Finding music', 'The Sheet Library has sheets from public community boards and open score collections.', [
     ['Community sheets', 'More than 30,000 sheets from over 200 public Trello boards. Search by title or arranger, by category or by format.'],
     ['Your own boards', 'Add the link of any public Trello board, and its sheets join the others.'],
     ['Works offline', 'Everything that was read stays on your PC. shhh asks once a day which boards changed, and reads only those.'],
@@ -52,17 +52,17 @@ const groups = [
     ['MuseScore scores', 'Search more than 3,000 openly licensed scores and turn one into a sheet on the same page.'],
     ['musescore.com', 'Opens your search in your browser. A score you save there is noticed and offered for conversion.']
   ], ['sheet-library', 'The Sheet Library with a search for Chopin: more than a thousand sheets from community boards']],
-  ['make', 'Making sheets', 'Five tools and a floater turn other things into sheets. All of them work on your PC, and no file is sent anywhere.', [
+  ['make', 'Making sheets', 'Five tools and a floater make sheets from files and sound. They work on your PC, and no file is sent anywhere.', [
     ['MIDI Importer', 'Choose tracks, leave out drums, see the sheet before it is made. Timing is kept to the microsecond.'],
     ['LibreScore', 'Opens MuseScore 2, 3 and 4 files and MusicXML. Repeats, ornaments, swing and dynamics play as in MuseScore.'],
     ['PDF Transcriber', 'Reads printed piano music with Audiveris, straightens scans first and shows the page beside the notes.'],
     ['Audio Reader', 'Hears a recording with a network trained for piano, or with a quicker one for a first look.'],
     ['Listen to this PC', 'Writes down the piano in a video, a song or a game while it plays, and leaves out voices and other instruments.'],
     ['Synthesia Video Reader', 'Finds the keyboard in a video, follows every lit key, and listens to the sound as well.'],
-    ['Check notes', 'A second look by other evidence. It suggests changes and never makes them for you.'],
+    ['Check notes', 'Checks the notes a second time and suggests changes. You choose which ones to take.'],
     ['49, 61, 76 or 88 keys', 'Notes beyond your choice move in by octaves. The original pitch is kept for a MIDI output.']
   ], ['librescore', 'The LibreScore page with Bach\'s Goldberg Variations opened: 35,536 notes in 990 measures']],
-  ['sheets', 'Your own sheets', 'Every sheet you add is a plain file on your PC, with its history.', [
+  ['sheets', 'Your own sheets', 'Your sheets are saved as files on your PC, with their earlier versions.', [
     ['Three editors', 'Drag notes on a timeline, type plain text, or drag and right-click the text itself. All three share one undo.'],
     ['Search, tags, favorites', 'Find a sheet by title, author or tag, sort it your way, and page through long lists.'],
     ['Collections', 'Group sheets for practice or for a composer. One sheet can be in many.'],
@@ -73,7 +73,7 @@ const groups = [
     ['Transpose a sheet', 'Moves the written notes for good, while brackets, runs and note settings stay in place.'],
     ['Settings per sheet', 'Let each sheet remember its speed, pitch, mode and profiles.']
   ], ['sheets', 'The Sheets page with Brahms\' Hungarian Dance No. 5 open']],
-  ['see', 'Seeing the notes', 'The same plan that plays is the one you look at.', [
+  ['see', 'Seeing the notes', 'The pages and views that show the notes of a sheet.', [
     ['Visual Viewer', 'Every note on a timeline, with the whole piece as a waveform above it. Edit notes there, and read why each one plays when it does.'],
     ['Piano Visualizer', 'Notes fall onto a piano or rise from it. Five key styles, your own colors, glow and speed.'],
     ['Partial and Full', 'The notes around you, or the whole sheet at a height you choose.'],
@@ -82,14 +82,14 @@ const groups = [
     ['Playback History', 'What you played, when, for how long and how far. Keep it for good, for a week, or not at all.'],
     ['Focus Mode', 'Only the sheet and the player.']
   ], ['visual-viewer-edit', 'The Visual Viewer while editing: four selected notes, the waveform of the whole piece above and the note panel on the right']],
-  ['over', 'Over the game', 'shhh is made to be used while another window is in front.', [
+  ['over', 'Over the game', 'Windows that stay on top of your game.', [
     ['Compact window', 'The player, the library, your settings and the Audio Reader in one small window that never takes the keyboard.'],
     ['Eleven floaters', 'Visual Viewer, next note, current sheet, session, piano, listening, recorder, sheet library, my sheets, collections, transpose and octave.'],
     ['Hide them all', 'One shortcut hides every floater and brings it back, also while the game is in front.'],
     ['Hidden from recordings', 'Floaters can stay out of recordings and streams while you still see them.'],
     ['Clicks pass through', 'Lock a floater in place and let clicks go to the game behind it.'],
     ['Notifications', 'Paused, finished, saved: small messages in the corner that never take the keyboard.'],
-    ['Tray', 'Close the window and your keys keep working.']
+    ['Tray', 'shhh keeps running in the tray when you close the window, and its keys still work.']
   ], 'floaters'],
   ['midi', 'MIDI', 'For games and programs that listen to MIDI, and for people with a MIDI keyboard.', [
     ['MIDI output', 'Notes go to a device or another program with their velocity, and no keys are pressed. Playback goes on whatever window is in front.'],
@@ -98,22 +98,22 @@ const groups = [
     ['Velocity', 'From the sheet, constant, random, rising and falling, along a curve you draw, or by how fast the music is.'],
     ['88 keys', 'Sheets from MIDI files play at their real pitch, beyond the 61 keys of a game.'],
     ['Tracks', 'Switch single tracks of a MIDI file off and on without importing it again.'],
-    ['Nothing left hanging', 'A device that is unplugged gets every note let go first, and is connected again when it is back.']
+    ['Unplugged devices', 'A device that is unplugged gets every note let go first, and is connected again when it is back.']
   ]],
-  ['record', 'Recording', 'Keep what was played, and make a sheet of it.', [
+  ['record', 'Recording', 'Records what shhh and you play.', [
     ['The recorder', 'Records what shhh plays and the keys you play yourself, each with its real start and length.'],
     ['Trim and listen', 'Cut the beginning and end, hear it through Windows\' synthesizer, and give it a name.'],
     ['Sheet or MIDI', 'Save a recording as a sheet with its exact timing, or export it.']
   ]],
-  ['look', 'Making it yours', 'shhh starts in Onyx, true black and white. You can change all of it.', [
-    ['Themes', 'Onyx, Midnight and White. Change one and it becomes your own.'],
+  ['look', 'Appearance', 'Themes, layouts and the Dashboard. Onyx is the default theme.', [
+    ['Themes', 'Onyx, Midnight and White. Changes to one of them are saved as a theme of your own.'],
     ['Theme Editor', 'Every color, the roundness of corners and the color of each kind of note, with a preview and a check that text stays readable.'],
     ['Glass and pictures', 'See-through surfaces over a picture or an animated GIF of yours.'],
     ['Sharing', 'A theme is one file, picture included.'],
     ['Layouts', 'Save how the window is arranged and switch between arrangements.'],
     ['Dashboard', 'Choose which sections it shows, and in which order.']
   ]],
-  ['daily', 'Every day', 'The small things that decide whether a program is pleasant to use.', [
+  ['daily', 'General', 'Search, presets, backups, updates and accessibility.', [
     ['Command palette', 'Ctrl+K finds every page, sheet, setting and action.'],
     ['Presets', 'Save a combination of mode, speed, pitch and profiles, and apply it with one click.'],
     ['Opens as you left it', 'The windows, the page and the sheet come back, and shhh offers to go on where you stopped.'],
@@ -144,8 +144,8 @@ export const page = {
   path: 'features/',
   kind: 'features',
   title: 'Features',
-  description: `Everything shhh can do, ${count} features in ${groups.length} groups: playing, timing, transcription, sheets, MIDI, floaters, themes and more.`,
-  body: `<div class="page grid head"><h1>Everything it does</h1><p class="lead">${count} features in ${groups.length} groups. Each one is in version ${site.version}, and the <a href="~/docs/">documentation</a> explains how to use it.</p></div>
+  description: `All features of shhh, ${count} in ${groups.length} groups: playing, timing, transcription, sheets, MIDI, floaters, themes and more.`,
+  body: `<div class="page grid head"><h1>Features</h1><p class="lead">${count} features in ${groups.length} groups. Each one is in version ${site.version}, and the <a href="~/docs/">documentation</a> explains how to use it.</p></div>
 <div class="page grid all">
 <nav class="index" aria-label="Groups of features">${groups.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
 <div class="groups">${groups.map(section).join('')}

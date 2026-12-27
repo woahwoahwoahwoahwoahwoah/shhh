@@ -2,7 +2,7 @@
 
 The compact window is shhh in a small window that stays on top of your game. Switch to it with the button beside the pin in the top bar, with `Ctrl+Shift+M`, or from the tray menu or the Control Panel.
 
-It is the same shhh. Whatever plays keeps playing when you switch, and a change in one window shows in the other.
+Whatever plays keeps playing when you switch, and a change in one window shows in the other.
 
 ## It never takes the keyboard
 

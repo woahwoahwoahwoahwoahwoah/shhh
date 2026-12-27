@@ -14,7 +14,7 @@
   width: calc(100% / 36 * 15);
   padding: clamp(1.6rem, 4.6vh, 3.6rem) calc(100% / 36 * 0.9) clamp(1.4rem, 3.4vh, 2.4rem) calc(100% / 36);
 }
-.pitch h1 { font-size: clamp(2rem, min(3.42vw, 7vh), 3.7rem); }
+.pitch h1 { font-size: clamp(1.85rem, min(3.2vw, 7vh), 3.7rem); }
 .pitch h1 span { display: block; white-space: nowrap; }
 .pitch .fine { margin-top: 1rem; color: var(--text-3); font-size: 0.9063rem; }
 .pitch p:first-of-type { margin-top: clamp(0.8rem, 2vh, 1.4rem); max-width: 54ch; font-size: clamp(1rem, 0.86rem + 0.28vw, 1.1875rem); line-height: 1.55; }

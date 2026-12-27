@@ -20,30 +20,30 @@ export const page = {
   kind: 'technology',
   title: 'How it plays',
   description: 'How shhh turns a line of text into key presses: reading a sheet, one timing plan, a playback thread with fixed due times, keyboard and MIDI output.',
-  body: `<div class="page grid opening">${chapters('')}<h1>From a line of text to a key press</h1><p class="lead">Nine notes of a waltz, followed through shhh. The figures on this page are drawn from what the program does with them, and the file names lead to the source.</p></div>
+  body: `<div class="page grid opening">${chapters('')}<h1>How shhh plays a sheet</h1><p class="lead">This page follows nine notes of a waltz from the sheet to the key presses. The figures are drawn from what the program does with them, and the file names link to the source.</p></div>
 <div class="page">${sheetLayers}</div>
 
 <section class="page grid piece-of"><h2>Reading the sheet</h2><div class="prose">
-<p>Virtual piano sheets are plain text, and they come from forums, chats and shared boards. Many have a bracket that never closes or a character that isn't a key. shhh reads the text once from left to right and never gives up. What it can't use is skipped and reported with its line and column, and the rest still plays.</p>
+<p>Virtual piano sheets are plain text, and they come from forums, chats and shared boards. Many have a bracket that never closes or a character that isn't a key. shhh reads the text once from left to right. What it can't use is skipped and reported with its line and column, and the rest still plays.</p>
 <p>Characters of the 61-key layout become notes from C2 to C7. <code class="mono"><i class="cb">[</i><i class="cn">tuo</i><i class="cb">]</i></code> is a chord, <code class="mono"><i class="rb">{</i><i class="rn">tuo</i><i class="rb">}</i></code> is a run, dashes and bar lines are kept as pauses in five lengths. A line that begins with <code>#</code> is a comment.</p>
 ${source('src/core/Notation.cpp')}</div></section>
 
-<section class="page grid piece-of"><h2>One plan for everything</h2><div class="prose">
-<p>From the notes, shhh works out a plan: when each note starts, how long each of its keys stays down, and how a chord or run spreads. Playback, the preview, the viewers, the statistics and the MIDI export all use this one plan. That is why a note plays exactly where you see it.</p>
+<section class="page grid piece-of"><h2>The timing plan</h2><div class="prose">
+<p>From the notes, shhh works out a plan: when each note starts, how long each of its keys stays down, and how a chord or run spreads. Playback, the preview, the viewers, the statistics and the MIDI export all use this plan.</p>
 <p>The steps always come in the same order. Each one works on the result of the one before.</p>
 <ol class="steps">${steps.map(([name, text]) => `<li><h3>${name}</h3><p>${text}</p></li>`).join('')}</ol>
 <p>Times are kept in microseconds, and what is lost by rounding is carried over to the next note. A piece with thousands of notes ends when the file it came from ends.</p>
 <p>The timing of a MIDI file only fits the notes it was made for. shhh stores a fingerprint of the text with it. If you edit the notation, the old timing is dropped instead of being applied to the wrong notes.</p>
 ${source('src/core/Timing.cpp')}</div></section>
 
-<section class="page grid piece-of"><h2>A thread that does nothing else</h2><div class="prose">
+<section class="page grid piece-of"><h2>The playback thread</h2><div class="prose">
 <p>Windows and buttons are drawn by one thread, notes are played by another. The playback thread runs at the highest priority Windows gives a normal program and sleeps on a high-resolution timer until the next note is due. It is also the thread that hears your trigger key and your MIDI keyboard, so a press in Manual doesn't have to wait for the window either.</p>
 <p>While something plays, shhh asks Windows not to slow its process down to save power. When nothing plays, the request is withdrawn and the thread sleeps.</p>
 ${source('src/core/PlaybackThread.cpp')}</div>
 ${threads}</section>
 
-<section class="page grid piece-of"><h2>Due times that don't drift</h2><div class="prose">
-<p>The simplest autoplayer presses a key, waits, and presses the next one. Every small delay is then inherited by all notes that follow, and after a few minutes a piece is audibly behind. shhh works the other way round. The next note is due a fixed time after the last one <em>was due</em>, however late it really was.</p>
+<section class="page grid piece-of"><h2>Due times</h2><div class="prose">
+<p>The simplest autoplayer presses a key, waits, and presses the next one. Every small delay is then inherited by all notes that follow, and after a few minutes a piece is audibly behind. In shhh, the next note is due a fixed time after the last one <em>was due</em>, however late it really was.</p>
 <p>In a test on ${measured.pc}, notes came about half a millisecond late on average, also with every core busy and the window frozen. Only after more than half a second, for example when the PC was asleep, does shhh begin to count anew.</p>
 <p>Before each note, shhh looks at the window in front. If it isn't the program you chose as the target, playback pauses. The time that was left until the next note is kept.</p>
 ${source('src/core/AutoplayerEngine.h')}</div>
@@ -69,8 +69,8 @@ ${source('src/core/MidiDevices.cpp')}</div>
 ${midi}</section>
 
 <section class="page grid piece-of"><h2>Following a player</h2><div class="prose">
-<p>In Natural mode shhh doesn't play. It listens. Keys that go down within 60 milliseconds of each other are one attempt, which is compared with the note you are on. A complete chord counts at once, part of one waits for the rest, and playing one of the next notes in full moves your place there.</p>
-<p>With Note Assist, a wrong key is held back until the attempt is judged. The game then gets the right key once and never yours as well. The right key stays down for exactly as long as your finger does.</p>
+<p>In Natural mode you play and shhh compares. Keys that go down within 60 milliseconds of each other are one attempt, which is compared with the note you are on. A complete chord counts at once, part of one waits for the rest, and playing one of the next notes in full moves your place there.</p>
+<p>With Note Assist, a wrong key is held back until the attempt is judged. The game then gets the right key once and never yours as well. The right key stays down until you let go of yours.</p>
 ${source('src/core/NaturalInput.cpp')}</div></section>
 
 <div class="page grid onward"><a href="~/technology/transcription/"><span>Next</span><strong>How it hears</strong>${icon('next')}</a></div>`

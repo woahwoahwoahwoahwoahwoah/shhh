@@ -8,7 +8,7 @@ const worst = Math.max(...measured.rows.map(r => r.worst)).toFixed(1)
 
 const parts = [
   ['Timing', [
-    ['The song slowly falls behind', 'If a player waits a fixed time after each key press, every tiny delay is passed on to everything that follows.', 'Notes have fixed due times, counted from when the last one was due. A late note never moves the next. What rounding takes away is given to the next note.', 'src/core/AutoplayerEngine.h'],
+    ['The song slowly falls behind', 'If a player waits a fixed time after each key press, every tiny delay is passed on to everything that follows.', 'Notes have fixed due times, counted from when the last one was due. A late note doesn\'t delay the next, and rounding errors are carried over.', 'src/core/AutoplayerEngine.h'],
     ['It stutters when the PC is busy', 'If notes are played by the same thread that draws the window, a long list or an opening menu is heard as a gap.', `Notes have a thread of their own at the highest priority of a normal program, and a high-resolution timer. In the test above they were about half a millisecond late on average, and ${worst} ms at most.`, 'src/core/PlaybackThread.cpp'],
     ['MIDI files lose their feel', 'Text has no room for rhythm. If only the text of a MIDI file is kept, chords become blocks and every note gets the same length.', 'The text is only for reading. Beside it, shhh keeps the start of every note in microseconds and a length and velocity for every key, also inside a chord.', 'src/core/Midi.cpp']
   ]],
@@ -26,7 +26,7 @@ const parts = [
   ]],
   ['MIDI', [
     ['A device goes missing', 'A cable comes loose, and the program has to be restarted or a note hangs forever.', 'shhh looks for devices every two seconds. If one goes, its notes are let go first, and it is connected again when it returns.', 'src/core/MidiDevices.cpp'],
-    ['Playing by MIDI needs a second program', 'If the bridge from MIDI to key presses is a separate program, two programs press keys and neither knows what the other holds.', 'The bridge is built in, and uses the same key output with the same care for stuck keys. Natural mode follows it as your playing.', 'src/core/MidiDevices.cpp']
+    ['Playing by MIDI needs a second program', 'If the bridge from MIDI to key presses is a separate program, two programs press keys and neither knows what the other holds.', 'The bridge is built in, and uses the same key output, including the protection against stuck keys. Natural mode follows it as your playing.', 'src/core/MidiDevices.cpp']
   ]],
   ['Transcription', [
     ['Wrong notes look as sure as right ones', 'A list of notes doesn\'t tell you where to look.', 'Each note has a confidence with a reason, such as an overtone of a louder note. The recording and the notes play side by side, so you can hear the difference.', 'src/core/audio/Analysis.cpp'],
@@ -45,10 +45,10 @@ export const page = {
   kind: 'technology problems',
   title: 'Problems and answers',
   description: 'Common problems of piano autoplayers, from drifting tempo to stuck keys, and what shhh does about each of them.',
-  body: `<div class="page grid opening">${chapters('problems/')}<h1>What goes wrong in autoplayers</h1><p class="lead">Drifting tempo, stuck keys, notes in the chat window: these are the reasons shhh is built the way it is. Each answer names the file it can be read in.</p></div>
+  body: `<div class="page grid opening">${chapters('problems/')}<h1>What goes wrong in autoplayers</h1><p class="lead">Common problems with piano autoplayers and what shhh does about them. Each answer links to the source file.</p></div>
 <section class="page grid piece-of proof"><h2>How late is a note?</h2><div class="prose"><p>shhh's test program plays ${measured.notes.toLocaleString('en-US')} chords and notes, one every ${measured.gap} milliseconds, and records how late each of them was. This was on ${measured.pc}.</p></div>
 <div class="table wide-table"><table><thead><tr><th scope="col">Condition</th><th scope="col">Late on average</th><th scope="col">Latest note</th></tr></thead><tbody>${measured.rows.map(r => `<tr><th scope="row">${r.what}</th><td>${r.average.toFixed(2)} ms</td><td>${r.worst.toFixed(1)} ms</td></tr>`).join('')}</tbody></table>
 <p class="note">Run it yourself with <code>SHHH_TEST_ONLY=pace</code>. <a href="${site.repo}#tests">The README</a> says how.</p></div></section>
 ${parts.map(([name, rows], i) => `<section class="page grid ledger"><h2>${name}</h2><div class="rows">${rows.map(([what, why, how, where]) => `<article><h3>${what}</h3><p class="why">${why}</p><div class="how"><p>${how}</p><p class="file">${file(where)}</p></div></article>`).join('')}</div></section>`).join('')}
-<div class="page grid onward"><a href="~/download/"><span>Try it</span><strong>Download shhh</strong>${icon('next')}</a></div>`
+<div class="page grid onward"><a href="~/download/"><span>Download</span><strong>shhh for Windows</strong>${icon('next')}</a></div>`
 }

@@ -36,7 +36,7 @@ You can change every one of them. [Keyboard shortcuts](keyboard-shortcuts.md) li
 ## The three ways to play
 
 - **Automatic** plays the whole sheet by itself.
-- **Manual** plays one note each time you press `=` or `-`. The rhythm is yours, the right keys come from the sheet.
+- **Manual** plays one note each time you press `=` or `-`. You set the rhythm, and the notes come from the sheet.
 - **Natural** lets you play on your own keyboard. shhh follows along, marks what you got right and wrong, and can put wrong keys right.
 
 [Playback](playback.md) explains each mode in full.

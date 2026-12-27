@@ -1,6 +1,6 @@
 # Note Configuration
 
-A sheet played with perfectly even gaps sounds like a machine. **Note Configuration** is where you decide how it should sound instead: the pauses between notes, how a chord spreads, how much varies from note to note, and what happens when a passage gets hard.
+**Note Configuration** sets how a sheet is played: the pauses between notes, how a chord spreads, how much varies from note to note, and what happens when a passage gets hard.
 
 There is a tab for each mode. **Automatic** decides when every note starts. **Manual** shapes what happens after your key press. **Natural** holds the rules for playing along.
 

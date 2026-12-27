@@ -7,7 +7,7 @@ export const page = {
   kind: 'technology',
   title: 'How it hears',
   description: 'How shhh turns recordings, live sound, printed pages and videos into sheets: neural networks on your own PC, onsets, beats, doubts and MIDI.',
-  body: `<div class="page grid opening">${chapters('transcription/')}<h1>From sound to a sheet</h1><p class="lead">Six seconds of a recording, and what shhh makes of them step by step. Everything is worked out on your PC. No recording is sent anywhere.</p></div>
+  body: `<div class="page grid opening">${chapters('transcription/')}<h1>How shhh turns sound into a sheet</h1><p class="lead">This page follows six seconds of a recording step by step. Recordings are read on your PC and aren't sent anywhere.</p></div>
 <div class="page">${soundLayers}</div>
 
 <section class="page grid piece-of"><h2>Two engines</h2><div class="prose">
@@ -20,7 +20,7 @@ export const page = {
 <tr><th scope="row">Needs</th><td>About 1 GB of memory</td><td>The Microsoft Visual C++ Redistributable</td></tr>
 </tbody></table></div></section>
 
-<section class="page grid piece-of"><h2>Notes, and doubts about them</h2><div class="prose">
+<section class="page grid piece-of"><h2>Notes and confidence</h2><div class="prose">
 <p>With the Legacy engine, a note begins where the start of a key is heard clearly enough, and ends when the key no longer sounds. A faint second start on a key that never stopped sounding counts as the same note. The Shhh Audio Engine gives whole notes, and the other engine is asked for a second opinion.</p>
 <p>Every note gets a confidence with a reason: the start was faint, it is very short, or it may only be an overtone of a louder note an octave or a twelfth below. Doubtful notes are marked in the timeline, and shhh asks before they go into a sheet. What made a recording hard is said in plain words, such as clipping, a very quiet sound or many notes at once.</p>
 ${source('src/core/audio/Analysis.cpp')}</div></section>
@@ -35,9 +35,9 @@ ${source('src/core/audio/AudioMidi.cpp')}</div></section>
 ${source('src/core/audio/LiveListener.cpp')}</div>
 ${live}</section>
 
-<section class="page grid piece-of"><h2>Is that a piano?</h2><div class="prose">
+<section class="page grid piece-of"><h2>Telling a piano from other sounds</h2><div class="prose">
 <p>A video has speech, a game has effects, and a song has a band. For each note it heard, shhh goes back to the sound and follows the note's overtones for half a second. It measures how suddenly they start, how evenly they fade and how steady their pitch is. Then neighbors within four seconds vote, because a single odd note in a piano piece is probably a piano note, and a single good one inside speech probably isn't.</p>
-<p>It isn't perfect. A guitar or a music box is struck and fades much like a piano, and a quiet piano inside a full band can be missed.</p>
+<p>This has limits. A guitar or a music box is struck and fades much like a piano, and a quiet piano inside a full band can be missed.</p>
 ${source('src/core/audio/PianoCheck.cpp')}</div>
 ${attacks}</section>
 
@@ -49,12 +49,12 @@ ${source('src/core/transcribe')}</div>
 
 <section class="page grid piece-of"><h2>Videos of keys</h2><div class="prose">
 <p>For Synthesia videos, shhh first finds the keyboard in the picture: its edges, every white and black key, and from their pattern which notes they are. It says how sure it is and asks you to look when something can't be told, such as the octave of a keyboard that is cut off.</p>
-<p>Then each key is followed from lit to dark. If the video has sound, it is read as well. Picture and sound are shifted until they agree, and each note takes what each side knows best.</p>
+<p>Then each key is followed from lit to dark. If the video has sound, it is read as well. Picture and sound are shifted until they agree. The key and the hand come from the picture, the exact moment and the force from the sound.</p>
 ${source('src/core/video')}</div>
 ${video}</section>
 
 <section class="page grid piece-of"><h2>Scores</h2><div class="prose">
-<p>MuseScore and MusicXML files need no guessing, but they need to be understood. shhh has its own readers for MuseScore 2, 3 and 4 and for MusicXML. They work out the order in which repeats, endings and codas are played, and turn ornaments, arpeggios, swing, pauses and dynamics into notes with times and force, as MuseScore does.</p>
+<p>shhh has its own readers for MuseScore 2, 3 and 4 and for MusicXML. They work out the order in which repeats, endings and codas are played, and turn ornaments, arpeggios, swing, pauses and dynamics into notes with times and force, as MuseScore does.</p>
 ${source('src/core/transcribe/MuseScore.cpp, Figures.cpp, Roadmap.cpp')}</div></section>
 
 <div class="page grid onward"><a href="~/technology/problems/"><span>Next</span><strong>Problems and answers</strong>${icon('next')}</a></div>`

@@ -302,10 +302,10 @@ class Player {
     this.root.classList.toggle('running', this.running)
     const name = this.act.querySelector('span')
     if (this.mode === 'manual') {
-      this.say.textContent = 'Press = for each note. The rhythm is yours.'
+      this.say.textContent = 'Press = for each note.'
       name.textContent = 'Next note'
     } else if (this.mode === 'automatic') {
-      this.say.textContent = this.running ? 'Plays by itself, in the time of the score. = stops it.' : 'Press Start and listen.'
+      this.say.textContent = this.running ? 'Plays by itself, in the time of the score. = stops it.' : 'Press Start.'
       name.textContent = this.running ? 'Stop' : 'Start'
     } else {
       const left = e.keys.filter(k => !this.pressed.has(k.c)).map(k => k.c).join(' ')
@@ -323,7 +323,14 @@ class Player {
     this.ink = this.canvas.getContext('2d')
     this.ink.setTransform(dense, 0, 0, dense, 0, 0)
     const hole = this.pitch.getBoundingClientRect()
-    this.hole = { right: hole.right - box.left, bottom: hole.bottom - box.top }
+    const edge = hole.right - box.left, foot = hole.bottom - box.top
+    this.words = edge < box.width - 40 ? edge : 0
+    this.dim = Object.fromEntries(['#2f9a5f', '#3fb774', '#c9c9c9', '#f4f4f4'].map(color => {
+      const fade = this.ink.createLinearGradient(0, foot, 0, foot + 80)
+      fade.addColorStop(0, `${color}30`)
+      fade.addColorStop(1, color)
+      return [color, fade]
+    }))
     this.draw()
     this.show()
   }
@@ -346,19 +353,12 @@ class Player {
         const tall = Math.max(8, k.long * scale - 3), top = foot - tall
         if (top > h || foot < 0) continue
         const black = isBlack(k.n), x = black ? (columnOf(k.n) - 0.31) * unit : (columnOf(k.n) + 0.07) * unit, wide = unit * (black ? 0.62 : 0.86)
-        ink.fillStyle = e.chord ? (black ? '#2f9a5f' : '#3fb774') : black ? '#c9c9c9' : '#f4f4f4'
+        const color = e.chord ? (black ? '#2f9a5f' : '#3fb774') : black ? '#c9c9c9' : '#f4f4f4'
+        ink.fillStyle = x < this.words ? this.dim[color] : color
         ink.beginPath()
         ink.roundRect(x, top, wide, tall, Math.min(4, wide / 3))
         ink.fill()
       }
-    }
-    if (this.hole.right < w - 40) {
-      const edge = Math.round(15 * unit)
-      ink.fillStyle = '#000'
-      ink.fillRect(0, 0, edge, this.hole.bottom)
-      ink.fillStyle = '#212121'
-      ink.fillRect(0, Math.round(this.hole.bottom), edge, 1)
-      ink.fillRect(edge, 0, 1, this.hole.bottom)
     }
   }
 }

@@ -33,10 +33,10 @@ export const page = {
 <div><dt>License</dt><dd><a href="${site.repo}/blob/main/LICENSE">GPL-3.0</a></dd></div>
 </dl></div>
 
-<section class="page grid piece-of"><h2>Set up in a minute</h2><div class="prose"><ol class="steps">
+<section class="page grid piece-of"><h2>Installation</h2><div class="prose"><ol class="steps">
 <li><h3>Unpack</h3><p>Put the folder somewhere of your own, such as Documents. Avoid Program Files, where Windows would keep shhh from updating itself.</p></li>
 <li><h3>Start</h3><p>Open <code>shhh.exe</code>. If Windows says it protected your PC, choose More info and Run anyway. The program isn't signed with a paid certificate.</p></li>
-<li><h3>Wait once</h3><p>The first start reads the community's sheet boards, which takes a few minutes. After that, shhh opens at once and works offline.</p></li>
+<li><h3>First start</h3><p>The first start reads the community's sheet boards, which takes a few minutes. After that, shhh opens at once and works offline.</p></li>
 <li><h3>Play</h3><p>Search the Sheet Library, press Play, then Start, and click into your game.</p></li></ol>
 <p>From now on shhh updates itself when you agree. If you come from 0.7.2 or earlier, download this version once by hand. Your sheets and settings are kept, because they live outside the program's folder.</p>
 <p><a class="arrow" href="~/docs/installation/">Requirements and details ${icon('next')}</a></p></div></section>

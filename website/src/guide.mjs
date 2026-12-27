@@ -31,7 +31,7 @@ export const chapters = [
   ['Look and windows', [
     ['visual-viewer', 'Notes on a timeline, and the Piano Visualizer'],
     ['floaters', 'Eleven small windows over your game'],
-    ['compact-mode', 'All of shhh in the width of a phone'],
+    ['compact-mode', 'A small window with the player, the library and settings'],
     ['themes', 'Built-in themes, your own, and glass']
   ]],
   ['Reference', [
@@ -84,7 +84,7 @@ ${entry.html}
     title: 'Documentation',
     description: 'How to install and use shhh: playback, MIDI, the Sheet Library, transcription, themes, shortcuts, settings and troubleshooting.',
     body: `<div class="page book">${side('')}
-<article class="text shelf"><h1>Documentation</h1><p>Everything shhh does, one subject to a page. New here? <a href="~/docs/getting-started/">Getting started</a> takes you from the download to your first song.</p>
+<article class="text shelf"><h1>Documentation</h1><p>How to use shhh, one topic per page. New here? <a href="~/docs/getting-started/">Getting started</a> takes you from the download to your first song.</p>
 ${chapters.map(([chapter, entries]) => `<section><h2>${chapter}</h2><dl>${entries.map(([name, text]) => `<div><dt><a href="~/docs/${name}/">${escape(all.find(p => p.name === name).title)}</a></dt><dd>${escape(text)}</dd></div>`).join('')}</dl></section>`).join('')}
 </article></div>`
   }
