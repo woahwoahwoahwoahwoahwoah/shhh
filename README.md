@@ -35,7 +35,7 @@ and writes new sheets from MIDI files, scores, recordings and videos.
 
 | | |
 | --- | --- |
-| **Start** | [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [Your first song](#your-first-song) |
+| **Start** | [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [How to start](#how-to-start) |
 | **Use it** | [Playing](#playing) · [Page by page](#the-application-page-by-page) · [Compact window and floaters](#compact-window-floaters-and-sessions) · [Themes](#themes-and-appearance) · [Notation](#notation) · [Shortcuts](#keyboard-shortcuts) · [Settings and files](#settings-and-files) · [Updates](#updates-and-releases) |
 | **Get help** | [Troubleshooting](#troubleshooting) · [Questions and answers](#questions-and-answers) · [Known limitations](#known-limitations) |
 | **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Self-updating](#how-shhh-updates-itself) |
@@ -45,22 +45,20 @@ and writes new sheets from MIDI files, scores, recordings and videos.
 
 **shhh is an open source virtual piano autoplayer for Windows, written in C++.** It plays sheets in Roblox and other piano games by itself, or helps you play them yourself with Note Assist. It comes with a library of more than 30,000 sheets, a bridge from MIDI keyboards to your game, velocity you can shape and a playback engine with very low latency. In all there are [more than 90 features in 12 groups](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/), made to be easy to use.
 
-Many games have a piano that is played with the computer keyboard. Each key is a note, and players share pieces as plain text, such as `[6p] a [etus] [etus]`. shhh reads these sheets and presses the keys in time, as if you had played them.
+Each key is a note, and players share pieces as plain text, such as `[6p] a [etus] [etus]`. shhh reads these sheets and presses the keys in time, as if you had played them.
 
-It covers the whole way of a piece. You can search for it, write it down from almost any source, shape how it is played, and send it to a game or to a MIDI device. Everything happens on your own PC, in one program.
-
-A few ideas run through all of it:
+It covers the whole way of a piece. You can search for it, write it down from almost any source, and send it to a game or to a MIDI device.
 
 - **The game stays untouched.** shhh sends ordinary keyboard input. It doesn't inject code, change files or read another program's memory.
-- **What you see is what plays.** Playback, previews, viewers, statistics and exports all use the same plan of times.
-- **It says what it doesn't know.** Notes read from a recording or a page are marked when they are doubtful, with the reason.
-- **Your things are yours.** Sheets are plain files on your PC. There is no account, no tracking and no paid version.
+- Playback, previews, viewers, statistics and exports all use the same plan of times.
+- Notes read from a recording or a page are marked when they are doubtful, with the reason.
+- Sheets are plain files on your PC. There is no account, no tracking and no paid version.
 
 shhh is written in C++20 with Qt 6. It is an independent project and not associated with Roblox or any other game.
 
 ## Features
 
-The most important ones at a glance. The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/).
+The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/).
 
 <table>
 <tr>
@@ -72,7 +70,7 @@ The most important ones at a glance. The website lists [all of them](https://woa
 - **Manual** plays the next note or chord each time you press the trigger key.
 - **Natural** follows along while you play on your own keyboard.
 - **Precise timing**: notes run on a high-priority thread of their own and are [about half a millisecond late on average](#the-playback-thread).
-- **Dense sheets**: Black MIDI plays too, with key presses or over MIDI.
+- **Dense sheets**: Black MIDI plays, with key presses or over MIDI.
 
 </td>
 <td width="50%" valign="top">
@@ -91,7 +89,7 @@ The most important ones at a glance. The website lists [all of them](https://woa
 
 **Help while you play**
 
-- **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both. You choose how close an attempt has to be.
+- **Note Assist** when playing in natural mode, it helps put wrong keys right. The game gets the sheet's note in place of yours, never both.
 - **Upper and lower case**: let either case count, so `e` and `E` are the same note, or have the wrong case corrected.
 - **Chords and wrong notes**: one key can play both cases of a chord such as `[oO]`, and wrong notes can be ignored.
 - **Colors** show which notes you played, which were wrong and which were assisted.
@@ -177,29 +175,27 @@ The most important ones at a glance. The website lists [all of them](https://woa
 
 ### Setting it up
 
-1. Download `shhh-0.8.0-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest). There is a [mirror on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
-2. Unpack it into a folder of your own, for example in Documents. In `Program Files`, Windows would keep shhh from updating itself.
-3. Start `shhh.exe`. Keep the `app` folder beside it, because it has the files shhh needs.
+1. Download `shhh-0.8.0-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or  [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
+2. Unpack it. In `Program Files`, Windows would keep shhh from updating itself.
+3. Start `shhh.exe`.
 
-The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**. To be sure that you have the original file, compare its checksum with the one GitHub shows beside the download:
+The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**.  Make sure you have the original file:
 
 ```powershell
 Get-FileHash .\shhh-0.8.0-windows-x64.zip
 ```
 
-On its first start, shhh reads the public sheet boards of the community. That takes a few minutes and happens once.
-
-**Coming from 0.7.2 or earlier?** Download 0.8.0 by hand one last time and use the new folder. Your sheets, settings and themes are kept, because they are stored in `%LOCALAPPDATA%\shhh`. Later versions install themselves.
+When it firsts starts, it reads the public sheet boards of the community. That takes a few minutes and happens once.
 
 **Removing shhh** means deleting its folder. Delete `%LOCALAPPDATA%\shhh` as well if you don't want to keep your sheets.
 
-## Your first song
+## How to start
 
-1. Open the **Sheet Library**, search for a piece and press **Play**. The sheet is copied into your own Sheets and loaded.
+1. Import a MIDI or open the **Sheet Library**, search for a piece then press **Play**.
 2. Press **Start** in the **Autoplayer**.
-3. Click into your game before the countdown of 3 seconds ends.
+3. Click into your game.
 
-To play a sheet from a website, press **Edit sheet** and paste it.
+To play a QWERTY sheet from a website, press **Edit sheet** and paste it.
 
 | Key | What it does, also while the game is in front |
 | --- | --- |
@@ -219,9 +215,9 @@ To play a sheet from a website, press **Edit sheet** and paste it.
 | **Manual** | Press `=` for every note | Plays the note, chord or run that comes next | Playing with your own rhythm |
 | **Natural** | Play the sheet on your keyboard or MIDI keyboard | Follows you, marks each note and helps if you like | Learning, and playing for real |
 
-Each mode has its own Note Configuration. You can switch while a sheet is loaded without losing your place.
+**KEEP IN MIND:** Each mode has its own Note Configuration. You can switch while a sheet is loaded without losing your place.
 
-**Automatic** counts down first, unless you turn Scheduling off. Choose your game under Session › Target, and playback pauses when another window comes in front. With **Auto Resume** it carries on 0.4 seconds after the game is back.
+**Automatic** counts down first, unless you turn Scheduling off. Choose your game under Session > Target, and playback pauses when another window comes in front. With **Auto Resume** it carries on 0.4 seconds after the game is back.
 
 **Manual** holds a note for as long as you hold the key. With **Hold to play** you can hold `\` to let the notes run on in their own time. **Play with any keys** lets you press whatever you like in rhythm, and the right notes come out.
 
@@ -856,8 +852,7 @@ Reports, ideas and corrections are welcome in the [issues](https://github.com/wo
 
 1. Build the project and run the test groups that belong to your change.
 2. Keep the style of the files around it. The source has no comments, so names have to say what they mean.
-3. Texts in the application are plain sentences without long dashes or semicolons. A test checks that.
-4. Describe in your pull request what changed for the person using it.
+3. Describe in your pull request what changed for the person using it.
 
 The documentation is in `docs/guide`, one Markdown file for each page of the website. Corrections there help as much as code.
 
