@@ -29,7 +29,6 @@ and writes new sheets from MIDI files, scores, recordings and videos.
 ## Contents
 
 - [What shhh is](#what-shhh-is)
-- [New in 0.8.0](#new-in-080)
 - [Installation](#installation)
 - [Your first song](#your-first-song)
 - [Playing](#playing)
