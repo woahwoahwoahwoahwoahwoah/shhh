@@ -17,9 +17,22 @@ struct ReadOptions {
     double defaultBpm = 100;
     bool useTimeSignatures = true;
     bool keepGrace = false;
+    bool asPlayed = false;
+    QList<int> parts;
 };
 
-bool readMusicXml(const QByteArray& xml, const ReadOptions& options, Score* out, QString* error);
+struct ScorePart {
+    QString name, instrument;
+    int staves = 1, notes = 0, program = -1;
+    bool drums = false, keyboard = false, chosen = false;
+};
+
+struct ScoreFacts {
+    QString composer, format;
+    QVector<ScorePart> parts;
+};
+
+bool readMusicXml(const QByteArray& xml, const ReadOptions& options, Score* out, QString* error, ScoreFacts* facts = nullptr);
 bool readMusicXmlFile(const QString& path, const ReadOptions& options, Score* out, QString* error);
 bool readMusicXmlFiles(const QStringList& paths, const ReadOptions& options, Score* out, QString* error);
 

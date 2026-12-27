@@ -51,16 +51,17 @@ void SettingRow::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
-    roundRect(p, QRectF(rect()).adjusted(6.5, 4.5, -6.5, -4.5), 9, withAlpha(t.accent, 0.07 * m_glow),
+    roundRect(p, QRectF(rect()).adjusted(6.5, 4.5, -6.5, -4.5), Corner::Card, withAlpha(t.accent, 0.07 * m_glow),
               withAlpha(t.accent, 0.7 * m_glow));
 }
 
 SettingsGroup::SettingsGroup(const QString& title, QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(12);
-    v->addWidget(new SectionLabel(title));
-    m_card = new Card(QMargins(0, 4, 0, 4), false, 0);
+    v->setSpacing(0);
+    m_card = new Card(QMargins(0, 2, 0, 2), false, 0);
+    m_card->addHead(title, 20);
+    m_card->body()->setContentsMargins(0, Card::kHead + 2, 0, 2);
     v->addWidget(m_card);
 }
 

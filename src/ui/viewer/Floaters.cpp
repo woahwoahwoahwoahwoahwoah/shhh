@@ -1,6 +1,7 @@
 #include "Floaters.h"
 #include "ui/Pacer.h"
 #include "SessionFloaters.h"
+#include "ListeningFloater.h"
 #include "FloatingViewer.h"
 #include "PianoKeyboard.h"
 #include "ViewerStyle.h"
@@ -17,6 +18,7 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
+#include "ui/components/FocusKeeper.h"
 #include "ui/components/SessionBox.h"
 #include "ui/library/LibraryList.h"
 #include "ui/library/LibraryWidgets.h"
@@ -249,9 +251,9 @@ protected:
         const double big = std::clamp(r.height() * 0.42, 18.0, 96.0);
         QFont f = sheetFont(int(big));
         f.setWeight(QFont::DemiBold);
-        p.setFont(uiFont(10, QFont::DemiBold, false, 0.6));
-        p.setPen(t.text3);
-        p.drawText(QRectF(4, 2, r.width() * 0.6, 16), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("NEXT · NOTE %1 OF %2").arg(i + 1).arg(ap.total()));
+        p.setFont(uiFont(12, QFont::Medium));
+        p.setPen(t.text2);
+        p.drawText(QRectF(4, 1, r.width() * 0.6, 18), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Note %1 of %2").arg(i + 1).arg(ap.total()));
         const double upcomingW = r.width() >= 260 ? r.width() * 0.34 : 0;
         const QRectF main(4, 18, r.width() - upcomingW - 8, r.height() - 40);
         p.setFont(f);
@@ -265,10 +267,11 @@ protected:
         p.drawText(QRectF(4, r.height() - 20, r.width() - upcomingW - 8, 18), Qt::AlignLeft | Qt::AlignVCenter,
                    QFontMetrics(p.font()).elidedText(names.join(QStringLiteral("  ")), Qt::ElideRight, int(r.width() - upcomingW - 8)));
         if (upcomingW > 0) {
-            p.setFont(uiFont(10, QFont::DemiBold, false, 0.6));
-            p.setPen(t.text3);
             const double x = r.width() - upcomingW;
-            p.drawText(QRectF(x, 2, upcomingW, 16), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("THEN"));
+            p.fillRect(QRectF(x - 14, 2, 1, r.height() - 4), t.border);
+            p.setFont(uiFont(12, QFont::Medium));
+            p.setPen(t.text2);
+            p.drawText(QRectF(x, 1, upcomingW, 18), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Then"));
             QFont small = sheetFont(int(std::clamp(r.height() * 0.17, 12.0, 26.0)));
             p.setFont(small);
             const double lineH = QFontMetricsF(small).height() + 2;
@@ -377,7 +380,7 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        roundRect(p, r, 6, isChecked() ? withAlpha(t.accent, 0.20) : withAlpha(t.hover, 0.75 * m_hover),
+        roundRect(p, r, Corner::Thumb, isChecked() ? withAlpha(t.accent, 0.20) : withAlpha(t.hover, 0.75 * m_hover),
                   isChecked() ? withAlpha(t.accent, 0.65) : t.border);
         p.setFont(face());
         p.setPen(isChecked() ? t.text : mix(t.text3, t.text2, m_hover));
@@ -581,6 +584,7 @@ void buildCollections(FloaterWindow* w, QVBoxLayout* body) {
 FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId, int number)
     : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint), m_kind(kind), m_id(instanceId), m_number(number) {
     setProperty("shhhFloater", true);
+    if (kind.classic) setProperty("plainControls", true);
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_DeleteOnClose);
@@ -642,6 +646,7 @@ FloaterWindow::FloaterWindow(const FloaterKind& kind, const QString& instanceId,
     connect(m_opening, &Tween::finished, this, &FloaterWindow::settle);
     if (kind.build) kind.build(this, m_body);
     applyFlags();
+    if (kind.takesFocus) new FocusKeeper(this);
     setWindowOpacity(m_opacity);
     m_captureMark->setVisible(false);
     if (!kind.resizable && kind.size.isValid()) {
@@ -814,12 +819,13 @@ void FloaterWindow::paintEvent(QPaintEvent*) {
         return;
     }
     const QRectF body = QRectF(rect()).adjusted(kMargin, kMargin / 2.0, -kMargin, -kMargin);
+    const double corner = cornerFor(this, Corner::Popover, 12);
     p.setPen(Qt::NoPen);
     for (int i = kMargin; i > 0; i -= 2) {
         p.setBrush(withAlpha(Qt::black, t.dark ? 0.05 : 0.02));
-        p.drawRoundedRect(body.adjusted(-i / 2.0, 0, i / 2.0, i), 12 + i / 2.0, 12 + i / 2.0);
+        p.drawRoundedRect(body.adjusted(-i / 2.0, 0, i / 2.0, i), corner + i / 2.0, corner + i / 2.0);
     }
-    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 12, t.menu, t.borderStrong, Glass::Layer::Floating);
+    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), corner, t.menu, t.borderStrong, Glass::Layer::Floating);
 }
 
 void FloaterWindow::mousePressEvent(QMouseEvent* e) {
@@ -890,10 +896,7 @@ void FloaterWindow::showMenu(const QPoint& globalPos) {
         capture->setEnabled(false);
         capture->setToolTip(CaptureExclusion::unsupportedReason());
     }
-    if (m_hideCapture && !m_captureNote.isEmpty()) {
-        QAction* state = m.add(m_captureNote, {}, {}, {});
-        state->setEnabled(false);
-    }
+    if (m_hideCapture && !m_captureNote.isEmpty()) m.addCaption(m_captureNote);
     if (m_kind.id == QLatin1String("piano")) {
         auto* motion = new Menu(&m);
         motion->setTitle("Notes");
@@ -1042,18 +1045,23 @@ FloaterManager::FloaterManager() {
                        "The notes around the one playing, with playback controls, as a bar, a mini sheet or the full note view.",
                        QSize(360, 168), false, buildVisualViewerFloater};
     viewer.options = [](FloaterWindow* w, Menu& m) { if (auto* p = VisualViewers::pane(w)) p->addOptions(m); };
+    viewer.classic = true;
+    FloaterKind listening{"listening", "Listening", "listen", "Hears the piano music this PC plays and writes it down as a sheet while it plays.",
+                          QSize(390, 340), false, buildListeningFloater};
+    listening.options = listeningFloaterOptions;
     m_kinds = {
         viewer,
         {"next-note", "Next note", "play", "The note the next press plays (chords too) and the ones after it.", QSize(320, 160), false, buildNextNote},
-        {"collections", "Collections", "layers", "Your collections and their sheets, searchable; click a sheet to load it.", QSize(320, 380), true, buildCollections},
-        {"sheets", "My sheets", "sheets", "Every sheet you have, searchable; click one to load it.", QSize(320, 380), true, buildSheets},
-        {"library", "Sheet Library", "library", "The community's sheets, searchable over your game; click one to load it.", QSize(340, 440), true, buildLibrary},
+        {"collections", "Collections", "layers", "Your collections and their sheets, searchable. Click a sheet to load it.", QSize(320, 380), true, buildCollections},
+        {"sheets", "My sheets", "sheets", "Every sheet you have, searchable. Click one to load it.", QSize(320, 380), true, buildSheets},
+        {"library", "Sheet Library", "library", "The community's sheets, searchable over your game. Click one to load it.", QSize(340, 440), true, buildLibrary},
         {"pitch", "Transpose & octave", "sound", "Transpose and Octave, shown and changed from over your game.", QSize(280, 170), false, buildPitch, false},
         {"piano", "Piano", "piano", "Notes falling onto a piano keyboard, each key lit as it plays.", QSize(560, 300), false, buildPiano},
-        {"current-sheet", "Current sheet", "list", "The loaded sheet as written, following playback; click a note to play from it.", QSize(380, 320), false, buildCurrentSheetFloater},
+        {"current-sheet", "Current sheet", "list", "The loaded sheet as written, following playback. Click a note to play from it.", QSize(380, 320), false, buildCurrentSheetFloater},
         {"session", "Session", "settings", "The Autoplayer's Session box (playing, sound, MIDI, sheet and target), kept in sync with the one in the Autoplayer.",
          QSize(380, 600), true, buildSession},
         {"recorder", "Recorder", "record", "Record your session (what shhh plays and the keys you play), then keep it or make it a sheet.", QSize(340, 200), false, buildRecorderFloater, false},
+        listening,
     };
     auto* filter = new HotkeyFilter;
     filter->setParent(this);

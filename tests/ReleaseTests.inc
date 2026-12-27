@@ -192,7 +192,7 @@ static void testReleaseGoTo(MainWindow& window) {
         last = at;
         shown << page.key;
     }
-    CHECK(shown == MainWindow::pageOrder() && shown.size() == 15);
+    CHECK(shown == MainWindow::pageOrder() && shown.size() == 16);
     auto* strip = panel->findChild<QScrollArea*>("panelGoTo");
     CHECK(strip && strip->horizontalScrollBar()->maximum() > 0 && strip->mapTo(panel, QPoint(strip->width(), 0)).x() <= panel->width());
     if (strip) {

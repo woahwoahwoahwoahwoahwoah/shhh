@@ -48,8 +48,8 @@ void NavItem::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool active = isChecked();
     if (m_danger) {
-        roundRect(p, r, 7, withAlpha(th.danger, 0.05 + 0.11 * m_hover), withAlpha(th.danger, 0.22 + 0.25 * m_hover));
-        drawFocus(p, r, 7);
+        roundRect(p, r, Corner::Button, withAlpha(th.danger, 0.05 + 0.11 * m_hover), withAlpha(th.danger, 0.22 + 0.25 * m_hover));
+        drawFocus(p, r, Corner::Button);
         Icons::draw(p, m_icon, th.danger, IconX, (height() - 18) / 2.0, 18, 1.8);
         const double a = fade(m_t);
         if (a > 0) {
@@ -63,9 +63,9 @@ void NavItem::paintEvent(QPaintEvent*) {
         }
         return;
     }
-    if (active) roundRect(p, r, 7, th.raised, th.dark ? withAlpha(Qt::white, 0.05) : th.border);
-    else roundRect(p, r, 7, withAlpha(th.hover, 0.75 * m_hover));
-    drawFocus(p, r, 7);
+    if (active) roundRect(p, r, Corner::Row, th.raised, th.dark ? withAlpha(Qt::white, 0.05) : th.border);
+    else roundRect(p, r, Corner::Row, withAlpha(th.hover, 0.75 * m_hover));
+    drawFocus(p, r, Corner::Row);
     Icons::draw(p, m_icon, active ? th.accent : mix(th.text3, th.text, m_hover), IconX, (height() - 18) / 2.0, 18);
 
     const double a = fade(m_t);
@@ -77,7 +77,7 @@ void NavItem::paintEvent(QPaintEvent*) {
         badgeW = QFontMetrics(bf).horizontalAdvance(txt) + 12;
         const QRectF br(width() - badgeW - 8, (height() - 18) / 2.0, badgeW, 18);
         p.setOpacity(a);
-        roundRect(p, br, 6, withAlpha(th.accent, 0.12));
+        roundRect(p, br, Corner::Tag, withAlpha(th.accent, 0.12));
         p.setPen(th.accent);
         p.drawText(br, Qt::AlignCenter, txt);
     }
@@ -125,10 +125,10 @@ void StatusChip::paintEvent(QPaintEvent*) {
     const auto& ap = Autoplayer::instance();
     const bool active = ap.active();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    roundRect(p, r, 8, withAlpha(th.hover, 0.75 * m_hover));
-    drawFocus(p, r, 8);
+    roundRect(p, r, Corner::Row, withAlpha(th.hover, 0.75 * m_hover));
+    drawFocus(p, r, Corner::Row);
     const QRectF tile(6, 8, 28, 28);
-    roundRect(p, tile.adjusted(0.5, 0.5, -0.5, -0.5), 8, th.raised, th.borderStrong);
+    roundRect(p, tile.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Row, th.raised, th.borderStrong);
     const QColor dot = active ? th.success : ap.paused() ? th.warning : ap.scheduled() ? th.info : th.text3;
     p.setPen(Qt::NoPen);
     p.setBrush(withAlpha(dot, 0.22));

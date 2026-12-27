@@ -32,8 +32,8 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(3, 3, -3, -3);
-        roundRect(p, r, 6, m_c, mix(t.borderStrong, t.text2, m_hover));
-        if (m_selected) roundRect(p, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 8, QColor(), t.accent);
+        roundRect(p, r, Corner::Check, m_c, mix(t.borderStrong, t.text2, m_hover));
+        if (m_selected) roundRect(p, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), Corner::Check + 2, QColor(), t.accent);
     }
 private:
     QColor m_c;
@@ -53,8 +53,8 @@ void ColorSwatch::paintEvent(QPaintEvent*) {
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     buttonBody(p, r, 8, t.raised, mix(t.borderStrong, t.borderHover, m_hover), m_hover);
-    roundRect(p, r.adjusted(4, 4, -4, -4), 5, m_color, withAlpha(t.dark ? QColor(Qt::white) : QColor(Qt::black), 0.12));
-    drawFocus(p, r, 8);
+    roundRect(p, r.adjusted(4, 4, -4, -4), Corner::Paper, m_color, withAlpha(t.dark ? QColor(Qt::white) : QColor(Qt::black), 0.12));
+    drawFocus(p, r, Corner::Field);
 }
 
 void ColorSwatch::openPopover() {

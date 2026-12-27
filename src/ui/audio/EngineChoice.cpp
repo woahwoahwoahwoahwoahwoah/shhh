@@ -128,7 +128,7 @@ void EngineChoice::refresh() {
         about = QStringLiteral("Slower, but significantly more accurate than the older engine: fast runs, chords, soft and repeated notes, when each key is let go, and the pedal. ");
         const double speed = Paths::settings().value(QStringLiteral("audioReader/advancedSpeed")).toDouble();
         about += speed > 0.01 ? QStringLiteral("On this PC, three minutes of music take %1.").arg(howLong(speed))
-                              : QStringLiteral("How long it takes depends on the PC; the time left is shown while it listens.");
+                              : QStringLiteral("How long it takes depends on the PC. The time left is shown while it listens.");
         if (!AdvancedEngine::quick()) about += QStringLiteral(" This processor lacks AVX2, so it takes several times as long here.");
         break;
     }
@@ -136,7 +136,7 @@ void EngineChoice::refresh() {
         about = QStringLiteral("The older engine, Basic Pitch: a song in seconds, but it misses more notes and hears more that weren't played. Good for a quick look.");
         break;
     case Engine::Off:
-        about = QStringLiteral("Notes come from the keys seen lit alone. Quickest, and all a video without sound has; how hard notes are struck isn't known.");
+        about = QStringLiteral("Notes come from the keys seen lit alone. Quickest, and all a video without sound has. How hard notes are struck isn't known.");
         break;
     }
     m_about->setText(about);
@@ -144,7 +144,7 @@ void EngineChoice::refresh() {
     const bool there = ready(&why);
     const bool vc = there && m_engine == Engine::Legacy && NoteModel::missingVcRuntime();
     if (vc)
-        why = QStringLiteral("It runs on ONNX Runtime, which needs the Microsoft Visual C++ Redistributable (x64). It's free and most PCs have it; this one doesn't yet. "
+        why = QStringLiteral("It runs on ONNX Runtime, which needs the Microsoft Visual C++ Redistributable (x64). It's free and most PCs have it. This one doesn't yet. "
                              "Install it, then read the recording again.");
     m_trouble->setVisible(!there || vc);
     m_troubleText->setText(why);

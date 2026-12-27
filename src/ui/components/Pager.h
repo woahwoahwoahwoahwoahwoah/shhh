@@ -13,7 +13,7 @@ public:
     static constexpr int kDefaultSize = 7;
     static constexpr int kMaxSize = 100;
     static const QList<int>& sizeChoices();
-    explicit Pager(const QString& settingsKey, bool compact = false, QWidget* parent = nullptr);
+    explicit Pager(const QString& settingsKey, bool compact = false, QWidget* parent = nullptr, int usual = kDefaultSize);
 
     void setCount(int count);
     int count() const { return m_count; }

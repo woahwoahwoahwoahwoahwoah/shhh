@@ -63,7 +63,7 @@ constexpr int kPartialHeight = 46;
 int modeIndex(Autoplayer::Mode m) { return Preferences::modeIndex(m); }
 Autoplayer::Mode modeAt(int i) { return Preferences::modeAt(i); }
 bool sideBySide() { return Paths::settings().value("autoplayer/layout", "side").toString() != QLatin1String("standard"); }
-constexpr int kFullHeight = 320;
+constexpr int kFullHeight = 320, kFullLeast = 140, kFullMost = 1000, kFullStep = 20;
 constexpr int kPlayerMin = 470;
 constexpr int kPlayerPad = 24, kColumnGap = 16, kSessionMin = 300, kSessionSnug = 312, kSessionMax = 400;
 constexpr int kSideBySideMin = kPlayerMin + kColumnGap + kSessionMin;
@@ -72,6 +72,37 @@ QString noteLabel(int index) {
     const auto& ev = Autoplayer::instance().sheet().events;
     if (index < 0 || index >= ev.size()) return {};
     return QStringLiteral("Note %1 of %2 · %3").arg(index + 1).arg(ev.size()).arg(ev[index].display());
+}
+
+constexpr double kStartCorner = 8;
+
+QPainterPath keyShape(const QRectF& r) {
+    const double k = Theme::p().radius, top = 1.5 * k, foot = 5 * k;
+    QPainterPath path;
+    path.moveTo(r.left() + top, r.top());
+    path.lineTo(r.right() - top, r.top());
+    path.quadTo(r.right(), r.top(), r.right(), r.top() + top);
+    path.lineTo(r.right(), r.bottom() - foot);
+    path.quadTo(r.right(), r.bottom(), r.right() - foot, r.bottom());
+    path.lineTo(r.left() + foot, r.bottom());
+    path.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - foot);
+    path.lineTo(r.left(), r.top() + top);
+    path.quadTo(r.left(), r.top(), r.left() + top, r.top());
+    path.closeSubpath();
+    return path;
+}
+
+void paintKey(QPainter& p, const QRectF& r, const QColor& fill, const QColor& line, const QColor& lip) {
+    const QPainterPath shape = keyShape(r);
+    p.setPen(Qt::NoPen);
+    if (fill.isValid()) p.fillPath(shape, fill);
+    if (lip.isValid()) {
+        p.save();
+        p.setClipPath(shape, Qt::IntersectClip);
+        p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), lip);
+        p.restore();
+    }
+    p.strokePath(shape, QPen(line, 1));
 }
 }
 
@@ -100,7 +131,7 @@ public:
     }
 
 protected:
-    QRectF track() const { return QRectF(9, height() / 2.0 - 3, width() - 18, 6); }
+    QRectF track() const { return QRectF(9, height() / 2.0 - 2, width() - 18, 4); }
     double xFor(int index) const {
         const int total = Autoplayer::instance().total();
         const QRectF t = track();
@@ -119,30 +150,29 @@ protected:
         const Palette& t = Theme::p();
         const auto& ap = Autoplayer::instance();
         const QRectF tr = track();
-        roundRect(p, tr, 3, t.raised, t.border);
+        roundRect(p, tr, 1, withAlpha(t.text, t.dark ? 0.14 : 0.12));
         if (ap.hasLoop()) {
             const double x0 = xFor(ap.loopFirst()), x1 = xFor(ap.loopLast() + 1);
             const QColor c = ap.loopEnabled() ? t.info : t.text3;
-            roundRect(p, QRectF(x0, tr.top() - 5, std::max(3.0, x1 - x0), tr.height() + 10), 4, withAlpha(c, 0.16), withAlpha(c, 0.35));
-            for (double x : {x0, x1}) roundRect(p, QRectF(x - 1.5, tr.top() - 8, 3, tr.height() + 16), 1.5, c);
+            p.fillRect(QRectF(x0, tr.top() - 6, std::max(3.0, x1 - x0), tr.height() + 12), withAlpha(c, 0.16));
+            for (double x : {x0, x1}) {
+                const double foot = x == x0 ? 0 : -4;
+                p.fillRect(QRectF(x - 1, tr.top() - 9, 2, tr.height() + 18), c);
+                p.fillRect(QRectF(x - 1 + foot, tr.top() - 9, 6, 2), c);
+                p.fillRect(QRectF(x - 1 + foot, tr.bottom() + 7, 6, 2), c);
+            }
         }
-        if (m_shown > 0) roundRect(p, QRectF(tr.left(), tr.top(), std::max(6.0, tr.width() * m_shown), tr.height()), 3, t.accent);
+        if (m_shown > 0) roundRect(p, QRectF(tr.left(), tr.top(), std::max(2.0, tr.width() * m_shown), tr.height()), 1, t.accent);
         if (m_hoverIndex >= 0 && m_hoverAmount > 0.01 && isEnabled()) {
             const double x = xFor(m_hoverIndex) + std::max(1.0, (xFor(m_hoverIndex + 1) - xFor(m_hoverIndex)) / 2);
             p.setPen(QPen(withAlpha(t.text, 0.45 * m_hoverAmount), 1));
             p.drawLine(QPointF(x, tr.top() - 7), QPointF(x, tr.bottom() + 7));
         }
         if (ap.total() && isEnabled()) {
-            const QPointF c(tr.left() + tr.width() * m_shown, tr.center().y());
-            const double r = 6.5 + 1.5 * m_hoverAmount + (hasFocus() ? 1.0 : 0.0);
-            p.setPen(QPen(t.panel, 2));
-            p.setBrush(t.accent);
-            p.drawEllipse(c, r, r);
-            if (hasFocus()) {
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(withAlpha(t.accent, 0.6), 1.5));
-                p.drawEllipse(c, r + 3.5, r + 3.5);
-            }
+            const QRectF cap(tr.left() + tr.width() * m_shown - 5, tr.center().y() - 9, 10, 18);
+            const double lit = std::max(m_hoverAmount, hasFocus() ? 1.0 : 0.0);
+            if (lit > 0.01) roundRect(p, cap.adjusted(-3, -3, 3, 3), Corner::Row, withAlpha(t.accent, (m_drag == Drag::Seek ? 0.26 : 0.15) * lit));
+            faderCap(p, cap, hasFocus());
         }
     }
 
@@ -168,7 +198,7 @@ protected:
         setCursor(overHandle || m_drag == Drag::LoopStart || m_drag == Drag::LoopEnd ? Qt::SizeHorCursor : Qt::PointingHandCursor);
         if (i != m_hoverIndex) {
             m_hoverIndex = i;
-            if (i >= 0) QToolTip::showText(e->globalPosition().toPoint(), noteLabel(i), this);
+            if (i >= 0) showTip(this, e->globalPosition().toPoint(), noteLabel(i));
             update();
         }
     }
@@ -288,24 +318,25 @@ protected:
                 case Autoplayer::NoteStatus::Pending: break;
                 }
             }
-            if (mark.isValid() && next) roundRect(p, chip, 8, withAlpha(mark, 0.14), mark);
-            else if (next) roundRect(p, chip, 8, mix(withAlpha(t.accent, 0.10), t.hover, hovered ? 0.4 * m_hoverAmount : 0), t.accent);
-            else if (mark.isValid()) roundRect(p, chip, 8, withAlpha(mark, 0.10), withAlpha(mark, 0.7));
-            else roundRect(p, chip, 8, played ? hoverFill : mix(t.raised, t.hover, hovered ? m_hoverAmount : 0),
-                           played ? mix(t.border, t.borderStrong, hovered ? m_hoverAmount : 0)
-                                  : mix(t.borderStrong, t.borderHover, hovered ? m_hoverAmount : 0));
+            if (mark.isValid() && next) paintKey(p, chip, withAlpha(mark, 0.14), mark, mark);
+            else if (next) paintKey(p, chip, mix(withAlpha(t.accent, 0.12), t.hover, hovered ? 0.4 * m_hoverAmount : 0), t.accent, t.accent);
+            else if (mark.isValid()) paintKey(p, chip, withAlpha(mark, 0.10), withAlpha(mark, 0.6), withAlpha(mark, 0.45));
+            else if (played) paintKey(p, chip, hoverFill, mix(t.border, t.borderStrong, hovered ? m_hoverAmount : 0), QColor());
+            else paintKey(p, chip, mix(t.raised, t.hover, hovered ? m_hoverAmount : 0),
+                          mix(t.borderStrong, t.borderHover, hovered ? m_hoverAmount : 0), mix(t.borderStrong, t.borderHover, hovered ? m_hoverAmount : 0));
             if (ap.hasLoop() && i >= ap.loopFirst() && i <= ap.loopLast()) {
                 const QColor lc = ap.loopEnabled() ? t.info : t.text3;
-                p.fillRect(QRectF(chip.left() + 8, chip.bottom() + 3, chip.width() - 16, 2), withAlpha(lc, 0.8));
+                p.fillRect(QRectF(chip.left(), chip.bottom() + 3, chip.width() + (i < ap.loopLast() ? 8 : 0), 2), withAlpha(lc, 0.8));
             }
             double cx = chip.left() + 10;
-            const double baseline = chip.center().y() + (fm.ascent() - fm.descent()) / 2.0;
+            const QRectF face = chip.adjusted(0, 0, 0, -2);
+            const double baseline = face.center().y() + (fm.ascent() - fm.descent()) / 2.0;
             int key = 0;
             for (int c = 0; c < shown; ++c) {
                 QColor col = syntaxColor(content.kinds.value(c, Notation::Syntax::Note));
                 if (played) col = withAlpha(col, 0.45);
                 p.setPen(col);
-                p.drawText(QRectF(cx, chip.top(), cw, chip.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
+                p.drawText(QRectF(cx, face.top(), cw, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
                 cx += cw;
                 if (Notation::isNote(text[c])) {
                     if (const int o = marks.value(key)) {
@@ -318,7 +349,7 @@ protected:
             p.setFont(sheetFont(14));
             if (cut) {
                 p.setPen(t.text3);
-                p.drawText(QRectF(cx, chip.top(), cw, chip.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
+                p.drawText(QRectF(cx, face.top(), cw, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
             }
             if (natural && mark.isValid() && ap.noteStatus(i) == Autoplayer::NoteStatus::Skipped)
                 p.fillRect(QRectF(chip.left() + 8, chip.center().y(), chip.width() - 16, 1.2), withAlpha(t.text3, 0.8));
@@ -348,6 +379,61 @@ private:
     Tween* m_hoverTween;
 };
 
+class HeightEdge : public QWidget {
+public:
+    static constexpr int kTall = 11;
+    std::function<void(int top)> dragged;
+    std::function<void(int by)> nudged;
+    std::function<void()> dropped, usual;
+    HeightEdge() {
+        setObjectName("fullEdge");
+        setFixedHeight(kTall);
+        setCursor(Qt::SizeVerCursor);
+        setFocusPolicy(Qt::TabFocus);
+        setToolTip("Drag to change the height, double-click for the usual one");
+        setAccessibleName("Height of the sheet");
+        showFocus(this, Corner::Tag);
+    }
+protected:
+    void enterEvent(QEnterEvent*) override { m_hot = true; update(); }
+    void leaveEvent(QEvent*) override { m_hot = false; update(); }
+    void mousePressEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton) return;
+        m_grab = qRound(e->position().y());
+        m_held = true;
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* e) override {
+        if (m_held && dragged) dragged(qRound(e->globalPosition().y()) - m_grab);
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override {
+        if (!m_held || e->button() != Qt::LeftButton) return;
+        m_held = false;
+        if (dropped) dropped();
+        update();
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton) return;
+        m_held = false;
+        if (usual) usual();
+        update();
+    }
+    void keyPressEvent(QKeyEvent* e) override {
+        const int k = e->key();
+        if (k == Qt::Key_Up || k == Qt::Key_Down) { if (nudged) nudged(k == Qt::Key_Up ? -kFullStep : kFullStep); }
+        else if (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Home) { if (usual) usual(); }
+        else QWidget::keyPressEvent(e);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        roundRect(p, QRectF(width() / 2.0 - 17, kTall / 2.0 - 0.5, 34, 3), 1.5, withAlpha(Theme::p().text, m_held ? 0.7 : m_hot || hasFocus() ? 0.5 : 0.2));
+    }
+private:
+    int m_grab = 0;
+    bool m_hot = false, m_held = false;
+};
+
 class ToolbarFlow : public ChipFlow {
 public:
     std::function<void()> fit;
@@ -369,7 +455,7 @@ private:
 class StartStopButton : public Interactive {
 public:
     StartStopButton() {
-        setFixedSize(206, 56);
+        setFixedSize(200, 56);
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName("Start");
         m_pulse.setInterval(33);
@@ -399,14 +485,15 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const double lift = isDown() ? 0.5 : -1.0 * m_hover;
-        const QRectF body = QRectF(4, 3, width() - 8, height() - 9).translated(0, lift);
+        const QRectF body = QRectF(0, 3, width() - 2, height() - 9).translated(0, lift);
+        const double corner = kStartCorner * t.radius;
 
         const Glass& glass = Glass::instance();
         if (glass.active()) {
             p.setPen(Qt::NoPen);
             for (int i = 0; i < 4; ++i) {
                 p.setBrush(withAlpha(Qt::black, (t.dark ? 0.10 : 0.05) * (0.6 + 0.4 * m_hover)));
-                p.drawRoundedRect(body.adjusted(1 - i * 0.5, 2 + i, -1 + i * 0.5, 1.5 + i * 1.2), 14, 14);
+                p.drawRoundedRect(body.adjusted(1 - i * 0.5, 2 + i, -1 + i * 0.5, 1.5 + i * 1.2), corner, corner);
             }
         }
 
@@ -419,16 +506,16 @@ protected:
                 g.setColorAt(1, glass.pane(mix(t.accent, edge, t.dark ? 0.11 : 0.0), m_hover, t.onAccent));
                 p.setBrush(g);
                 p.setPen(QPen(mix(t.accent, edge, 0.18), 1));
-                p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), 14, 14);
+                p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), corner, corner);
                 p.save();
                 p.setClipRect(QRectF(body.left(), body.top(), body.width(), 7));
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(QColor(255, 255, 255, t.dark ? 120 : 60), 1));
-                p.drawRoundedRect(body.adjusted(1, 1, -1, -1), 13, 13);
+                p.drawRoundedRect(body.adjusted(1, 1, -1, -1), corner - 1, corner - 1);
                 p.restore();
                 if (m_hover > 0.01) {
                     QPainterPath clip;
-                    clip.addRoundedRect(body, 14, 14);
+                    clip.addRoundedRect(body, corner, corner);
                     p.save();
                     p.setClipPath(clip);
                     const double x = body.left() - 60 + (body.width() + 120) * m_hover;
@@ -442,36 +529,42 @@ protected:
             } else {
                 p.setPen(Qt::NoPen);
                 p.setBrush(mix(t.accent, t.dark ? QColor(Qt::black) : QColor(Qt::white), isDown() ? 0.18 : 0.10 * m_hover));
-                p.drawRoundedRect(body, 14, 14);
+                p.drawRoundedRect(body, corner, corner);
             }
             fg = t.onAccent;
             sub = withAlpha(t.onAccent, 0.6);
         } else {
             p.setBrush(Glass::instance().pane(mix(t.raised, t.hover, m_hover), m_hover));
             p.setPen(QPen(withAlpha(t.danger, 0.45 + 0.3 * m_hover), 1));
-            p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), 14, 14);
+            p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), corner, corner);
             fg = t.danger;
             sub = t.text3;
         }
-        drawFocus(p, body, 14, m_active ? QColor() : t.accent);
+        drawFocus(p, body, kStartCorner, m_active ? QColor() : t.accent);
 
-        const QPointF c(body.left() + 26, body.center().y());
-        p.setPen(Qt::NoPen);
+        const QPointF c(body.left() + 24, body.center().y());
         if (m_active) {
             if (Theme::motion() && !m_paused) {
-                const double phase = std::fmod(m_clock.elapsed() / 1600.0, 1.0);
+                const double phase = std::fmod(m_clock.elapsed() / 1600.0, 1.0), reach = 8 + 6 * phase;
                 p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(withAlpha(t.danger, 0.45 * (1 - phase)), 1.5));
-                p.drawEllipse(c, 16 + 7 * phase, 16 + 7 * phase);
+                p.setPen(QPen(withAlpha(t.danger, 0.55 * (1 - phase)), 1.5));
+                p.drawRoundedRect(QRectF(c.x() - reach, c.y() - reach, 2 * reach, 2 * reach), 3 + 2 * phase, 3 + 2 * phase);
             }
             p.setPen(Qt::NoPen);
-            p.setBrush(withAlpha(t.danger, 0.16));
-            p.drawEllipse(c, 16, 16);
             p.setBrush(t.danger);
-            p.drawRoundedRect(QRectF(c.x() - 5.5, c.y() - 5.5, 11, 11), 2.5, 2.5);
+            p.drawRoundedRect(QRectF(c.x() - 6, c.y() - 6, 12, 12), 2, 2);
+        } else {
+            QPainterPath triangle;
+            triangle.moveTo(c.x() - 5, c.y() - 7.5);
+            triangle.lineTo(c.x() + 7.5, c.y());
+            triangle.lineTo(c.x() - 5, c.y() + 7.5);
+            triangle.closeSubpath();
+            p.setPen(QPen(fg, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(fg);
+            p.drawPath(triangle);
         }
 
-        const double tx = m_active ? c.x() + 26 : body.left() + 18;
+        const double tx = c.x() + 22;
         const QFont title = uiFont(15, QFont::DemiBold);
         const QFont small = uiFont(11, QFont::Medium);
         p.setFont(title);
@@ -727,7 +820,15 @@ AutoplayerPage::AutoplayerPage()
         const int i = Autoplayer::instance().eventAt(pos);
         if (i >= 0) noteMenu(i, g);
     });
-    vv->addWidget(m_fullView);
+    vv->addWidget(m_fullView, 1);
+    auto* edge = new HeightEdge;
+    edge->dragged = [this](int top) { setFullHeight(m_viewer->mapFromGlobal(QPoint(0, top)).y() + HeightEdge::kTall, false); };
+    edge->nudged = [this](int by) { setFullHeight(fullHeight() + by); };
+    edge->dropped = [this] { setFullHeight(fullHeight()); };
+    edge->usual = [this] { setFullHeight(kFullHeight); };
+    m_fullEdge = edge;
+    vv->addWidget(m_fullEdge);
+    m_fullWant = std::clamp(Paths::settings().value("autoplayer/fullHeight", kFullHeight).toInt(), kFullLeast, kFullMost);
     player->body()->addWidget(m_viewer);
     {
         auto* heardRow = new QHBoxLayout;
@@ -746,7 +847,7 @@ AutoplayerPage::AutoplayerPage()
     connect(m_viewerTween, &Tween::finished, this, [this] {
         m_strip->setGraphicsEffect(nullptr);
         m_fullView->setGraphicsEffect(nullptr);
-        if (m_focus && m_full && std::abs(m_viewerHeight - fullHeight()) > 1) {
+        if (m_full && std::abs(m_viewerHeight - fullHeight()) > 1) {
             m_animFrom = m_animTo = fullHeight();
             setViewerHeight(1.0);
         }
@@ -1038,6 +1139,7 @@ void AutoplayerPage::setFullView(bool full) {
     QWidget* incoming = full ? static_cast<QWidget*>(m_fullView) : m_strip;
     m_strip->setVisible(!full);
     m_fullView->setVisible(full);
+    m_fullEdge->setVisible(full && !m_focus);
     auto* fx = new QGraphicsOpacityEffect(incoming);
     fx->setOpacity(0.0);
     incoming->setGraphicsEffect(fx);
@@ -1049,14 +1151,28 @@ void AutoplayerPage::setFullView(bool full) {
 }
 
 int AutoplayerPage::fullHeight() const {
-    if (!m_focus) return kFullHeight;
-    return std::max(kFullHeight, viewport()->height() - 400);
+    if (m_focus) return std::max(kFullHeight, viewport()->height() - 400);
+    return std::clamp(m_fullWant, kFullLeast, std::clamp(viewport()->height() - 140, kFullHeight, kFullMost));
+}
+
+void AutoplayerPage::setFullHeight(int px, bool keep) {
+    if (m_focus) return;
+    m_fullWant = std::clamp(px, kFullLeast, kFullMost);
+    m_fullWant = fullHeight();
+    if (keep) Paths::settings().setValue("autoplayer/fullHeight", m_fullWant);
+    if (!m_full || m_editing) return;
+    m_viewerTween->stop();
+    m_fullView->setGraphicsEffect(nullptr);
+    m_animFrom = m_animTo = m_fullWant;
+    setViewerHeight(1.0);
+    layOutNow(widget(), {m_viewer->layout()});
+    ensureWidgetVisible(m_fullEdge, 0, 16);
 }
 
 void AutoplayerPage::resizeEvent(QResizeEvent* e) {
     Page::resizeEvent(e);
     fitToolbar();
-    if (m_focus && m_full && !m_editing && !m_viewerTween->isRunning()) {
+    if (m_full && !m_editing && !m_viewerTween->isRunning()) {
         m_animFrom = m_animTo = fullHeight();
         setViewerHeight(1.0);
     }
@@ -1070,7 +1186,6 @@ void AutoplayerPage::setFocusMode(bool on) {
     m_session->parentWidget()->setVisible(!on);
     m_startKeys->setVisible(!on);
     m_actionKeys->setVisible(!on);
-    m_sheetMeta->setVisible(!on);
     m_hint->setVisible(!on);
     m_editButton->setVisible(!on);
     m_focusButton->setVisible(!on);
@@ -1139,6 +1254,7 @@ void AutoplayerPage::updateLayout() {
     m_editorPanel->setVisible(m_editing);
     m_strip->setVisible(!m_full);
     m_fullView->setVisible(m_full);
+    m_fullEdge->setVisible(m_full && !m_focus);
     m_animFrom = m_animTo = m_full ? fullHeight() : kPartialHeight;
     setViewerHeight(1.0);
     showCurrentNote();
@@ -1547,7 +1663,7 @@ void AutoplayerPage::refresh() {
     m_skip->setVisible(ap.natural() && !m_editing);
     m_skip->setEnabled(ap.active() && prefs.naturalMode().allowSkip && ap.position() < ap.total());
     m_skip->setToolTip(!prefs.naturalMode().allowSkip ? QStringLiteral("Skipping is off: turn it on in Note Configuration › Natural")
-                       : QStringLiteral("Pass over the note you're on; it's marked skipped  (%1)").arg(keys));
+                       : QStringLiteral("Pass over the note you're on. It's marked as skipped  (%1)").arg(keys));
     header()->subtitle()->setText(ap.automatic() ? QStringLiteral("Press Start and shhh plays the whole sheet in your piano game, timed by the Automatic Configuration.")
                                   : ap.natural() ? QStringLiteral("Press Start, then play the sheet yourself in your piano game: shhh follows along and marks every note.")
                                                  : QStringLiteral("Start, then press the trigger key in your piano game to play the sheet note by note."));
@@ -1572,22 +1688,23 @@ void AutoplayerPage::refresh() {
     const auto& sheet = ap.sheet();
     m_sheetName->setText(ap.sheetName().isEmpty() ? QStringLiteral("No sheet loaded") : ap.sheetName());
     m_sheetName->setToolTip(ap.sheetName());
-    QString meta;
-    if (ap.sheetName().isEmpty() && ap.text().isEmpty()) meta = "Choose a sheet, or press Edit sheet to paste one.";
+    QStringList meta;
+    if (ap.sheetName().isEmpty() && ap.text().isEmpty()) meta << QStringLiteral("Choose a sheet, or press Edit sheet to paste one.");
     else if (sheet.errorCount())
-        meta = QStringLiteral("%1 notation error%2: press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
+        meta << QStringLiteral("%1 notation error%2: press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
     else {
-        meta = QStringLiteral("%1 notes · %2 keys").arg(ap.total()).arg(sheet.noteCount);
         const qint64 est = ap.estimateMs(ap.hasDraft() ? QString() : ap.sheetId());
         const qint64 shown = est >= 0 ? est : ap.plan().totalMs;
-        if (shown > 0) meta += QStringLiteral(" · about %1 to play").arg(Autoplayer::formatEstimate(shown));
+        if (shown > 0) meta << QStringLiteral("About %1 to play").arg(Autoplayer::formatEstimate(shown));
     }
     QStringList pitch;
     if (prefs.octave()) pitch << QStringLiteral("octave %1%2").arg(prefs.octave() > 0 ? "+" : "").arg(prefs.octave());
     if (prefs.transpose()) pitch << QStringLiteral("transposed %1%2").arg(prefs.transpose() > 0 ? "+" : "").arg(prefs.transpose());
-    if (!pitch.isEmpty()) meta += QStringLiteral(" · ") + pitch.join(QStringLiteral(", "));
-    if (ap.hasDraft()) meta += QStringLiteral(" · edited here, not saved to your library");
-    m_sheetMeta->setText(meta);
+    if (!pitch.isEmpty()) meta << pitch.join(QStringLiteral(", "));
+    if (ap.hasDraft()) meta << QStringLiteral("edited here, not saved to your library");
+    if (!meta.isEmpty()) meta[0][0] = meta[0][0].toUpper();
+    m_sheetMeta->setText(meta.join(QStringLiteral(" · ")));
+    m_sheetMeta->setVisible(!m_focus && !meta.isEmpty());
 
     const int total = ap.total();
     const bool finished = ap.state() == Autoplayer::State::Finished;
@@ -1629,7 +1746,7 @@ void AutoplayerPage::refresh() {
         const QString key = pauseKey.isEmpty() ? QStringLiteral("the pause key (bind it in Settings › Keyboard Shortcuts)") : pauseKey;
         switch (ap.state()) {
         case Autoplayer::State::Active:
-            m_hint->setText(ap.armed() ? QStringLiteral("Ready. Switch to %1 and hold %2; notes play only while it's held.").arg(target, key)
+            m_hint->setText(ap.armed() ? QStringLiteral("Ready. Switch to %1 and hold %2. Notes play only while it's held.").arg(target, key)
                                        : QStringLiteral("Playing while %1 is held. Let go to stop at once. %2 ends playback.").arg(key, keys));
             break;
         case Autoplayer::State::Paused:
@@ -1649,12 +1766,12 @@ void AutoplayerPage::refresh() {
         switch (ap.state()) {
         case Autoplayer::State::Active:
             if (ap.armed()) {
-                m_hint->setText(QStringLiteral("Ready. Switch to %1 and press %2; playback begins at once. %3 stops.")
+                m_hint->setText(QStringLiteral("Ready. Switch to %1 and press %2 to begin at once. %3 stops.")
                                     .arg(where.isEmpty() ? QStringLiteral("the target window") : where, pauseKey, keys));
                 break;
             }
             m_hint->setText(ap.countdown() > 0 ? QStringLiteral("Switch to %1 now: playback starts in %2 s.").arg(where.isEmpty() ? QStringLiteral("the target window") : where).arg(ap.countdown())
-                                               : QStringLiteral("Playing every note into %1. %2 pauses, %3 stops; click a note to jump to it.")
+                                               : QStringLiteral("Playing every note into %1. %2 pauses, %3 stops. Click a note to jump to it.")
                                         .arg(where, pauseKey, keys));
             break;
         case Autoplayer::State::Paused:
@@ -1668,7 +1785,7 @@ void AutoplayerPage::refresh() {
                             : prefs.pauseKeyStarts()
                             ? QStringLiteral("Press Start, switch to %1, then press %2: shhh plays the whole sheet from that moment.")
                                   .arg(where.isEmpty() ? QStringLiteral("the target window") : where, pauseKey)
-                            : QStringLiteral("Press Start, then switch to %1%2. shhh plays the whole sheet; no keys needed.")
+                            : QStringLiteral("Press Start, then switch to %1%2. shhh plays the whole sheet, no keys needed.")
                                   .arg(where.isEmpty() ? QStringLiteral("the target window") : where)
                                   .arg(countdown ? QStringLiteral(" during the %1 s countdown").arg(countdown) : QString()));
             break;
@@ -1677,7 +1794,7 @@ void AutoplayerPage::refresh() {
         const NaturalMode& nm = prefs.naturalMode();
         switch (ap.state()) {
         case Autoplayer::State::Active:
-            m_hint->setText(QStringLiteral("Play the sheet in %1; shhh never plays it for you. %2%3Click a note to move your place.")
+            m_hint->setText(QStringLiteral("Play the sheet in %1. shhh never plays it for you. %2%3Click a note to move your place.")
                                 .arg(where.isEmpty() ? QStringLiteral("the target window") : where,
                                      nm.wrong == NaturalMode::Wrong::Wait ? QStringLiteral("A wrong note waits until you get it right. ")
                                                                           : QStringLiteral("A wrong note is marked and you go on. "),
@@ -1696,7 +1813,7 @@ void AutoplayerPage::refresh() {
         }
         case Autoplayer::State::Stopped:
             m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
-                            : QStringLiteral("Press Start, then play the sheet yourself in %1. Your keys reach the game as they are; shhh marks "
+                            : QStringLiteral("Press Start, then play the sheet yourself in %1. Your keys reach the game as they are. shhh marks "
                                              "each note right or wrong and keeps your place.")
                                   .arg(where.isEmpty() ? QStringLiteral("the target window") : where));
             break;
@@ -1721,7 +1838,7 @@ void AutoplayerPage::refresh() {
         m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
                         : where.isEmpty() ? QStringLiteral("Choose a target window, then press Start.")
                                           : (windowMode ? QStringLiteral("Notes go only to %1, while it's focused. Click a note to start from it.").arg(where)
-                                                        : QStringLiteral("Then switch to your piano game. Each press plays the next note; click a note to start from it.")));
+                                                        : QStringLiteral("Then switch to your piano game. Each press plays the next note. Click a note to start from it.")));
         break;
     }
 
@@ -1760,13 +1877,13 @@ void AutoplayerPage::refreshHeard() {
         break;
     case Autoplayer::Heard::Ignored:
         text = ap.natural()
-            ? QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.text3, QStringLiteral("ignored, not played; the note is %1").arg(h.expected)))
+            ? QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.text3, QStringLiteral("ignored, not played. The note is %1").arg(h.expected)))
             : colored(t.warning, QStringLiteral("Heard %1 key%2: %3 needs more pressed together").arg(h.count).arg(h.count == 1 ? "" : "s").arg(h.expected));
         break;
     case Autoplayer::Heard::Correct:
         text = h.assisted.isEmpty()
             ? QStringLiteral("You played %1: %2").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right")))
-            : QStringLiteral("You played %1: %2 %3").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right;")),
+            : QStringLiteral("You played %1: %2 %3").arg(keysText(h.pressed), colored(t.success, QStringLiteral("right,")),
                                                           colored(t.info, QStringLiteral("Note Assist played %1 in its place").arg(h.assisted)));
         break;
     case Autoplayer::Heard::Partial:

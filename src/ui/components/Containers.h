@@ -9,6 +9,9 @@
 class Tween;
 class QGridLayout;
 class ChipFlow;
+class SectionLabel;
+
+void headStrip(QPainter& p, const QRectF& r, double corner = 0);
 
 class IconView : public QWidget {
     Q_OBJECT
@@ -30,11 +33,16 @@ public:
     explicit Card(QMargins padding = QMargins(20, 20, 20, 20), bool interactive = false, int spacing = 12, QWidget* parent = nullptr);
     QVBoxLayout* body() const { return m_body; }
     double hover() const { return m_hover; }
+    QHBoxLayout* addHead(const QString& title, int inset = 0);
+    SectionLabel* headLabel() const { return m_headLabel; }
+    int headBottom() const { return m_head ? kHead + 1 : 0; }
+    static constexpr int kHead = 36;
 signals:
     void clicked();
     void hoverChanged(double value);
 protected:
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent* e) override;
     virtual void paintDecoration(QPainter&, const QRectF&) {}
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
@@ -42,6 +50,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
 private:
     QVBoxLayout* m_body;
+    QWidget* m_head = nullptr;
+    QHBoxLayout* m_headExtras = nullptr;
+    SectionLabel* m_headLabel = nullptr;
     bool m_interactive;
     bool m_pressed = false;
     double m_hover = 0.0;
@@ -64,7 +75,8 @@ private:
 class SectionLabel : public QLabel {
     Q_OBJECT
 public:
-    explicit SectionLabel(const QString& text, QWidget* parent = nullptr);
+    enum Level { Page, Strip, Caption };
+    explicit SectionLabel(const QString& text, Level level = Page, QWidget* parent = nullptr);
 };
 
 class Tag : public QWidget {
@@ -191,6 +203,7 @@ public:
     QVBoxLayout* body() const { return m_body; }
     void addHeaderWidget(QWidget* w);
     void setDense(bool on);
+    void setAiry();
     void setBare(bool lined);
     void setCollapsible(bool on);
     bool expanded() const { return m_expanded; }
@@ -331,7 +344,10 @@ class FieldGroup : public QFrame {
     Q_OBJECT
 public:
     explicit FieldGroup(const QString& title, const QString& icon = {}, const QString& subtitle = {}, QWidget* parent = nullptr);
+    static constexpr int kSide = 16;
     void addHeaderWidget(QWidget* w);
+    void adoptHead(QWidget* w);
+    int rowsTop() const;
     BriefRow* addRow(const QString& title, const QString& description, QWidget* control, const QString& tip = {}, bool under = false);
     void addPlain(QWidget* w);
     QLabel* addNote(const QString& text = {});
@@ -341,6 +357,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override;
 private:
+    QWidget* m_strip;
     QHBoxLayout* m_head;
     QVBoxLayout* m_body;
     QLabel* m_title;

@@ -35,10 +35,11 @@ signals:
     void openNaturalSettings();
     void showMainWindow();
     void importMidi(const QString& path);
+    void searchScores(const QString& query);
     void focusModeChanged(bool on);
     void motionChanged(bool enabled);
     void requestExit();
-    void requestRestart();
+    void requestRestart(bool ask = false);
 
 private:
     Bus() = default;

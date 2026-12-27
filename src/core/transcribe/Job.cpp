@@ -414,7 +414,7 @@ bool Job::startMeterRetry(const OmrBook& book) {
             m_engine = m_firstEngine;
             m_meterOutcome = QStringLiteral("time signature read as %1 doesn't fit most measures (reading again without it didn't work)").arg(m_record.meterRead);
             m_record.meterRead.clear();
-            set(Stage::Recognize, StageState::Done, QStringLiteral("Read once; reading again didn't work"));
+            set(Stage::Recognize, StageState::Done, QStringLiteral("Read once. Reading again didn't work"));
             interpret();
             return;
         }
@@ -489,7 +489,7 @@ void Job::interpret() {
                 m_engine.log.replace(retry, engine);
             }
         } else {
-            m_meterOutcome = QStringLiteral("time signature read as %1 doesn't fit most measures; reading again without it was no better").arg(m_record.meterRead);
+            m_meterOutcome = QStringLiteral("time signature read as %1 doesn't fit most measures. Reading again without it was no better").arg(m_record.meterRead);
             m_record.meter.clear();
             m_record.meterRead.clear();
             s = m_firstScore;

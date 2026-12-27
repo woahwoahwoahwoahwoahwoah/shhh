@@ -147,3 +147,50 @@ static void testLag() {
     empty->outs.clear();
     md.setBackend(std::unique_ptr<MidiDevices::Backend>(empty));
 }
+
+static void testPace() {
+    section("pace: how late notes are while the PC is idle, the window hangs and every core is busy");
+    auto& ap = Autoplayer::instance();
+    auto& prefs = Preferences::instance();
+    KeySender::instance().simulate = true;
+    ap.allowSelfTarget = true;
+    prefs.setTargetMode(Preferences::TargetMode::SystemWide);
+    constexpr int kGap = 50, kNotes = 1200;
+    AutoProfile even = HumanizerStore::instance().automatic();
+    even.baseDelayMs = kGap;
+    even.countdownSec = 0;
+    even.dashPauseMs = even.linePauseMs = 0;
+    HumanizerStore::instance().setActiveAuto(HumanizerStore::instance().saveAuto(even));
+    ap.setMode(Autoplayer::Mode::Automatic);
+    ap.setDraft(QStringLiteral("Pace"), lagSheet(kNotes + 100));
+    std::printf("  %d notes, one every %d ms, high-resolution timer: %s\n", kNotes, kGap, PlaybackThread::instance().highResolution() ? "yes" : "no");
+    const auto run = [&](const char* what, bool freeze, int burners) {
+        std::atomic_bool stop{false};
+        std::vector<std::unique_ptr<QThread>> load;
+        for (int i = 0; i < burners; ++i) {
+            load.emplace_back(QThread::create([&stop] { for (volatile double x = 1; !stop;) x = x * 1.0000001 + 1e-9; }));
+            load.back()->start();
+        }
+        ap.stop();
+        ap.seek(0);
+        QString why;
+        CHECK(ap.start(&why));
+        while (ap.timingStats().notes < kNotes && ap.active()) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            QThread::msleep(freeze ? 400 : 2);
+        }
+        const Autoplayer::TimingStats s = ap.timingStats();
+        ap.stop();
+        stop = true;
+        for (const auto& t : load) t->wait();
+        std::printf("  %-38s late by %.2f ms on average, %.1f ms at most\n", what, s.averageMs, s.worstMs);
+        CHECK(s.notes >= kNotes && s.averageMs < 5);
+        wait(300);
+    };
+    const int cores = QThread::idealThreadCount();
+    run("PC idle:", false, 0);
+    run("Window frozen, 400 ms at a time:", true, 0);
+    run("Every core busy:", false, cores);
+    run("Both at once:", true, cores);
+    ap.unload();
+}

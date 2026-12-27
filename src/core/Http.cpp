@@ -67,6 +67,15 @@ QString describe(DWORD code, const QString& host) {
     default: return QStringLiteral("Network error %1 talking to %2").arg(code).arg(host);
     }
 }
+
+QString header(HINTERNET req, DWORD which) {
+    DWORD size = 0;
+    WinHttpQueryHeaders(req, which, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &size, WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || !size) return {};
+    std::vector<wchar_t> text(size / sizeof(wchar_t) + 1, L'\0');
+    if (!WinHttpQueryHeaders(req, which, WINHTTP_HEADER_NAME_BY_INDEX, text.data(), &size, WINHTTP_NO_HEADER_INDEX)) return {};
+    return QString::fromWCharArray(text.data()).trimmed();
+}
 }
 
 Response get(const Request& request) {
@@ -79,12 +88,21 @@ Response get(const Request& request) {
     if (!session) { r.error = describe(GetLastError(), request.host); return r; }
     const int t = std::max(1000, request.timeoutMs);
     WinHttpSetTimeouts(session, t, t, t, t);
-    DWORD decompress = WINHTTP_DECOMPRESSION_FLAG_ALL;
-    WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &decompress, sizeof(decompress));
+    if (!request.sink) {
+        DWORD decompress = WINHTTP_DECOMPRESSION_FLAG_ALL;
+        WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &decompress, sizeof(decompress));
+    }
     HINTERNET connection = WinHttpConnect(session, reinterpret_cast<LPCWSTR>(request.host.utf16()), INTERNET_DEFAULT_HTTPS_PORT, 0);
     HINTERNET req = connection ? WinHttpOpenRequest(connection, L"GET", reinterpret_cast<LPCWSTR>(request.pathAndQuery.utf16()), nullptr,
                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
                                : nullptr;
+    if (req && !request.follow) {
+        DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof(never));
+    }
+    if (req)
+        for (const QString& h : request.headers)
+            WinHttpAddRequestHeaders(req, reinterpret_cast<LPCWSTR>(h.utf16()), DWORD(h.size()), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     bool registered = false;
     if (req && st) {
         std::lock_guard<std::mutex> lock(st->mutex);
@@ -110,7 +128,15 @@ Response get(const Request& request) {
                 const int seconds = QString::fromWCharArray(after).trimmed().toInt(&ok);
                 if (ok && seconds >= 0) r.retryAfterSeconds = seconds;
             }
+            r.location = header(req, WINHTTP_QUERY_LOCATION);
+            r.etag = header(req, WINHTTP_QUERY_ETAG);
+            qint64 total = -1;
+            wchar_t length[32] = {};
+            DWORD lengthSize = sizeof(length);
+            if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length, &lengthSize, WINHTTP_NO_HEADER_INDEX))
+                total = QString::fromWCharArray(length).trimmed().toLongLong();
             std::vector<char> buffer(64 * 1024);
+            const bool poured = request.sink && (r.status == 200 || r.status == 206);
             for (;;) {
                 DWORD got = 0;
                 if (!WinHttpReadData(req, buffer.data(), DWORD(buffer.size()), &got)) {
@@ -119,12 +145,18 @@ Response get(const Request& request) {
                     break;
                 }
                 if (got == 0) break;
+                if (poured) {
+                    if (request.sink(r.status, buffer.data(), got)) continue;
+                    r.truncated = true;
+                    break;
+                }
                 if (r.body.size() + qint64(got) > request.maxBytes) {
                     r.body.append(buffer.data(), int(request.maxBytes - r.body.size()));
                     r.truncated = true;
                     break;
                 }
                 r.body.append(buffer.data(), int(got));
+                if (request.progress) request.progress(r.body.size(), total);
             }
         } else {
             r.error = describe(GetLastError(), request.host);

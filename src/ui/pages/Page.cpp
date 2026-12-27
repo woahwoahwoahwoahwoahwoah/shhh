@@ -52,6 +52,12 @@ void Page::setCompact() {
 
 void Page::finish() { m_body->addStretch(1); }
 
+void Page::setTight() {
+    m_bottom = 24;
+    m_body->setSpacing(18);
+    m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
+}
+
 void Page::animateIn() {
     m_fx = new QGraphicsOpacityEffect(this);
     m_fx->setOpacity(0.0);

@@ -121,8 +121,42 @@ static bool canTakeFocus(HWND h) {
 }
 #endif
 
+#ifdef Q_OS_WIN
+namespace {
+constexpr int kFronts = 12;
+QVector<HWND> g_fronts;
+HWINEVENTHOOK g_frontHook = nullptr;
+
+void noteFront(HWND h) {
+    DWORD pid = 0;
+    if (h) GetWindowThreadProcessId(h, &pid);
+    if (!pid || pid == GetCurrentProcessId()) return;
+    g_fronts.removeAll(h);
+    g_fronts.prepend(h);
+    if (g_fronts.size() > kFronts) g_fronts.resize(kFronts);
+}
+
+void CALLBACK frontMoved(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWORD, DWORD) {
+    if (object == OBJID_WINDOW) noteFront(h);
+}
+}
+#endif
+
+void watchFront() {
+#ifdef Q_OS_WIN
+    if (g_frontHook) return;
+    noteFront(GetForegroundWindow());
+    g_frontHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, frontMoved, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+#endif
+}
+
 WindowInfo behind(quintptr self, const QString& preferExe) {
 #ifdef Q_OS_WIN
+    for (const HWND h : std::as_const(g_fronts)) {
+        if (!canTakeFocus(h)) continue;
+        const WindowInfo w = describe(h);
+        if (preferExe.isEmpty() || w.exe.compare(preferExe, Qt::CaseInsensitive) == 0) return w;
+    }
     HWND first = nullptr;
     int seen = 0;
     for (HWND h = GetWindow(reinterpret_cast<HWND>(self), GW_HWNDNEXT); h && seen < 4000; h = GetWindow(h, GW_HWNDNEXT), ++seen) {
@@ -143,10 +177,12 @@ WindowInfo behind(quintptr self, const QString& preferExe) {
 
 bool handBack(quintptr self, const QString& preferExe) {
 #ifdef Q_OS_WIN
-    if (!foregroundIsSelf()) return false;
+    const bool own = foregroundIsSelf();
+    if (!own && (preferExe.isEmpty() || foregroundExe().compare(preferExe, Qt::CaseInsensitive) == 0)) return false;
     const WindowInfo w = behind(self, preferExe);
-    if (!w.handle || !SetForegroundWindow(reinterpret_cast<HWND>(w.handle))) return false;
-    for (int i = 0; i < 20 && foregroundIsSelf(); ++i) Sleep(5);
+    if (!w.handle || (!own && w.exe.compare(preferExe, Qt::CaseInsensitive) != 0)) return false;
+    if (!SetForegroundWindow(reinterpret_cast<HWND>(w.handle))) return false;
+    for (int i = 0; i < 20 && (own ? foregroundIsSelf() : GetForegroundWindow() != reinterpret_cast<HWND>(w.handle)); ++i) Sleep(5);
     return !foregroundIsSelf();
 #else
     Q_UNUSED(self);
@@ -326,7 +362,10 @@ void KeySender::deliver() {
             case Event::Down: emit pressedKeys(e.keys, e.atUs / 1000); break;
             case Event::Up: for (const QChar c : e.keys) emit releasedKey(c, e.atUs / 1000); break;
             case Event::Sent: sent << e.keys; sentAt << e.atUs; break;
-            case Event::Pedal: pedalLog << e.keys; break;
+            case Event::Pedal:
+                pedalLog << e.keys;
+                emit pedalMoved(e.keys == QLatin1String("down"));
+                break;
             }
         }
     }
@@ -528,6 +567,78 @@ void KeySender::release(quint16 scan, quint64 generation) {
     liftKey(scan);
 }
 
+#ifdef Q_OS_WIN
+namespace {
+constexpr qint64 kOwedForUs = 600 * 1000000LL, kSettleUs = 30000;
+
+bool extendedKey(quint32 vk) {
+    switch (vk) {
+    case VK_LEFT: case VK_UP: case VK_RIGHT: case VK_DOWN: case VK_PRIOR: case VK_NEXT: case VK_HOME: case VK_END:
+    case VK_INSERT: case VK_DELETE: case VK_DIVIDE: case VK_NUMLOCK: case VK_RCONTROL: case VK_RMENU: case VK_LWIN:
+    case VK_RWIN: case VK_APPS: case VK_SNAPSHOT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool sendKey(quint32 vk, bool up) {
+    DWORD tid = 0;
+    if (HWND fg = GetForegroundWindow()) tid = GetWindowThreadProcessId(fg, nullptr);
+    const UINT scan = MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, GetKeyboardLayout(tid));
+    INPUT in = scanInput(WORD(scan & 0xFF), up);
+    if (!(scan & 0xFF) || (scan & 0xFF00) == 0xE100) {
+        in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+        in.ki.wVk = WORD(vk);
+    }
+    if ((scan & 0xFF00) == 0xE000 || extendedKey(vk)) in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+    return SendInput(1, &in, sizeof(INPUT)) == 1;
+}
+}
+#endif
+
+bool KeySender::pedalSounds() const {
+    const MidiDevices* const midi = MidiDevices::made();
+    return !simulate && !(midi && midi->keysOff());
+}
+
+bool KeySender::sendPedal(bool up) {
+#ifdef Q_OS_WIN
+    const quintptr front = reinterpret_cast<quintptr>(GetForegroundWindow());
+    if (!up) {
+        if (m_owedWindow == front) {
+            sendKey(m_owedKey, true);
+            m_owedWindow = 0;
+        }
+        if (!sendKey(m_pedalVk, false)) return false;
+        m_pedalSent = m_pedalVk;
+        m_pedalWindow = front;
+        m_pedalSentUs = PlaybackThread::nowUs();
+        return true;
+    }
+    const bool done = sendKey(m_pedalSent, true);
+    if (m_pedalWindow != front && IsWindow(reinterpret_cast<HWND>(m_pedalWindow))) {
+        m_owedWindow = m_pedalWindow;
+        m_owedKey = m_pedalSent;
+        m_owedUntilUs = PlaybackThread::nowUs() + kOwedForUs;
+    }
+    m_pedalSent = 0;
+    m_pedalWindow = 0;
+    return done;
+#else
+    Q_UNUSED(up);
+    return false;
+#endif
+}
+
+void KeySender::liftPedal() {
+    if (!m_pedalVk) return;
+    if (m_pedalSent) sendPedal(true);
+    m_pedalVk = 0;
+    pedalHeld = false;
+    report(Event::Pedal, QStringLiteral("up"));
+}
+
 void KeySender::setPedal(quint32 vk) {
     auto& thread = PlaybackThread::instance();
     if (!thread.onThread()) {
@@ -536,36 +647,36 @@ void KeySender::setPedal(quint32 vk) {
         return;
     }
     if (vk == m_pedalVk) return;
-    if (m_pedalVk) {
-#ifdef Q_OS_WIN
-        if (m_pedalScan) {
-            INPUT up = scanInput(m_pedalScan, true);
-            SendInput(1, &up, sizeof(INPUT));
-        }
-#endif
-        m_pedalVk = 0;
-        m_pedalScan = 0;
-        pedalHeld = false;
-        report(Event::Pedal, QStringLiteral("up"));
-    }
+    liftPedal();
     if (!vk) return;
     m_pedalVk = vk;
     pedalHeld = true;
-    const MidiDevices* const midi = MidiDevices::made();
+    if (pedalSounds()) sendPedal(false);
+    report(Event::Pedal, QStringLiteral("down"));
+}
+
+void KeySender::keepPedal() {
+    Q_ASSERT(PlaybackThread::instance().onThread());
 #ifdef Q_OS_WIN
-    if (!simulate && !(midi && midi->keysOff())) {
-        DWORD tid = 0;
-        if (HWND fg = GetForegroundWindow()) tid = GetWindowThreadProcessId(fg, nullptr);
-        const WORD scan = WORD(MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, GetKeyboardLayout(tid)));
-        if (scan) {
-            INPUT down = scanInput(scan, false);
-            if (SendInput(1, &down, sizeof(INPUT)) == 1) m_pedalScan = scan;
+    const HWND front = GetForegroundWindow();
+    if (m_owedWindow) {
+        if (reinterpret_cast<quintptr>(front) == m_owedWindow) {
+            if (m_pedalSent != m_owedKey) sendKey(m_owedKey, true);
+            m_owedWindow = 0;
+        } else if (PlaybackThread::nowUs() > m_owedUntilUs || !IsWindow(reinterpret_cast<HWND>(m_owedWindow))) {
+            m_owedWindow = 0;
         }
     }
-#else
-    Q_UNUSED(midi);
+    if (!m_pedalVk || !front) return;
+    if (!pedalSounds()) {
+        if (m_pedalSent) sendPedal(true);
+        return;
+    }
+    const bool moved = reinterpret_cast<quintptr>(front) != m_pedalWindow;
+    if (m_pedalSent && !moved && (PlaybackThread::nowUs() - m_pedalSentUs < kSettleUs || (GetAsyncKeyState(int(m_pedalVk)) & 0x8000))) return;
+    if (m_pedalSent && moved) sendPedal(true);
+    sendPedal(false);
 #endif
-    report(Event::Pedal, QStringLiteral("down"));
 }
 
 void KeySender::releaseAll() {
@@ -576,6 +687,11 @@ void KeySender::releaseAll() {
         return;
     }
     setPedal(0);
+    releaseNotes();
+}
+
+void KeySender::releaseNotes() {
+    Q_ASSERT(PlaybackThread::instance().onThread());
     const QList<QChar> sim = m_simDown.keys();
     m_simDown.clear();
     m_simUntil.clear();

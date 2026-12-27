@@ -774,3 +774,36 @@ quint64 titleKey(const QString& title) {
 }
 
 }
+
+SearchTerms::SearchTerms(const QString& text) {
+    for (const QString& t : SheetExtract::fold(text).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        const QByteArray word = t.toUtf8();
+        m_words << word;
+        m_starts << ' ' + word;
+        m_joined += word + ' ';
+    }
+}
+
+int SearchTerms::score(const QByteArray& hay, bool* all) const {
+    qsizetype bar = hay.indexOf('|');
+    if (bar < 0) bar = hay.size();
+    int score = 0;
+    for (int i = 0; i < m_words.size(); ++i) {
+        const qsizetype at = hay.indexOf(m_words[i]);
+        if (at < 0) {
+            *all = false;
+            return 0;
+        }
+        if (at >= bar) {
+            score += hay.indexOf(m_starts[i], bar) >= 0 ? 6 : 4;
+            continue;
+        }
+        const qsizetype word = hay.indexOf(m_starts[i]);
+        if (word == 0) score += 40;
+        else if (word >= 0 && word < bar) score += 30;
+        else score += 18;
+    }
+    if (bar == m_joined.size() && hay.startsWith(m_joined)) score += 60;
+    *all = true;
+    return score;
+}

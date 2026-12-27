@@ -79,7 +79,7 @@ QPixmap art(const SheetEntry& e, const QSize& size, qreal dpr) {
     const Palette& t = Theme::p();
     const QRectF r(0, 0, size.width(), size.height());
     QPainterPath clip;
-    clip.addRoundedRect(r, 8, 8);
+    clip.addRoundedRect(r, Corner::Paper, Corner::Paper);
     p.setClipPath(clip);
     if (!e.thumbnail.isEmpty()) {
         const QPixmap img(e.thumbnail);
@@ -130,7 +130,7 @@ std::optional<SheetMeta> askSheetMeta(QWidget* parent, const SheetMeta& suggeste
     QDialog dlg(parent ? parent->window() : nullptr);
     dlg.setWindowTitle("Save as a new sheet");
     auto* v = new QVBoxLayout(&dlg);
-    v->addWidget(makeLabel("Your edits become a sheet of their own; the sheet you opened stays as it was.", 12, QFont::Normal, "3", true));
+    v->addWidget(makeLabel("Your edits become a sheet of their own. The sheet you opened stays as it was.", 12, QFont::Normal, "3", true));
     auto* form = new QFormLayout;
     auto* name = new QLineEdit(suggested.name);
     name->setObjectName("saveAsName");
@@ -262,7 +262,7 @@ bool chooseSheetsFolder(QWidget* parent) {
     QMessageBox box(QMessageBox::Question, QStringLiteral("Sheets folder"),
                     QStringLiteral("Use %1 for your sheets?").arg(QDir::toNativeSeparators(folder)), QMessageBox::NoButton, parent ? parent->window() : nullptr);
     box.setInformativeText(QStringLiteral("Move: your %1 sheets (with their versions and pictures) are copied there and checked, and only then "
-                                          "removed from where they are now.\nUse as it is: shhh shows the sheets already in that folder; yours stay "
+                                          "removed from where they are now.\nUse as it is: shhh shows the sheets already in that folder. Yours stay "
                                           "where they are, and come back when you switch back.").arg(SheetStore::instance().all().size()));
     QPushButton* move = box.addButton(QStringLiteral("Move my sheets there"), QMessageBox::AcceptRole);
     QPushButton* use = box.addButton(QStringLiteral("Use it as it is"), QMessageBox::ActionRole);
@@ -278,7 +278,7 @@ bool chooseSheetsFolder(QWidget* parent) {
 bool resetSheetsFolder(QWidget* parent) {
     if (!Paths::sheetsDirIsCustom()) return false;
     if (!confirm(parent, QStringLiteral("Sheets folder"), QStringLiteral("Move your sheets back to shhh's data folder?"),
-                 QStringLiteral("They're copied and checked first; %1 is left with anything else in it.").arg(QDir::toNativeSeparators(Paths::sheetsDir())),
+                 QStringLiteral("They're copied and checked first. %1 is left with anything else in it.").arg(QDir::toNativeSeparators(Paths::sheetsDir())),
                  QStringLiteral("Move back"), false))
         return false;
     return switchFolder(parent, QString(), true);
@@ -347,7 +347,7 @@ void importMidiFile(const QString& chosen, QWidget* parent, const std::function<
     if (!e) return;
     const QString name = e->name;
     if (!loadIntoAutoplayer(id, parent, false)) {
-        notifyInfo(QStringLiteral("“%1” was added to your library; the sheet here stays as it was").arg(name));
+        notifyInfo(QStringLiteral("“%1” was added to your library. The sheet here stays as it was").arg(name));
         return;
     }
     const bool timed = Autoplayer::instance().hasSourceTiming();
@@ -637,7 +637,7 @@ QString importAndLoad(const QStringList& paths, QWidget* parent, const std::func
     if (!e) return {};
     const QString name = e->name;
     if (!loadIntoAutoplayer(lastId, parent, false)) {
-        notifyInfo(QStringLiteral("“%1” was added to your library; the sheet playing stays loaded").arg(name), "upload");
+        notifyInfo(QStringLiteral("“%1” was added to your library. The sheet playing stays loaded").arg(name), "upload");
         return {};
     }
     toast(imported == 1 ? QStringLiteral("“%1” imported and loaded").arg(name)
@@ -705,8 +705,8 @@ void StarButton::paintEvent(QPaintEvent*) {
     const SheetEntry* e = SheetStore::instance().find(m_id);
     const bool on = e && e->favorite;
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    if (m_hover > 0.01) roundRect(p, r, 7, withAlpha(t.hover, m_hover));
-    drawFocus(p, r, 7);
+    if (m_hover > 0.01) roundRect(p, r, Corner::Row, withAlpha(t.hover, m_hover));
+    drawFocus(p, r, Corner::Row);
     const int is = m_size >= 28 ? 17 : 15;
     Icons::draw(p, on ? "star-filled" : "star", on ? t.warning : mix(t.text3, t.text, m_hover),
                 (width() - is) / 2.0, (height() - is) / 2.0, is, 1.7);
@@ -760,7 +760,7 @@ void SheetItem::setPickMode(bool on) {
 
 static void drawPickBox(QPainter& p, const QRectF& box, bool on, double hover) {
     const Palette& t = Theme::p();
-    roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 5, on ? t.accent : withAlpha(t.panel, 0.95),
+    roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Check, on ? t.accent : withAlpha(t.panel, 0.95),
               on ? t.accent : mix(t.borderStrong, t.text3, hover));
     if (on) Icons::draw(p, "check", t.onAccent, box.left() + 2, box.top() + 2, box.width() - 4, 2.2);
 }
@@ -772,22 +772,22 @@ void SheetItem::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool sel = m_selected || isChecked() || m_picked;
     if (m_style == Tile) {
-        Glass::instance().paint(p, this, r, 10, sel ? t.raised : mix(t.panel, t.hover, 0.6 * m_hover),
+        Glass::instance().paint(p, this, r, Corner::Card, sel ? t.raised : mix(t.panel, t.hover, 0.6 * m_hover),
                                 sel ? t.borderStrong : mix(t.border, t.borderStrong, m_hover), Glass::Layer::Card);
-        drawFocus(p, r, 10);
+        drawFocus(p, r, Corner::Card);
         const QRectF artRect(r.left() + 8, r.top() + 8, r.width() - 16, 92);
         if (m_art.isNull() || qAbs(m_art.width() / m_art.devicePixelRatio() - artRect.width()) > 2)
             if (const SheetEntry* e = SheetStore::instance().find(m_id)) m_art = Library::art(*e, artRect.size().toSize());
         p.drawPixmap(artRect.topLeft(), m_art);
         if (m_pickMode) drawPickBox(p, QRectF(artRect.right() - 26, artRect.top() + 6, 20, 20), m_picked, m_hover);
         if (m_loaded) {
-            const QFont f = uiFont(10, QFont::DemiBold);
-            const int w = QFontMetrics(f).horizontalAdvance("LOADED") + 12;
+            const QFont f = uiFont(11, QFont::DemiBold);
+            const int w = QFontMetrics(f).horizontalAdvance("Loaded") + 12;
             const QRectF tag(artRect.left() + 6, artRect.top() + 6, w, 18);
-            roundRect(p, tag, 5, withAlpha(t.menu, 0.92), withAlpha(t.accent, 0.4));
+            roundRect(p, tag, Corner::Tag, t.accent);
             p.setFont(f);
-            p.setPen(t.accent);
-            p.drawText(tag, Qt::AlignCenter, "LOADED");
+            p.setPen(t.onAccent);
+            p.drawText(tag, Qt::AlignCenter, "Loaded");
         }
         const double textW = r.width() - 24 - m_star->width();
         p.setFont(uiFont(13, QFont::DemiBold));
@@ -800,9 +800,9 @@ void SheetItem::paintEvent(QPaintEvent*) {
                    QFontMetrics(p.font()).elidedText(m_sub, Qt::ElideRight, int(textW)));
         return;
     }
-    if (sel) roundRect(p, r, 8, controlFill(t.raised, this), t.borderStrong);
-    else roundRect(p, r, 8, withAlpha(t.hover, 0.7 * m_hover));
-    drawFocus(p, r, 8);
+    if (sel) roundRect(p, r, Corner::Row, controlFill(t.raised, this), t.borderStrong);
+    else roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.7 * m_hover));
+    drawFocus(p, r, Corner::Row);
     const double artSize = m_style == Compact ? 30 : 36;
     const QRectF artRect(10, (height() - artSize) / 2.0, artSize, artSize);
     if (m_pickMode)
@@ -817,7 +817,7 @@ void SheetItem::paintEvent(QPaintEvent*) {
         const QFont f = uiFont(11, QFont::Medium);
         const int w = QFontMetrics(f).horizontalAdvance("Loaded") + 16;
         const QRectF tag(right - w, (height() - 22) / 2.0, w, 22);
-        roundRect(p, tag, 6, withAlpha(t.accent, 0.10), withAlpha(t.accent, 0.25));
+        roundRect(p, tag, Corner::Tag, withAlpha(t.accent, 0.10), withAlpha(t.accent, 0.25));
         p.setFont(f);
         p.setPen(t.accent);
         p.drawText(tag, Qt::AlignCenter, "Loaded");

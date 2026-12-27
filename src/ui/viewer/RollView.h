@@ -3,6 +3,7 @@
 #include <QTimer>
 #include <QWidget>
 
+namespace Notation { struct Event; }
 class SheetDocument;
 class QScrollBar;
 class Tween;
@@ -35,6 +36,7 @@ public:
     bool keyboard() const { return m_keyboard; }
     double keyboardWidth() const;
     QRectF keyboardRect() const;
+    QPair<double, double> plotEdges() const { const QRectF r = plotRect(); return {r.left(), r.right()}; }
     bool gliding() const { return m_glide.isActive(); }
     bool showDelays() const { return m_showDelays; }
     double zoom() const { return m_pxPerSec; }
@@ -96,6 +98,18 @@ private:
     bool nearPlayhead(const QPointF& p) const;
     void scrubTo(double x);
     int count() const;
+    double waitsHeight() const;
+    double timeStep(double* minor = nullptr) const;
+    void pointAt(const QPointF& at);
+    QColor statusColor(int index) const;
+    QColor noteColor(const Notation::Event& e, const QString& keys, int pitch) const;
+    void paintFloating(QPainter& p) const;
+    void paintGround(QPainter& p, const QRectF& plot, double rowH) const;
+    void paintGutter(QPainter& p, const QRectF& plot, double rowH) const;
+    void paintRuler(QPainter& p, const QRectF& plot, double playhead) const;
+    void paintLabels(QPainter& p, const QRectF& plot) const;
+    void paintWaits(QPainter& p, const QRectF& plot) const;
+    void paintGhost(QPainter& p, const QRectF& plot, double rowH) const;
 
     SheetDocument* m_doc = nullptr;
     bool m_compact;
@@ -119,6 +133,8 @@ private:
     double m_pulseT = 0;
     QSet<int> m_pulsed;
     int m_hover = -1;
+    int m_hoverPitch = -1;
+    QPointF m_pointer;
     int m_anchor = -1;
     bool m_rubber = false;
     QPointF m_rubberFrom, m_rubberTo;
@@ -147,4 +163,5 @@ private:
     mutable QVector<QPair<QRectF, int>> m_labelHits;
 };
 
-QColor sectionColor(const QString& kind);
+QColor sectionColor(const QString& kind, bool plain = false);
+QColor selectionColor();

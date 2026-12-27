@@ -224,7 +224,7 @@ VirtualMidiDialog::VirtualMidiDialog(QWidget* parent) : QDialog(parent) {
     v->setSpacing(10);
     v->addWidget(makeLabel(QStringLiteral("Virtual MIDI outputs"), 18, QFont::DemiBold, "1", false, true));
     v->addWidget(makeLabel(QStringLiteral("A MIDI device of shhh's own, under a name you give it. Other apps (a piano game, a synthesizer) "
-                                          "see it as a MIDI input and can choose it; choose it as the MIDI output here, and everything shhh "
+                                          "see it as a MIDI input and can choose it. Choose it as the MIDI output here, and everything shhh "
                                           "plays goes to them: all 88 keys, chords, velocity, sustain. Your virtual outputs are made again "
                                           "each time shhh starts."),
                            12, QFont::Normal, "3", true));

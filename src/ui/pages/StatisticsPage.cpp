@@ -11,6 +11,7 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/library/LibraryWidgets.h"
+#include "ui/components/Feedback.h"
 
 #include <QHBoxLayout>
 #include <QHash>
@@ -62,7 +63,7 @@ public:
         QStringList a11y;
         for (const auto& d : days) a11y << QStringLiteral("%1: %2").arg(d.first.toString("d MMM"), PlaybackHistory::formatDuration(d.second));
         setAccessibleName("Listening time per day");
-        setAccessibleDescription(a11y.join("; "));
+        setAccessibleDescription(a11y.join(", "));
     }
 protected:
     QRectF plot() const { return QRectF(44, 10, width() - 52, height() - 38); }
@@ -115,10 +116,8 @@ protected:
         update();
         if (i >= 0) {
             const auto& d = m_days[i];
-            QToolTip::showText(e->globalPosition().toPoint(),
-                               QStringLiteral("%1\n%2 listening").arg(d.first.toString("dddd d MMMM"),
-                                   d.second ? PlaybackHistory::formatDuration(d.second) : QStringLiteral("No")),
-                               this);
+            showTip(this, e->globalPosition().toPoint(),
+                    QStringLiteral("%1\n%2 listening").arg(d.first.toString("dddd d MMMM"), d.second ? PlaybackHistory::formatDuration(d.second) : QStringLiteral("No")));
         } else {
             QToolTip::hideText();
         }
@@ -138,7 +137,7 @@ public:
         setFixedHeight(int(rows.size()) * 34);
         QStringList a11y;
         for (const auto& r : rows) { m_max = std::max(m_max, r.second); a11y << r.first + ": " + m_format(r.second); }
-        setAccessibleDescription(a11y.join("; "));
+        setAccessibleDescription(a11y.join(", "));
     }
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -168,7 +167,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override {
         const int i = std::clamp(int(e->position().y() / 34), 0, int(m_rows.size()) - 1);
         if (i != m_hover) { m_hover = i; update(); }
-        QToolTip::showText(e->globalPosition().toPoint(), m_rows[i].first + ": " + m_format(m_rows[i].second), this);
+        showTip(this, e->globalPosition().toPoint(), m_rows[i].first + ": " + m_format(m_rows[i].second), QRect(0, i * 34, width(), 34));
     }
     void leaveEvent(QEvent*) override { m_hover = -1; update(); }
 private:
@@ -189,7 +188,7 @@ public:
         QStringList a11y;
         for (const auto& c : columns) a11y << c.tip;
         setAccessibleName(accessibleName);
-        setAccessibleDescription(a11y.join("; "));
+        setAccessibleDescription(a11y.join(", "));
     }
 protected:
     QRectF plot() const { return QRectF(8, 8, width() - 16, height() - 34); }
@@ -221,7 +220,7 @@ protected:
         const QRectF pl = plot();
         const int i = m_cols.isEmpty() ? -1 : std::clamp(int((e->position().x() - pl.left()) / (pl.width() / m_cols.size())), 0, int(m_cols.size()) - 1);
         if (i != m_hover) { m_hover = i; update(); }
-        if (i >= 0) QToolTip::showText(e->globalPosition().toPoint(), m_cols[i].tip, this);
+        if (i >= 0) showTip(this, e->globalPosition().toPoint(), m_cols[i].tip);
     }
     void leaveEvent(QEvent*) override { m_hover = -1; update(); }
 private:
@@ -253,7 +252,7 @@ public:
         for (int v : series) m_max = std::max(m_max, v);
         m_max = std::max(m_max, int(median * 1.5) + 1);
         setAccessibleName("Delay before each note, through the sheet");
-        setAccessibleDescription(QStringLiteral("%1 notes; usual delay %2; %3 unusual stretch%4").arg(series.size())
+        setAccessibleDescription(QStringLiteral("%1 notes, usual delay %2, %3 unusual stretch%4").arg(series.size())
                                      .arg(Analysis::formatMs(median)).arg(unusual.size()).arg(unusual.size() == 1 ? "" : "es"));
         setCursor(unusual.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
     }
@@ -284,7 +283,7 @@ protected:
             const double x0 = xFor(std::max(0, u.first - m_first)) - 3, x1 = xFor(std::min(int(m_series.size()) - 1, u.last - m_first)) + 3;
             p.setPen(Qt::NoPen);
             p.setBrush(withAlpha(t.warning, u.first == m_hoverBand ? 0.26 : 0.14));
-            p.drawRoundedRect(QRectF(x0, pl.top(), std::max(6.0, x1 - x0), pl.height()), 3, 3);
+            p.drawRoundedRect(QRectF(x0, pl.top(), std::max(6.0, x1 - x0), pl.height()), 1, 1);
         }
         p.setPen(QPen(t.text3, 1, Qt::DashLine));
         p.drawLine(QPointF(pl.left(), yFor(m_median)), QPointF(pl.right(), yFor(m_median)));
@@ -321,7 +320,7 @@ protected:
         if (i < 0) return;
         QString tip = QStringLiteral("Note %1: %2 after the one before").arg(i + m_first + 1).arg(Analysis::formatMs(m_series[i]));
         if (band) tip += QStringLiteral("\nUnusual: %1. Click to see these notes").arg(band->why);
-        QToolTip::showText(e->globalPosition().toPoint(), tip, this);
+        showTip(this, e->globalPosition().toPoint(), tip);
     }
     void mousePressEvent(QMouseEvent* e) override {
         const int i = indexAt(e->position().x());
@@ -401,9 +400,9 @@ QWidget* section(const QString& title, QWidget* content, const QString& note = {
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(12);
-    v->addWidget(new SectionLabel(title));
-    auto* card = new Card(QMargins(20, 18, 20, 18), false, 0);
+    v->setSpacing(0);
+    auto* card = new Card(QMargins(18, 14, 18, 18), false, 0);
+    card->addHead(title);
     if (!note.isEmpty()) {
         card->body()->addWidget(makeLabel(note, 12, QFont::Normal, "3", true));
         card->body()->addSpacing(12);

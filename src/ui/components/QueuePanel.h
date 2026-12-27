@@ -12,11 +12,13 @@ class QueuePanel : public QWidget {
 public:
     explicit QueuePanel(QWidget* parent = nullptr);
     bool dropRow(int from, int before);
+    QWidget* head() const { return m_head; }
     static constexpr const char* kRowMime = "application/x-shhh-queue-row";
 
 private:
     void rebuild();
     void refreshNow();
+    QWidget* m_head;
     QLabel* m_title;
     QLabel* m_count;
     Toggle* m_advance;

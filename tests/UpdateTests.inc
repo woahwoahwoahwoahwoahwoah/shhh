@@ -657,7 +657,7 @@ static void testGlass(const QString& tmp) {
     const QString wasTheme = th.currentId();
     {
         QSettings& st = Paths::settings();
-        const QString inUse = st.value("appearance/theme", "midnight").toString();
+        const QString inUse = st.value("appearance/theme", Theme::kDefault).toString();
         const GlassSettings keepInUse = GlassSettings::forTheme(inUse), keepOnyx = GlassSettings::forTheme("onyx");
         st.setValue("glass/inThemes", false);
         st.setValue("glass/enabled", true);
@@ -970,11 +970,11 @@ static void testGlass(const QString& tmp) {
         field->show();
         wait(20);
         th.preview(round);
-        CHECK(field->styleSheet().contains("border-radius: 11px"));
+        CHECK(field->styleSheet().contains("border-radius: 5px"));
         auto* later = new QLineEdit(&window);
         later->show();
         wait(20);
-        CHECK(later->styleSheet().contains("border-radius: 11px"));
+        CHECK(later->styleSheet().contains("border-radius: 5px"));
         th.endPreview();
         CHECK(field->styleSheet().isEmpty() && later->styleSheet().isEmpty());
         delete field;

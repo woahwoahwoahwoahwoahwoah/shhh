@@ -1,5 +1,6 @@
 #include "AudioRoll.h"
 #include "ui/Theme.h"
+#include "ui/components/Feedback.h"
 
 #include <QContextMenuEvent>
 #include <QKeyEvent>
@@ -7,7 +8,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollBar>
-#include <QToolTip>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -890,7 +890,7 @@ bool AudioRoll::event(QEvent* e) {
             tip = m_t && (!m_t->beats.isEmpty()) ? QStringLiteral("%1 · bar %2").arg(clockText(s, true)).arg(m_t->beats.barAt(s)) : clockText(s, true);
             tip += QStringLiteral(" · click to play from here, drag to mark a section");
         }
-        if (tip.isEmpty()) QToolTip::hideText(); else QToolTip::showText(he->globalPos(), tip, this);
+        showTip(this, he->globalPos(), tip);
         return true;
     }
     return QWidget::event(e);

@@ -1,0 +1,53 @@
+# Audio Reader
+
+The **Audio Reader** listens to a recording and writes down the piano notes it hears. It takes audio files (MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more) and the sound of videos (MP4, MOV, MKV, WebM, AVI), up to two hours long.
+
+Solo piano works best. Dense chords, a lot of pedal, other instruments, voices and echo all cost accuracy, and shhh marks the notes it is unsure of.
+
+## Reading a recording
+
+1. Open **Audio Reader** and drop a file on the page.
+2. Choose an engine, see below.
+3. Wait while it listens. You can keep using shhh, and **Cancel** stops at once.
+4. Check the notes, then press **Load**.
+
+## The two engines
+
+| | Shhh Audio Engine | Legacy |
+| --- | --- | --- |
+| Accuracy | Much better. The default | Good enough for a quick look |
+| Speed | A three-minute piece took a little over two minutes on a small two-core laptop. A faster PC needs less | About ten seconds for the same piece |
+| Memory | About 1 GB while it runs | Little |
+| Hears | Start, end and force of every note, and the pedal | Start and end of every note, and roughly its force |
+| Based on | Transkun by Yujia Yan, a transformer network for piano, built into shhh | Basic Pitch by Spotify |
+
+You can read the same recording again with the other engine. Undo takes you back.
+
+## No file? Listen to this PC
+
+The card beside the file field starts the [Listening floater](listening-floater.md) from this page. It writes down the piano music your PC is playing right now. The card has the same buttons as the floater, so you can start, pause, stop and save without leaving the page.
+
+![The Audio Reader before a recording is chosen: a field for files on the left and the card Listen to this PC on the right](../screenshots/audio-start.webp)
+
+## Checking the notes
+
+![Forty seconds of Handel's Passacaglia in the Audio Reader: the sound above, and below it the 278 notes that were heard](../screenshots/audio-reader.webp)
+
+The recording and the notes share one timeline: the waveform on top and the notes below it.
+
+- **Play** the recording, the notes, or both together to compare them.
+- Solid notes are sure. Amber ones are worth a look, red ones are probably wrong. A click on a note says why, for example that it may only be an overtone of a louder one.
+- Behind the notes you see faintly what the engine heard. That helps you find a missed note.
+- Drag across the waveform to mark a part and loop it.
+
+Change notes with the mouse or the keyboard, add one with a double-click, and use **Next to check** (`N`) to go from one doubtful note to the next. **Delete doubtful** removes all red notes at once, and Undo brings them back.
+
+## The beat
+
+shhh also looks for the beat, so that bars start where you hear them. If it is wrong, set the tempo or the beats per bar yourself and choose **Analyze again**. The recording is not listened to a second time.
+
+## What becomes of it
+
+**Load** makes a sheet with the timing exactly as played and opens it in the Autoplayer. **Export** saves a MIDI file with a tempo map.
+
+Recordings you have read stay on the page. shhh keeps the notes and the waveform but doesn't copy the recording itself. If you moved the file, **Locate recording…** finds it again.

@@ -22,6 +22,7 @@ WindowInfo foreground();
 QString foregroundExe();
 QString processName(quint32 pid);
 bool foregroundIsSelf();
+void watchFront();
 WindowInfo behind(quintptr self, const QString& preferExe = {});
 bool handBack(quintptr self, const QString& preferExe = {});
 }
@@ -69,7 +70,10 @@ public:
     std::atomic<bool> noDoubles{false};
     void releaseHeld(quint64 generation, const QString& only = {});
     void releaseAll();
+    void releaseNotes();
     void setPedal(quint32 vk);
+    void keepPedal();
+    bool pedalOwed() const { return m_owedWindow != 0; }
     quint32 pedalKey() const { return m_pedalVk; }
     std::atomic<bool> pedalHeld{false};
     QStringList pedalLog;
@@ -83,6 +87,7 @@ public:
 signals:
     void pressedKeys(const QString& keys, qint64 at);
     void releasedKey(QChar key, qint64 at);
+    void pedalMoved(bool down);
 
 private:
     KeySender() = default;
@@ -107,8 +112,12 @@ private:
     QHash<quint16, QChar> m_downChar;
     QHash<QChar, quint64> m_simDown;
     quint64 m_generation = 0;
-    quint32 m_pedalVk = 0;
-    quint16 m_pedalScan = 0;
+    bool pedalSounds() const;
+    bool sendPedal(bool up);
+    void liftPedal();
+    quint32 m_pedalVk = 0, m_pedalSent = 0, m_owedKey = 0;
+    quintptr m_pedalWindow = 0, m_owedWindow = 0;
+    qint64 m_owedUntilUs = 0, m_pedalSentUs = 0;
     std::atomic<int> m_count{0};
     static int waitFor(int key, int holdMs, const QVector<int>& each);
     void liftKey(quint16 scan);

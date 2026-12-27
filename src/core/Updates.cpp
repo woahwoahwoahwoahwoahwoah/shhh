@@ -1,28 +1,23 @@
 #include "Updates.h"
-#include "Http.h"
+#include "Paths.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QThread>
 
 namespace Updates {
 
 QString projectPage() { return QStringLiteral("https://github.com/%1").arg(QLatin1String(kRepository)); }
 QString releasesPage() { return projectPage() + QStringLiteral("/releases"); }
+QString assetName(const QString& version) { return QStringLiteral("shhh-%1-windows-x64.zip").arg(version); }
 
-std::function<int(const QString&, const QString&, QByteArray*)> fetch = [](const QString& host, const QString& pathAndQuery, QByteArray* body) {
-    Http::Request request;
-    request.host = host;
-    request.pathAndQuery = pathAndQuery;
-    request.maxBytes = 256 * 1024;
-    request.timeoutMs = 8000;
-    const Http::Response r = Http::get(request);
-    if (body) *body = r.body;
-    return r.status;
-};
+std::function<Http::Response(const Http::Request&)> fetch = [](const Http::Request& request) { return Http::get(request); };
 
 namespace {
 struct Parts {
@@ -48,7 +43,77 @@ Parts split(QString v) {
     while (p.numbers.size() > 1 && p.numbers.last() == 0) p.numbers.removeLast();
     return p;
 }
+
+Asset assetOf(const QJsonObject& release, const Release& r) {
+    const QString wanted = assetName(r.version), from = projectPage() + QStringLiteral("/releases/download/%1/%2").arg(r.tag, wanted);
+    for (const QJsonValue& v : release.value("assets").toArray()) {
+        const QJsonObject o = v.toObject();
+        if (o.value("name").toString() != wanted || o.value("browser_download_url").toString() != from) continue;
+        if (o.value("state").toString(QStringLiteral("uploaded")) != QLatin1String("uploaded")) continue;
+        Asset a;
+        a.name = wanted;
+        a.url = from;
+        a.size = qint64(o.value("size").toDouble());
+        const QString digest = o.value("digest").toString();
+        static const QRegularExpression sha(QStringLiteral("^sha256:([0-9a-fA-F]{64})$"));
+        if (const auto m = sha.match(digest); m.hasMatch()) a.sha256 = QByteArray::fromHex(m.captured(1).toLatin1());
+        return a;
+    }
+    return {};
 }
+
+struct Answer {
+    QString etag;
+    QDateTime at;
+    QByteArray body;
+};
+
+QString answerFile() { return QDir(Paths::sub(QStringLiteral("updates"))).filePath(QStringLiteral("latest.json")); }
+
+Answer keptAnswer() {
+    Answer a;
+    QFile f(answerFile());
+    if (!f.open(QIODevice::ReadOnly)) return a;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    a.etag = o.value("etag").toString();
+    a.at = QDateTime::fromString(o.value("at").toString(), Qt::ISODate);
+    a.body = o.value("body").toString().toUtf8();
+    return a;
+}
+
+void keepAnswer(const Answer& a) {
+    QSaveFile f(answerFile());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(QJsonObject{{"etag", a.etag}, {"at", a.at.toUTC().toString(Qt::ISODate)}, {"body", QString::fromUtf8(a.body)}}).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+bool fresh(const Answer& a) {
+    if (a.body.isEmpty() || !a.at.isValid()) return false;
+    const qint64 ago = a.at.secsTo(QDateTime::currentDateTimeUtc());
+    return ago >= 0 && ago < kFreshHours * 3600;
+}
+
+Result ask(const QString& current) {
+    Answer kept = keptAnswer();
+    Http::Request q;
+    q.host = QStringLiteral("api.github.com");
+    q.pathAndQuery = QStringLiteral("/repos/%1/releases/latest").arg(QLatin1String(kRepository));
+    q.headers << QStringLiteral("Accept: application/vnd.github+json");
+    if (!kept.etag.isEmpty() && !kept.body.isEmpty()) q.headers << QStringLiteral("If-None-Match: ") + kept.etag;
+    const Http::Response r = fetch(q);
+    if (r.status == 304 && !kept.body.isEmpty()) {
+        kept.at = QDateTime::currentDateTimeUtc();
+        keepAnswer(kept);
+        return interpret(200, kept.body, current);
+    }
+    const Result result = interpret(r.status, r.body, current);
+    if (result.kind == Result::Newer || result.kind == Result::Current) keepAnswer({r.etag, QDateTime::currentDateTimeUtc(), r.body});
+    return result;
+}
+}
+
+QDateTime lastAnswer() { return keptAnswer().at.toLocalTime(); }
 
 int compareVersions(const QString& a, const QString& b) {
     const Parts x = split(a), y = split(b);
@@ -82,17 +147,23 @@ Result interpret(int status, const QByteArray& body, const QString& current) {
     if (!rel.url.startsWith(projectPage() + QLatin1Char('/'))) rel.url = releasesPage();
     rel.notes = o.value("body").toString().trimmed();
     rel.published = QDateTime::fromString(o.value("published_at").toString(), Qt::ISODate);
+    rel.asset = assetOf(o, rel);
     r.kind = compareVersions(rel.version, current) > 0 ? Result::Newer : Result::Current;
     return r;
 }
 
-void check(QObject* context, const std::function<void(const Result&)>& done) {
+void check(QObject* context, const std::function<void(const Result&)>& done, Ask how) {
     const QPointer<QObject> there(context);
     const QString current = QStringLiteral(SHHH_VERSION);
+    if (how == Ask::WhenDue) {
+        if (const Answer kept = keptAnswer(); fresh(kept)) {
+            const Result result = interpret(200, kept.body, current);
+            QMetaObject::invokeMethod(qApp, [there, done, result] { if (there) done(result); }, Qt::QueuedConnection);
+            return;
+        }
+    }
     auto* thread = QThread::create([there, done, current] {
-        QByteArray body;
-        const int status = fetch(QStringLiteral("api.github.com"), QStringLiteral("/repos/%1/releases/latest").arg(QLatin1String(kRepository)), &body);
-        const Result result = interpret(status, body, current);
+        const Result result = ask(current);
         QMetaObject::invokeMethod(qApp, [there, done, result] { if (there) done(result); }, Qt::QueuedConnection);
     });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);

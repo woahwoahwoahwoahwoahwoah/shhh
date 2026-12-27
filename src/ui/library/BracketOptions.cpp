@@ -21,7 +21,7 @@ Dropdown* make(int keys) {
     const int at = std::max<qsizetype>(0, Midi::Options::keyChoices().indexOf(keys));
     auto* d = new Dropdown(n, n.value(at, n.value(1)));
     d->setObjectName(QStringLiteral("importKeys"));
-    d->setDescriptions({QStringLiteral("Only the middle of the keyboard; notes beyond it move in by octaves, or are left out"),
+    d->setDescriptions({QStringLiteral("Only the middle of the keyboard. Notes beyond it move in by octaves, or are left out"),
                         QStringLiteral("The 61 keys a game piano has, what every shhh sheet plays"),
                         QStringLiteral("Also the notes just beyond C2 to C7: shown an octave in, played where they are with 88 Keys"),
                         QStringLiteral("Every key of a piano, A0 to C8: notes beyond C2 to C7 are shown an octave in, played where they are with 88 Keys")});

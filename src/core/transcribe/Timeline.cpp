@@ -10,6 +10,10 @@ namespace Transcribe {
 QVector<int> playingOrder(const Score& s, bool repeats) {
     const int n = int(s.measures.size());
     QVector<int> order;
+    if (repeats && !s.playOrder.isEmpty()) {
+        for (int m : s.playOrder) if (m >= 0 && m < n) order << m;
+        return order;
+    }
     if (!repeats) {
         for (int i = 0; i < n; ++i) order << i;
         return order;
@@ -56,10 +60,29 @@ Performance perform(const Score& s, bool repeats) {
     for (int k = 0; k < s.markings.size(); ++k)
         if (s.markings[k].kind == QLatin1String("pedal")) pedalIn[s.markings[k].measure] << k;
     Frac t;
-    int lastBeats = -1, lastType = -1, lastFifths = 99;
+    int lastBeats = -1, lastType = -1, lastFifths = 99, came = -1;
+    const bool jumps = !s.playOrder.isEmpty();
+    QVector<double> bpmBefore;
+    QVector<bool> pedalBefore;
+    if (jumps) {
+        double bpm = s.tempos.isEmpty() ? 100.0 : s.tempos.first().bpm;
+        bool down = false;
+        for (int m = 0; m < s.measures.size(); ++m) {
+            bpmBefore << bpm;
+            pedalBefore << down;
+            for (int k : tempoIn.value(m)) bpm = s.tempos[k].bpm;
+            for (int k : pedalIn.value(m)) down = s.markings[k].text != QLatin1String("stop");
+        }
+    }
     for (int m : p.order) {
         const Measure& meas = s.measures[m];
         p.orderStart << t;
+        if (jumps && came >= 0 && m != came + 1) {
+            p.tempos << qMakePair(t, bpmBefore[m]);
+            const bool held = came + 1 < pedalBefore.size() ? pedalBefore[came + 1] : !p.pedals.isEmpty() && p.pedals.last().down;
+            if (held != pedalBefore[m]) p.pedals << Performance::Pedal{t, pedalBefore[m]};
+        }
+        came = m;
         if (meas.beats != lastBeats || meas.beatType != lastType) {
             p.times << Performance::Sig{t, meas.beats, meas.beatType};
             lastBeats = meas.beats;
@@ -171,6 +194,13 @@ QByteArray chunk(const QVector<Event>& events, qint64 end) {
 void sortEvents(QVector<Event>& v) {
     std::stable_sort(v.begin(), v.end(), [](const Event& a, const Event& b) { return a.tick != b.tick ? a.tick < b.tick : a.order < b.order; });
 }
+}
+
+double writtenQuarters(const Score& score, const Performance& played, double seconds) {
+    const Frac q = played.at(seconds);
+    const int k = played.occurrenceAt(q);
+    if (k < 0 || k >= played.order.size()) return -1;
+    return (score.measureStart(played.order[k]) + (q - played.orderStart[k])).value();
 }
 
 QByteArray toMidi(const Score& score, const Performance& p, const MidiOptions& o, int* ppqOut) {

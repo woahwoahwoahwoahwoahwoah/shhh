@@ -14,15 +14,15 @@
 #include <QTimer>
 
 namespace {
-constexpr int kPanelW = 640, kInputH = 62, kHeaderH = 30, kRowH = 44, kFooterH = 38, kMaxListH = 440;
+constexpr int kPanelW = 640, kInputH = 62, kHeaderH = 32, kRowH = 38, kFooterH = 36, kMaxListH = 440;
 
 double drawKey(QPainter& p, const Palette& t, double x, double cy, const QString& key) {
     p.setFont(uiFont(11, QFont::Medium));
     const double w = std::max(22.0, QFontMetricsF(p.font()).horizontalAdvance(key) + 12);
     const QRectF cap(x, cy - 10, w, 20);
-    roundRect(p, cap, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
+    keyCap(p, cap.adjusted(0.5, 0.5, -0.5, -0.5));
     p.setPen(t.text2);
-    p.drawText(cap, Qt::AlignCenter, key);
+    p.drawText(cap.adjusted(0, 0, 0, -2), Qt::AlignCenter, key);
     return w;
 }
 const QStringList kOrder = {"Recent", "Actions", "Floaters", "Pages", "Sheets", "Collections", "Settings", "Themes", "Extensions"};
@@ -307,9 +307,9 @@ void CommandPalette::paintEvent(QPaintEvent*) {
     for (int i = 12; i > 0; i -= 3) {
         p.setPen(Qt::NoPen);
         p.setBrush(withAlpha(Qt::black, t.dark ? 0.06 : 0.025));
-        p.drawRoundedRect(box.adjusted(-i, -i + 6, i, i + 6), 14 + i, 14 + i);
+        p.drawRoundedRect(box.adjusted(-i, -i + 6, i, i + 6), Corner::Popover + i, Corner::Popover + i);
     }
-    Glass::instance().paint(p, this, box, 14, t.menu, t.borderStrong, Glass::Layer::Floating);
+    Glass::instance().paint(p, this, box, Corner::Popover, t.menu, t.borderStrong, Glass::Layer::Floating);
     Icons::draw(p, "search", m_edit->text().isEmpty() ? t.text3 : t.accent, box.left() + 20, box.top() + (kInputH - 18) / 2.0, 18);
     drawKey(p, t, box.right() - 16 - 34, box.top() + kInputH / 2.0, QStringLiteral("Esc"));
     p.fillRect(QRectF(box.left() + 1, box.top() + kInputH - 1, box.width() - 2, 1), t.border);
@@ -331,22 +331,18 @@ void CommandPalette::paintEvent(QPaintEvent*) {
         const QRectF r(list.left(), list.top() + row.rect.top() - m_scroll, list.width(), row.rect.height());
         if (r.bottom() < list.top() || r.top() > list.bottom()) continue;
         if (row.item < 0) {
-            p.setFont(uiFont(11, QFont::DemiBold, false, 0.8));
-            p.setPen(t.text3);
-            p.drawText(r.adjusted(12, 6, -12, 0), Qt::AlignLeft | Qt::AlignVCenter, row.header.toUpper());
+            p.setFont(uiFont(12, QFont::DemiBold));
+            p.setPen(t.text2);
+            p.drawText(r.adjusted(12, 8, -12, 0), Qt::AlignLeft | Qt::AlignVCenter, row.header);
             continue;
         }
         const Item& it = m_items[row.item];
         const bool sel = row.item == m_selected;
         if (sel) {
-            roundRect(p, r.adjusted(0, 1, 0, -1), 8, t.hover, withAlpha(t.text, 0.06));
-            p.setPen(Qt::NoPen);
-            p.setBrush(t.accent);
-            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5);
+            roundRect(p, r.adjusted(0, 1, 0, -1), Corner::Row, t.hover, withAlpha(t.text, 0.06));
         }
-        const QRectF tile(r.left() + 8, r.center().y() - 14, 28, 28);
-        roundRect(p, tile.adjusted(0.5, 0.5, -0.5, -0.5), 7, t.raised, t.borderStrong);
-        Icons::draw(p, it.cmd.icon, sel ? t.accent : t.text2, tile.left() + 6, tile.top() + 6, 16);
+        const QRectF tile(r.left() + 12, r.center().y() - 8, 16, 16);
+        Icons::draw(p, it.cmd.icon, sel ? t.accent : t.text2, tile.left(), tile.top(), 16);
         const double right = r.right() - 12 - (it.cmd.shortcut.isEmpty() ? 0 : 84) - (it.cmd.subtitle.isEmpty() ? 0 : 170);
         double x = tile.right() + 12;
         const QFont regular = uiFont(13), strong = uiFont(13, QFont::DemiBold);
@@ -370,9 +366,9 @@ void CommandPalette::paintEvent(QPaintEvent*) {
             p.setFont(uiFont(11, QFont::Medium));
             const double w = QFontMetricsF(p.font()).horizontalAdvance(it.cmd.shortcut) + 14;
             const QRectF cap(rx - w, r.center().y() - 10, w, 20);
-            roundRect(p, cap, 5, t.raised, t.borderStrong);
+            keyCap(p, cap.adjusted(0.5, 0.5, -0.5, -0.5));
             p.setPen(t.text2);
-            p.drawText(cap, Qt::AlignCenter, it.cmd.shortcut);
+            p.drawText(cap.adjusted(0, 0, 0, -2), Qt::AlignCenter, it.cmd.shortcut);
             rx = cap.left() - 10;
         }
         if (!it.cmd.subtitle.isEmpty()) {

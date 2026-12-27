@@ -218,8 +218,14 @@ QJsonObject Score::toJson() const {
         ks.append(QJsonObject{{"measure", k.measure}, {"offset", k.offset.toString()}, {"staff", k.staff}, {"kind", k.kind}, {"text", k.text}});
     for (const Issue& i : issues)
         is.append(QJsonObject{{"measure", i.measure}, {"staff", i.staff}, {"level", confidenceName(i.level)}, {"text", i.text}});
-    return {{"format", "shhh-transcription-score"}, {"version", kFormat}, {"title", title}, {"engine", engine}, {"pages", pages},
-            {"nextId", nextId}, {"measures", ms}, {"notes", ns}, {"rests", rs}, {"tempos", ts}, {"markings", ks}, {"issues", is}};
+    QJsonObject all{{"format", "shhh-transcription-score"}, {"version", kFormat}, {"title", title}, {"engine", engine}, {"pages", pages},
+                    {"nextId", nextId}, {"measures", ms}, {"notes", ns}, {"rests", rs}, {"tempos", ts}, {"markings", ks}, {"issues", is}};
+    if (!playOrder.isEmpty()) {
+        QJsonArray order;
+        for (int m : playOrder) order.append(m);
+        all["playOrder"] = order;
+    }
+    return all;
 }
 
 Score Score::fromJson(const QJsonObject& o) {
@@ -319,6 +325,8 @@ Score Score::fromJson(const QJsonObject& o) {
         const QJsonObject i = v.toObject();
         s.issues << Issue{i.value("measure").toInt(-1), i.value("staff").toInt(), confidenceFrom(i.value("level").toString()), i.value("text").toString()};
     }
+    for (const QJsonValue& v : o.value("playOrder").toArray())
+        if (const int m = v.toInt(-1); m >= 0 && m < s.measures.size()) s.playOrder << m;
     s.nextId = std::max(o.value("nextId").toInt(1), maxId + 1);
     return s;
 }

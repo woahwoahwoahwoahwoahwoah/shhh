@@ -55,7 +55,7 @@ QString rulesText(const QJsonValue& v) {
         const HumanizerRule rule = HumanizerRule::fromJson(r.toObject());
         parts << (rule.enabled ? rule.describe() : rule.describe() + QStringLiteral(" (off)"));
     }
-    return parts.join(QStringLiteral("; "));
+    return parts.join(QStringLiteral(", "));
 }
 
 QJsonObject profileJson(const PlaybackProfile& p) {

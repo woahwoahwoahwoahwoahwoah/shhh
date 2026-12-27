@@ -2,6 +2,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QPainter;
 class SheetDocument;
 class RollView;
 
@@ -23,6 +24,8 @@ protected:
 
 private:
     void rebuild();
+    void fitToRoll();
+    void paintPlain(QPainter& p);
     void moveTo(double x);
     double xForMs(double ms) const;
     double msForX(double x) const;
@@ -32,6 +35,7 @@ private:
     RollView* m_roll = nullptr;
     bool m_compact;
     bool m_dragging = false;
+    double m_left = 2, m_right = 2;
     qint64 m_totalMs = 1;
     QVector<double> m_levels;
 };

@@ -35,6 +35,8 @@ struct Performance {
 QVector<int> playingOrder(const Score& score, bool repeats);
 Performance perform(const Score& score, bool repeats = true);
 
+double writtenQuarters(const Score& score, const Performance& played, double seconds);
+
 struct MidiOptions {
     bool trackPerHand = true;
     bool pedal = true;

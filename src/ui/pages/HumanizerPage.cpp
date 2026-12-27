@@ -282,7 +282,7 @@ protected:
             p.drawLine(QPointF(x(0), y - 9), QPointF(x(0), y + 9));
             for (const auto& [ms, key] : m_rows[i].hits) {
                 const QRectF chip(x(ms) - 9, y - 9, 18, 18);
-                roundRect(p, chip, 5, withAlpha(t.accent, 0.14), t.accent);
+                roundRect(p, chip, Corner::Tag, withAlpha(t.accent, 0.14), t.accent);
                 p.setPen(t.text);
                 p.setFont(uiFont(11, QFont::DemiBold));
                 p.drawText(chip, Qt::AlignCenter, QString(key));
@@ -468,7 +468,7 @@ public:
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int w) const override {
         const QFontMetrics fm(uiFont(12));
-        return 34 + fm.boundingRect(QRect(0, 0, std::max(60, w - 52), 1000), Qt::TextWordWrap, m_text).height();
+        return 42 + fm.boundingRect(QRect(0, 0, std::max(60, w - 52), 1000), Qt::TextWordWrap, m_text).height();
     }
     QSize sizeHint() const override { return {300, heightForWidth(300)}; }
 protected:
@@ -478,8 +478,8 @@ protected:
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         const bool on = isChecked();
-        roundRect(p, r, 9, on ? withAlpha(t.accent, 0.08) : withAlpha(t.hover, 0.8 * m_hover), on ? withAlpha(t.accent, 0.55) : QColor());
-        drawFocus(p, r, 9);
+        roundRect(p, r, Corner::Row, on ? withAlpha(t.accent, 0.08) : withAlpha(t.hover, 0.8 * m_hover), on ? withAlpha(t.accent, 0.55) : QColor());
+        drawFocus(p, r, Corner::Row);
         const QPointF c(20, 21);
         p.setPen(QPen(on ? t.accent : t.borderHover, 1.5));
         p.setBrush(Qt::NoBrush);
@@ -494,7 +494,7 @@ protected:
         p.drawText(QRectF(38, 10, width() - 48, 22), Qt::AlignLeft | Qt::AlignVCenter, text());
         p.setFont(uiFont(12));
         p.setPen(t.text3);
-        p.drawText(QRectF(38, 32, width() - 48, height() - 36), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_text);
+        p.drawText(QRectF(38, 31, width() - 48, height() - 31), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_text);
     }
 private:
     QString m_text;
@@ -847,7 +847,7 @@ HumanizerPage::HumanizerPage(bool compact)
         m.addSeparator();
         m.add("Use the default profiles", "undo", {}, [] {
             HumanizerStore::instance().restoreDefaults();
-            toast("Default Manual and Default Automatic are in use; your profiles are kept", "undo");
+            toast("Default Manual and Default Automatic are in use. Your profiles are kept", "undo");
         });
         QAction* del = m.add("Delete…", "trash", {}, [this, a, id] {
             auto& s = HumanizerStore::instance();
@@ -1187,7 +1187,7 @@ void HumanizerPage::Impl::refreshBar() {
     const bool builtin = automatic ? hs.findAuto(active)->builtin : hs.findManual(active)->builtin;
     profileTag->setText(builtin ? QStringLiteral("Built in") : QStringLiteral("Your profile"));
     profileTag->setTone(builtin ? Tag::Neutral : Tag::Accent);
-    activeNote->setText(builtin ? QStringLiteral("Changing a setting saves your own copy; the built-in one stays as it is.")
+    activeNote->setText(builtin ? QStringLiteral("Changing a setting saves your own copy. The built-in one stays as it is.")
                                 : QStringLiteral("Changes save into this profile as you make them."));
     const int hidden = automatic ? autoProfile.advancedCount() : manual.advancedCount();
     const bool basic = detail() == Preferences::DetailLevel::Basic && !compact;
@@ -1223,7 +1223,7 @@ Timing::Plan HumanizerPage::Impl::previewPlan(const Notation::Sheet** sheetOut) 
 }
 
 void HumanizerPage::Impl::phrasesPanel(bool automaticMode) {
-    ::Panel* p = panel("phrases", "layers", "Repeated phrases",
+    ::Panel* p = panel("phrases", "reprise", "Repeated phrases",
                      "Phrases that come back get the same timing every time, so repeats sound consistent.", Preferences::DetailLevel::Advanced);
     if (!p) return;
     auto* same = new Toggle(automaticMode ? autoProfile.consistentPatterns : manual.consistentPatterns);
@@ -1266,7 +1266,7 @@ void HumanizerPage::Impl::phrasesPanel(bool automaticMode) {
 }
 
 void HumanizerPage::Impl::sectionsPanel(bool automaticMode) {
-    ::Panel* p = panel("sections", "flag", "Sections", "Give parts of the sheet a profile of their own: a calmer intro, a looser chorus.",
+    ::Panel* p = panel("sections", "segments", "Sections", "Give parts of the sheet a profile of their own: a calmer intro, a looser chorus.",
                      Preferences::DetailLevel::Advanced);
     if (!p) return;
     SheetDocument& doc = SheetDocument::live();
@@ -1292,7 +1292,7 @@ void HumanizerPage::Impl::sectionsPanel(bool automaticMode) {
         const NoteLabel& l = labels[k];
         const QString currentId = automaticMode ? l.autoHumanizer : l.manualHumanizer;
         const int cur = std::max(0, int(ids.indexOf(currentId)));
-        auto* pick = new Dropdown(names, names[cur], "sparkle");
+        auto* pick = new Dropdown(names, names[cur], "faders");
         pick->setObjectName(QStringLiteral("sectionHumanizer-%1").arg(k));
         QObject::connect(pick, &Dropdown::changed, q, [pick, ids, k, automaticMode] {
             SheetDocument& d = SheetDocument::live();
@@ -1310,7 +1310,7 @@ void HumanizerPage::Impl::sectionsPanel(bool automaticMode) {
 }
 
 void HumanizerPage::Impl::rulesPanel(bool automaticMode) {
-    ::Panel* p = panel("rules", "command", "Rules", "Change timing only where a condition is met: after bar lines, on chords, every 4th note…",
+    ::Panel* p = panel("rules", "split", "Rules", "Change timing only where a condition is met: after bar lines, on chords, every 4th note…",
                      Preferences::DetailLevel::Expert,
                      [this, automaticMode] { return automaticMode ? autoProfile.rules.isEmpty() : manual.rules.isEmpty(); },
                      [this, automaticMode] {
@@ -1336,10 +1336,11 @@ void HumanizerPage::Impl::rulesPanel(bool automaticMode) {
 }
 
 void HumanizerPage::Impl::previewPanel() {
-    auto* p = new ::Panel(automatic ? "activity" : "keyboard", automatic ? "Original and configured" : "Preview",
+    auto* p = new ::Panel("playhead", automatic ? "Original and configured" : "Preview",
                         automatic ? "When the first notes start, as written and as they'll play. Lines that move a lot are highlighted."
                                   : "How one press plays, for a single note, a chord and a run of the loaded sheet. The dashed line is the press.");
     p->setObjectName("panel-preview");
+    p->setAiry();
     p->setCollapsible(false);
     if (automatic) {
         timingPreview = new TimingPreview;
@@ -1386,7 +1387,7 @@ void HumanizerPage::Impl::previewPanel() {
 }
 
 void HumanizerPage::Impl::velocityPanel() {
-    ::Panel* p = panel("velocity", "sound", "Velocity", "How hard notes play on a MIDI output: the same settings as the Session box's MIDI tab.",
+    ::Panel* p = panel("velocity", "hairpin", "Velocity", "How hard notes play on a MIDI output: the same settings as the Session box's MIDI tab.",
                        Preferences::DetailLevel::Advanced, [] { return Velocity::current() == Velocity::Settings{}; },
                        [] { Preferences::instance().setVelocity(Velocity::Settings{}.toJson()); });
     if (!p) return;
@@ -1396,8 +1397,9 @@ void HumanizerPage::Impl::velocityPanel() {
 }
 
 void HumanizerPage::Impl::presetsPanel() {
-    auto* p = new ::Panel("layers", "Presets", "Built-in starting points. Pick one; change any setting afterwards and it becomes your own copy.");
+    auto* p = new ::Panel("faders", "Presets", "Built-in starting points. Pick one. Change any setting afterwards and it becomes your own copy.");
     p->setObjectName("panel-presets");
+    p->setAiry();
     p->setExpanded(!folded("presets"), false);
     QObject::connect(p, &::Panel::toggled, q, [this](bool open) { remember("presets", open); });
     auto& hs = HumanizerStore::instance();
@@ -1437,7 +1439,7 @@ void HumanizerPage::Impl::refreshPreview() {
         }
         comparison->setText(count == 0 ? QStringLiteral("Nothing to compare")
                             : most < 0 ? QStringLiteral("Configured timing is the same as the original.")
-                                       : QStringLiteral("Gaps change by %1 ms on average; the most, %2%3 ms, before note %4.")
+                                       : QStringLiteral("Gaps change by %1 ms on average. The most, %2%3 ms, before note %4.")
                                              .arg(qRound(sum / count)).arg(mostChange > 0 ? "+" : "").arg(mostChange).arg(most + 1));
     }
     if (totals) {
@@ -1473,7 +1475,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
         });
         rebuild();
     };
-    ::Panel* p = panel(automaticMode ? "natural" : "naturalManual", "sparkle", "Humanization",
+    ::Panel* p = panel(automaticMode ? "natural" : "naturalManual", "finger", "Humanization",
                        automaticMode ? QStringLiteral("A real player's small mistakes and wavering in Automatic playback, on top of the settings below.")
                                      : QStringLiteral("A real player's small mistakes when you play with the trigger key, on top of the settings below."),
                        Preferences::DetailLevel::Basic, isDefault, reset);
@@ -1508,7 +1510,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
     rows << row(p, "Missed notes", "The chance a note is missed.",
                 value(0, 20, miss, defaults.missPercent, "%", 0, 20, 1, "naturalMiss", set(&NaturalPlaying::missPercent, &NaturalPlaying::ManualSlips::missPercent), "Never"),
                 Help{"How often a note doesn't come out as written.", "Clean playing.", "Clearly sloppy playing.", "1 to 3% sounds human."});
-    auto* kind = new Dropdown(NaturalPlaying::missNames(), NaturalPlaying::missNames().value(int(kindNow)), "sparkle");
+    auto* kind = new Dropdown(NaturalPlaying::missNames(), NaturalPlaying::missNames().value(int(kindNow)), "die");
     kind->setObjectName("naturalMissKind");
     kind->setDescriptions({"The note is skipped: nothing plays.", "A key right next to one of its keys plays instead: a slip of the finger.",
                            "Sometimes one, sometimes the other."});
@@ -1554,7 +1556,7 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
         auto* strength = value(0, 100, hardStrength, defaults.difficultyStrength, "%", 0, 100, 5, "naturalDifficultyStrength",
                                set(&NaturalPlaying::difficultyStrength, &NaturalPlaying::ManualSlips::difficultyStrength), "Off");
         ControlRow* sr = row(p, "How much more", "How strongly difficulty raises the miss chance.", strength,
-                             Help{"0% leaves every passage alike; 100% lets the hardest passages miss three times as often as the chance above.",
+                             Help{"0% leaves every passage alike. 100% lets the hardest passages miss three times as often as the chance above.",
                                   "Hard passages barely differ.", "Hard passages miss clearly more.", "50% is noticeable without being messy."});
         sr->setObjectName("naturalDifficultyStrengthRow");
         rows << sr;
@@ -1570,8 +1572,9 @@ QWidget* HumanizerPage::Impl::buildNatural(bool automaticMode) {
         note->setObjectName("naturalOriginalNote");
         p->body()->addWidget(note);
     }
-    auto* about = new ::Panel("info", "How Humanization works", "The same slips every time for a variation; New variation picks others.");
+    auto* about = new ::Panel("book", "How Humanization works", "The same slips every time for a variation. New variation picks others.");
     about->setObjectName("panel-natural-about");
+    about->setAiry();
     about->body()->addWidget(makeLabel(automaticMode
         ? QStringLiteral("Humanization comes last, on top of every setting in this tab and every note's own settings. It never changes the "
                          "sheet: the Visual Viewer explains each slip on its note (“missed”, “slip”, “hesitation”). Original timing plays without it.")
@@ -1624,7 +1627,7 @@ void HumanizerPage::Impl::naturalModePanels() {
     if (::Panel* p = panel("naturalPlayback", "piano", compact ? "How notes count" : "Natural Playback",
                            "How your own playing is recognized: which keys count, chords, wrong notes, skipping and keeping your place.",
                            L::Basic, playbackDefault, playbackReset)) {
-        row(p, "Force correct case", "On: the sheet's case is what plays; a key in the other case is kept from the game and the sheet's own key "
+        row(p, "Force correct case", "On: the sheet's case is what plays. A key in the other case is kept from the game and the sheet's own key "
             "plays in its place. Off (the default): what you press is what plays.",
             toggle(n.forceCase, "naturalForceCase", [](NaturalMode& x, bool v) { x.forceCase = v; },
                    [](bool v) { return v ? QStringLiteral("The sheet's case always plays") : QStringLiteral("Keys play in the case you press them"); }, true),
@@ -1645,13 +1648,13 @@ void HumanizerPage::Impl::naturalModePanels() {
                  "of the next notes still counts when you play one of them in full (Keep up when you play ahead).",
                  "Off (the default): a wrong key reaches the game and the note counts as wrong.",
                  "On: wrong keys are silent and don't count against you.",
-                 "Note Assist, when on, puts a wrong key right instead; ignoring is for the keys it doesn't."});
-        row(p, "Keys pressed together", "Keys pressed within this long of the first one are one chord; later keys are the next note.",
+                 "Note Assist, when on, puts a wrong key right instead. Ignoring is for the keys it doesn't."});
+        row(p, "Keys pressed together", "Keys pressed within this long of the first one are one chord. Later keys are the next note.",
             value(20, 400, n.chordWindowMs, def.chordWindowMs, " ms", 20, 200, 5, "naturalChordWindow",
                   [change](int v) { change([v](NaturalMode& x) { x.chordWindowMs = v; }); }),
             Help{"How close together the keys of a chord have to be pressed. A chord you complete sooner counts at once, without waiting.",
                  "Tighter: quick notes are never taken for a chord.", "Looser: slowly rolled chords still count as one.",
-                 "60 ms suits most players; raise it if your chords come out as separate notes."});
+                 "60 ms suits most players. Raise it if your chords come out as separate notes."});
         auto* wrong = new Dropdown({"Wait for the right note", "Mark it and move on"}, n.wrong == NaturalMode::Wrong::MoveOn ? "Mark it and move on" : "Wait for the right note", "piano");
         wrong->setObjectName("naturalWrong");
         wrong->setDescriptions({"The note turns red and stays the one to play until you get it right (or skip it). A chord keeps the keys you got.",
@@ -1672,7 +1675,7 @@ void HumanizerPage::Impl::naturalModePanels() {
                    [](bool v) { return v ? QStringLiteral("Skipping is on: the trigger key passes over a note") : QStringLiteral("Skipping is off"); }),
             Help{"A reliable way past a note you can't get: in Natural playback the trigger key doesn't play anything, it skips.",
                  "Off: only playing a note moves you on.", "On: a skipped note is marked and the next one is up.", {}});
-        row(p, "Keep up when you play ahead", "Playing one of the next notes in full moves your place there; the notes before it count as missed.",
+        row(p, "Keep up when you play ahead", "Playing one of the next notes in full moves your place there. The notes before it count as missed.",
             value(0, 3, n.followAhead, def.followAhead, " ahead", 0, 3, 1, "naturalFollowAhead",
                   [change](int v) { change([v](NaturalMode& x) { x.followAhead = v; }); }, "Never"),
             Help{"Keeps your place when you skip a note without meaning to: shhh looks this many notes ahead for what you played.",
@@ -1693,13 +1696,13 @@ void HumanizerPage::Impl::naturalModePanels() {
     auto assistDefault = [] { return Preferences::instance().naturalMode().assist.enabled == NaturalMode::Assist{}.enabled
                                      && Preferences::instance().naturalMode().toJson().value("assist") == NaturalMode{}.toJson().value("assist"); };
     auto assistReset = [this, change] { change([](NaturalMode& x) { x.assist = NaturalMode::Assist{}; }); rebuild(); };
-    if (::Panel* p = panel("noteAssist", "sparkle", "Note Assist",
-                           "A wrong key is put right and a chord completed: shhh plays the sheet's note. Off by default; only in Natural playback.",
+    if (::Panel* p = panel("noteAssist", "lifebuoy", "Note Assist",
+                           "A wrong key is put right and a chord completed: shhh plays the sheet's note. Off by default, and only in Natural playback.",
                            L::Basic, assistDefault, assistReset)) {
         row(p, "Note Assist", "Off (the default): only what you play counts. On: a wrong key is put right, and a near miss completed, once.",
             toggle(n.assist.enabled, "assistEnabled", [](NaturalMode& x, bool v) { x.assist.enabled = v; },
                    [](bool v) { return v ? QStringLiteral("Note Assist is on") : QStringLiteral("Note Assist is off"); }, true),
-            Help{"A wrong key you press is kept from the game and the right key plays in its place, for as long as you hold yours; keys of a chord you "
+            Help{"A wrong key you press is kept from the game and the right key plays in its place, for as long as you hold yours. Keys of a chord you "
                  "didn't press are added. A note it helps with counts as assisted. Right keys reach the game as you play them.", {}, {},
                  "Playing r for t: shhh plays t. Playing q and e of [qet] at 50% strength: shhh plays t."});
         QVector<ControlRow*> rows, closeness;
@@ -1748,7 +1751,7 @@ void HumanizerPage::Impl::naturalModePanels() {
         closeness << row(p, "Intensity", "How much of what's missing shhh plays.",
                     value(25, 100, n.assist.intensity, def.assist.intensity, "%", 25, 100, 5, "assistIntensity",
                           [change](int v) { change([v](NaturalMode& x) { x.assist.intensity = v; }); }),
-                    Help{"100% plays every missing key; less plays only some of them (always at least one).", "A gentle nudge.", "The whole note.", {}});
+                    Help{"100% plays every missing key. Less plays only some of them (always at least one).", "A gentle nudge.", "The whole note.", {}});
         rows << row(p, "Right keys play as you press them", "On: a right key reaches the game the moment you press it. Off: Note Assist plays "
                     "every note: your keys are kept from the game and the note plays in their place.",
                     toggle(n.assist.ownKeys, "assistOwnKeys", [](NaturalMode& x, bool v) { x.assist.ownKeys = v; },
@@ -1757,7 +1760,7 @@ void HumanizerPage::Impl::naturalModePanels() {
                     Help{"Whether pressing the right note yourself is allowed to reach the game, or Note Assist plays every note for you.",
                          "Off: each key you press is held back until its attempt is judged, then the sheet's own keys play, exactly as written, "
                          "in the sheet's case, as long as you hold your keys.",
-                         "On (the default): your right keys play untouched; only wrong ones are put right.", {}});
+                         "On (the default): your right keys play untouched. Only wrong ones are put right.", {}});
         for (ControlRow* r : rows + closeness) if (!n.assist.enabled) block(r, QStringLiteral("Used when Note Assist is on."));
         if (n.assist.enabled && n.assist.enforce)
             for (ControlRow* r : closeness)
@@ -1787,14 +1790,15 @@ void HumanizerPage::Impl::naturalModePanels() {
             toggle(n.showInput, "feedbackInput", [](NaturalMode& x, bool v) { x.showInput = v; }, {}));
     }
 
-    auto* about = new ::Panel("info", "How Natural playback works", "You play; shhh keeps your place.");
+    auto* about = new ::Panel("book", "How Natural playback works", "You play and shhh keeps your place.");
     about->setObjectName("panel-naturalMode-about");
+    about->setAiry();
     about->setCollapsible(false);
     about->body()->addWidget(makeLabel(QStringLiteral(
         "Choose Natural in the Autoplayer and press Start. Then play the sheet in your game as you normally would: your keys reach the "
         "game untouched, and shhh compares each note or chord you play with the next one in the sheet.\n\n"
-        "Right notes are marked done and your place moves on; wrong ones turn red. Skipped notes are marked too. Chords count when "
-        "their keys come together; a {run} is played note by note.\n\n"
+        "Right notes are marked done and your place moves on. Wrong ones turn red. Skipped notes are marked too. Chords count when "
+        "their keys come together. A {run} is played note by note.\n\n"
         "shhh never plays the sheet for you in Natural mode. Only Note Assist, when it's on, adds the part of a note you nearly got."),
         12, QFont::Normal, "2", true));
     side->addWidget(about);
@@ -1845,21 +1849,21 @@ void HumanizerPage::Impl::build() {
         const ManualProfile def;
         naturalAbout = buildNatural(false);
         auto single = [](const DelayPattern& p) { return p.length() <= 1 && !p.randomized(); };
-        if (::Panel* p = panel("presses", "keyboard", "Key presses", "What happens between your key press and the note.", L::Basic,
+        if (::Panel* p = panel("presses", "keypress", "Key presses", "What happens between your key press and the note.", L::Basic,
                              [this, def] { return manual.press.isEmpty() && manual.variationMs == def.variationMs && manual.intensity == def.intensity; },
                              [this, def] { manual.press = def.press; manual.variationMs = def.variationMs; manual.intensity = def.intensity; saveManual("reset"); rebuild(); })) {
             auto* press = value(0, kMax, m.press.at(0, 0), 0, " ms", 0, 250, 5, "pressDelay",
                                 [this](int v) { manual.press = DelayPattern(v); saveManual("press"); refreshPreview(); });
             ControlRow* r = row(p, "Delay after the press", "How long after your key press the note sounds.", press,
                 Help{"The wait between pressing a trigger key and the note sounding.", "0 plays the note the instant you press.",
-                     "Notes trail your presses, like a relaxed player.", "30 ms is barely noticeable; 120 ms feels clearly laid back."});
+                     "Notes trail your presses, like a relaxed player.", "30 ms is barely noticeable. 120 ms feels clearly laid back."});
             if (!single(m.press)) r->setBlocked(patternText(compact, m.press));
             row(p, "Variation", "A little randomness in every delay, so notes don't sound mechanical.",
                 value(0, 500, m.variationMs, 0, " ms", 0, 100, 1, "manualVariation",
                       [this](int v) { manual.variationMs = v; saveManual("variation"); refreshPreview(); }, "None"),
                 Help{"A random amount, up to this much, added to or taken from each delay, different for every note.",
                      "Every note is timed exactly the same.", "Timing wanders more, like a person playing.",
-                     "± 10 ms sounds natural; ± 60 ms starts to sound sloppy."});
+                     "± 10 ms sounds natural. ± 60 ms starts to sound sloppy."});
             auto* intensity = value(0, 200, m.intensity, 100, "%", 0, 200, 5, nullptr,
                                     [this](int v) { manual.intensity = v; saveManual("intensity"); refreshPreview(); });
             intensity->slider()->setObjectName("manualIntensity");
@@ -1867,7 +1871,7 @@ void HumanizerPage::Impl::build() {
                 Help{"Scales every random variation of this configuration at once.", "0% plays everything exactly, every time.",
                      "200% makes every variation twice as wide.", "Turn it down for a tidy take, up for a loose one."});
         }
-        if (::Panel* p = panel("chords", "layers", "Chords and runs", "How [chords] and {runs} spread out within one press.", L::Basic,
+        if (::Panel* p = panel("chords", "spread", "Chords and runs", "How [chords] and {runs} spread out within one press.", L::Basic,
                              [this, def] { return manual.roll.isEmpty() && manual.run == def.run && manual.chordVariationMs == def.chordVariationMs; },
                              [this, def] { manual.roll = def.roll; manual.run = def.run; manual.chordVariationMs = def.chordVariationMs;
                                            saveManual("reset"); rebuild(); })) {
@@ -1875,14 +1879,14 @@ void HumanizerPage::Impl::build() {
                                [this](int v) { manual.roll = v ? DelayPattern(v) : DelayPattern(); saveManual("roll"); refreshPreview(); }, "Together");
             ControlRow* r = row(p, "Chord spread", "Time between the keys of a chord, lowest first, like a rolled chord.", roll,
                 Help{"How far apart the keys of a [chord] are pressed.", "0 strikes every key together.",
-                     "The chord ripples upward, one key after another.", "8 ms sounds human; 40 ms sounds like a harp."});
+                     "The chord ripples upward, one key after another.", "8 ms sounds human. 40 ms sounds like a harp."});
             if (!single(m.roll)) r->setBlocked(patternText(compact, m.roll));
             row(p, "Chord key variation", "Each key of a chord after the first comes up to this much later, at random. The first key is always on time.",
                 value(0, 200, m.chordVariationMs, 0, " ms", 0, 60, 1, "manualChordVariation",
                       [this](int v) { manual.chordVariationMs = v; saveManual("chord variation"); refreshPreview(); }, "None"),
                 Help{"A little randomness inside every [chord]: the keys after the first each come a random amount later, never earlier, "
                      "so they keep their order.", "Every chord's keys land exactly as spread.", "Chords sound looser, like real fingers.",
-                     "3 to 8 ms is barely audible but human; 30 ms is clearly loose."});
+                     "3 to 8 ms is barely audible but human. 30 ms is clearly loose."});
             auto* run = value(0, 5000, m.run.at(0, 0), 100, " ms", 20, 300, 5, "runSpacing",
                               [this](int v) { manual.run = DelayPattern(v); saveManual("run"); refreshPreview(); });
             ControlRow* rr = row(p, "Run spacing", "Time between the notes of a {run}, which plays on its own after one press.", run,
@@ -1890,7 +1894,7 @@ void HumanizerPage::Impl::build() {
                      "{asd} at 100 ms takes 0.2 s from the first note to the last."});
             if (!single(m.run)) rr->setBlocked(patternText(compact, m.run));
         }
-        if (::Panel* p = panel("holding", "repeat", "Holding keys", Preferences::instance().keyRepeater().enabled
+        if (::Panel* p = panel("holding", "tie", "Holding keys", Preferences::instance().keyRepeater().enabled
                                  ? QStringLiteral("The Key Repeater is on: held keys repeat as set in Settings.")
                                  : QStringLiteral("The Key Repeater is off: every press plays once, however long it's held."), L::Basic); p && compact) {
             auto* repeats = new Toggle(Preferences::instance().keyRepeater().enabled);
@@ -1912,7 +1916,7 @@ void HumanizerPage::Impl::build() {
             });
             row(p, "Key Repeater", "What holding a trigger key or the repeat key does is set in Settings.", open);
         }
-        if (::Panel* p = panel("length", "clock", "Note length", "How long each note's keys stay down, and how much that varies.", L::Basic,
+        if (::Panel* p = panel("length", "note-length", "Note length", "How long each note's keys stay down, and how much that varies.", L::Basic,
                              [this, def] { return manual.lengthMode == def.lengthMode && manual.lengthMs == def.lengthMs
                                                   && manual.lengthVariationMs == def.lengthVariationMs; },
                              [this, def] { manual.lengthMode = def.lengthMode; manual.lengthMs = def.lengthMs;
@@ -1921,7 +1925,7 @@ void HumanizerPage::Impl::build() {
             const QVector<NoteLength> modes = noteLengthModes(false);
             QStringList names, descriptions;
             for (NoteLength md : modes) { names << noteLengthName(md); descriptions << noteLengthDescription(md); }
-            auto* mode = new Dropdown(names, noteLengthName(NoteLength(m.lengthMode)), "clock");
+            auto* mode = new Dropdown(names, noteLengthName(NoteLength(m.lengthMode)), "note-length");
             mode->setObjectName("manualLengthMode");
             mode->setDescriptions(descriptions);
             QObject::connect(mode, &Dropdown::changed, q, [this, mode, modes] {
@@ -1931,7 +1935,7 @@ void HumanizerPage::Impl::build() {
             });
             row(p, "Length", "Where each note's length comes from when you press the trigger key.", mode,
                 Help{"How long a note's keys are held after your press.", {}, {},
-                     "Key hold uses the playback profile (30 ms for Normal); As written sustains each note for the length the sheet gives it."});
+                     "Key hold uses the playback profile (30 ms for Normal). As written sustains each note for the length the sheet gives it."});
             auto* length = value(10, 10000, m.lengthMs, 120, " ms", 10, 1000, 10, "manualLength",
                                  [this](int v) { manual.lengthMs = v; saveManual("length"); refreshPreview(); });
             ControlRow* lengthRow = row(p, "Fixed length", "How long every note is held.", length,
@@ -1958,10 +1962,10 @@ void HumanizerPage::Impl::build() {
                 p->body()->addWidget(note);
             }
         }
-        if (::Panel* p = panel("patterns", "list", "Delay patterns", "Delays that change from note to note, key to key, or step to step.", L::Advanced,
+        if (::Panel* p = panel("patterns", "steps", "Delay patterns", "Delays that change from note to note, key to key, or step to step.", L::Advanced,
                              [this, def] { return manual.press.isEmpty() && manual.roll.isEmpty() && manual.run == def.run && manual.maxPressMs == def.maxPressMs; },
                              [this, def] { manual.press = def.press; manual.roll = def.roll; manual.run = def.run; manual.maxPressMs = def.maxPressMs; saveManual("reset"); rebuild(); })) {
-            const Help patternHelp{"A list of delays used in turn. 40;60;80 cycles through the three; 30-50 picks a value in between each time; "
+            const Help patternHelp{"A list of delays used in turn. 40;60;80 cycles through the three. 30-50 picks a value in between each time. "
                                    "100*2;50 repeats a value.", {}, {}, "0-15 gives each press a small, different wait."};
             auto* pressField = new PatternField(m.press, "e.g. 0-15");
             pressField->changed = [this](const DelayPattern& pt) { manual.press = pt; saveManual("press pattern"); refreshPreview(); };
@@ -1980,7 +1984,7 @@ void HumanizerPage::Impl::build() {
         }
         phrasesPanel(false);
         sectionsPanel(false);
-        if (::Panel* p = panel("brackets", "command", "Bracket configuration", "All three patterns in one line: <press delay> [chord spread] {run spacing}.",
+        if (::Panel* p = panel("brackets", "brackets", "Bracket configuration", "All three patterns in one line: <press delay> [chord spread] {run spacing}.",
                              L::Expert)) {
             auto* edit = new QLineEdit(m.bracketConfig());
             edit->setObjectName("bracketConfig");
@@ -2023,7 +2027,7 @@ void HumanizerPage::Impl::build() {
         AutoProfile& a = autoProfile;
         const AutoProfile def;
         naturalAbout = buildNatural(true);
-        if (::Panel* p = panel("pace", "play", "Pace", "Where the timing of a text sheet comes from. Imported MIDI files bring their own.", L::Basic,
+        if (::Panel* p = panel("pace", "metronome", "Pace", "Where the timing of a text sheet comes from. Imported MIDI files bring their own.", L::Basic,
                              [this, def] { return autoProfile.baseDelayMs == def.baseDelayMs && autoProfile.tempoPercent == def.tempoPercent
                                                   && autoProfile.useSourceTiming == def.useSourceTiming && autoProfile.countdownSec == def.countdownSec; },
                              [this, def] { autoProfile.baseDelayMs = def.baseDelayMs; autoProfile.tempoPercent = def.tempoPercent;
@@ -2067,7 +2071,7 @@ void HumanizerPage::Impl::build() {
                         : QStringLiteral("Scheduling is off: playback starts at once."), sched);
             }
         }
-        if (::Panel* p = panel("pauses", "minus", "Rests in the sheet", "Dashes, line breaks and bar lines in a text sheet become rests.", L::Basic,
+        if (::Panel* p = panel("pauses", "rest", "Rests in the sheet", "Dashes, line breaks and bar lines in a text sheet become rests.", L::Basic,
                              [this, def] { return autoProfile.dashPauseMs == def.dashPauseMs && autoProfile.linePauseMs == def.linePauseMs && autoProfile.barPauseMs == def.barPauseMs; },
                              [this, def] { autoProfile.dashPauseMs = def.dashPauseMs; autoProfile.linePauseMs = def.linePauseMs; autoProfile.barPauseMs = def.barPauseMs;
                                            saveAuto("reset"); rebuild(); })) {
@@ -2085,7 +2089,7 @@ void HumanizerPage::Impl::build() {
                           [this](int v) { autoProfile.barPauseMs = v; saveAuto("bar"); refreshPreview(); }, "None"),
                     Help{"Extra time for each bar line.", "Bar lines are only visual.", "Bars are separated by a short rest.", {}});
         }
-        if (::Panel* p = panel("length", "clock", "Note length", "How long each note's keys stay down, and the gap before a key plays again.", L::Basic,
+        if (::Panel* p = panel("length", "note-length", "Note length", "How long each note's keys stay down, and the gap before a key plays again.", L::Basic,
                              [this, def] { return autoProfile.lengthMode == def.lengthMode && autoProfile.lengthMs == def.lengthMs
                                                   && autoProfile.lengthVariationMs == def.lengthVariationMs && autoProfile.releaseGapMs == def.releaseGapMs; },
                              [this, def] { autoProfile.lengthMode = def.lengthMode; autoProfile.lengthMs = def.lengthMs;
@@ -2095,7 +2099,7 @@ void HumanizerPage::Impl::build() {
             const QVector<NoteLength> modes = noteLengthModes(true);
             QStringList names, descriptions;
             for (NoteLength md : modes) { names << noteLengthName(md); descriptions << noteLengthDescription(md); }
-            auto* mode = new Dropdown(names, noteLengthName(lm), "clock");
+            auto* mode = new Dropdown(names, noteLengthName(lm), "note-length");
             mode->setObjectName("autoLengthMode");
             mode->setDescriptions(descriptions);
             QObject::connect(mode, &Dropdown::changed, q, [this, mode, modes] {
@@ -2105,7 +2109,7 @@ void HumanizerPage::Impl::build() {
             });
             row(p, "Length", "Where each note's length comes from.", mode,
                 Help{"How long a note's keys are held after they're pressed.", {}, {},
-                     "Until the next note gives smooth, legato playing; Fixed 200 ms gives even, ringing notes."});
+                     "Until the next note gives smooth, legato playing. Fixed 200 ms gives even, ringing notes."});
             auto* length = value(10, 10000, a.lengthMs, 120, " ms", 10, 1000, 10, "autoLength",
                                  [this](int v) { autoProfile.lengthMs = v; saveAuto("length"); refreshPreview(); });
             const bool lastOnly = lm == NoteLength::UntilNext || lm == NoteLength::AsWritten;
@@ -2127,7 +2131,7 @@ void HumanizerPage::Impl::build() {
                      "every note is let go this long before the next one starts.", "Notes join up as closely as possible.",
                      "A clearer break between notes.", "20 ms is enough for games to see the key come up."});
         }
-        if (::Panel* p = panel("variation", "sparkle", "Timing variation", "Random, human-like differences between gaps.", L::Basic,
+        if (::Panel* p = panel("variation", "die", "Timing variation", "Random, human-like differences between gaps.", L::Basic,
                              [this, def] { return autoProfile.variationMs == def.variationMs && autoProfile.intensity == def.intensity
                                                   && autoProfile.variationPercent == def.variationPercent && autoProfile.chordVariationMs == def.chordVariationMs; },
                              [this, def] { autoProfile.variationMs = def.variationMs; autoProfile.intensity = def.intensity; autoProfile.variationPercent = def.variationPercent;
@@ -2136,13 +2140,13 @@ void HumanizerPage::Impl::build() {
                 value(0, 1000, a.variationMs, 0, " ms", 0, 200, 1, "autoVariation",
                       [this](int v) { autoProfile.variationMs = v; saveAuto("variation"); refreshPreview(); }, "None"),
                 Help{"Each gap changes by a random amount up to this much, earlier or later.", "Even, metronome-like timing.",
-                     "Looser, more human timing.", "± 15 ms feels natural; ± 80 ms sounds hesitant."});
+                     "Looser, more human timing.", "± 15 ms feels natural. ± 80 ms sounds hesitant."});
             row(p, "Chord key variation", "Each key of a chord after the first comes up to this much later, at random. The first key is always on time.",
                 value(0, 200, a.chordVariationMs, 0, " ms", 0, 60, 1, "autoChordVariation",
                       [this](int v) { autoProfile.chordVariationMs = v; saveAuto("chord variation"); refreshPreview(); }, "None"),
                 Help{"A little randomness inside every [chord]: the keys after the first each come a random amount later, never earlier, "
                      "so they keep their order.", "Every chord's keys land exactly as spread.", "Chords sound looser, like real fingers.",
-                     "3 to 8 ms is barely audible but human; 30 ms is clearly loose."});
+                     "3 to 8 ms is barely audible but human. 30 ms is clearly loose."});
             auto* intensity = value(0, 200, a.intensity, 100, "%", 0, 200, 5, nullptr,
                                     [this](int v) { autoProfile.intensity = v; saveAuto("intensity"); refreshPreview(); });
             intensity->slider()->setObjectName("autoIntensity");
@@ -2156,19 +2160,19 @@ void HumanizerPage::Impl::build() {
                     Help{"Each gap changes by up to this share of itself.", "Off: only the fixed variation above.",
                          "Long pauses wander more, quick notes stay tight.", "10% lets a 1 s rest vary by ± 100 ms."});
         }
-        if (::Panel* p = panel("limits", "target", "Limits", "The shortest and longest gap allowed, applied last, after everything else.", L::Advanced,
+        if (::Panel* p = panel("limits", "limits", "Limits", "The shortest and longest gap allowed, applied last, after everything else.", L::Advanced,
                              [this, def] { return autoProfile.minDelayMs == def.minDelayMs && autoProfile.maxDelayMs == def.maxDelayMs; },
                              [this, def] { autoProfile.minDelayMs = def.minDelayMs; autoProfile.maxDelayMs = def.maxDelayMs; saveAuto("reset"); rebuild(); })) {
             ValueControl* lo = value(0, kMax, a.minDelayMs, 20, " ms", 0, 500, 5, "minDelay", {});
             ValueControl* hi = value(0, 60000, a.maxDelayMs, 5000, " ms", 500, 10000, 100, "maxDelay", {});
             QObject::connect(lo, &ValueControl::valueChanged, q, [this, hi](int v) {
                 autoProfile.minDelayMs = v;
-                if (autoProfile.maxDelayMs < v) { autoProfile.maxDelayMs = v; hi->setValue(v); notifyInfo("The longest gap was raised to match", "target"); }
+                if (autoProfile.maxDelayMs < v) { autoProfile.maxDelayMs = v; hi->setValue(v); notifyInfo("The longest gap was raised to match", "limits"); }
                 saveAuto("min");
                 refreshPreview();
             });
             QObject::connect(hi, &ValueControl::valueChanged, q, [this, hi](int v) {
-                if (v < autoProfile.minDelayMs) { v = autoProfile.minDelayMs; hi->setValue(v); notifyInfo("The longest gap can't be shorter than the shortest", "target"); }
+                if (v < autoProfile.minDelayMs) { v = autoProfile.minDelayMs; hi->setValue(v); notifyInfo("The longest gap can't be shorter than the shortest", "limits"); }
                 autoProfile.maxDelayMs = v;
                 saveAuto("max");
                 refreshPreview();
@@ -2178,12 +2182,12 @@ void HumanizerPage::Impl::build() {
             row(p, "Longest gap", "No rest lasts longer than this.", hi,
                 Help{"A ceiling for every gap, after rules and variation.", "Long rests are cut short.", "Allows long, dramatic rests.", {}});
         }
-        if (::Panel* p = panel("chords", "layers", "Chords, runs and sequences", "Spreading chords and runs, and gaps that follow a pattern.", L::Advanced,
+        if (::Panel* p = panel("chords", "spread", "Chords, runs and sequences", "Spreading chords and runs, and gaps that follow a pattern.", L::Advanced,
                              [this, def] { return autoProfile.sequence.isEmpty() && autoProfile.run == def.run && autoProfile.roll.isEmpty()
                                                   && autoProfile.chordExtraMs == 0 && autoProfile.runExtraMs == 0; },
                              [this, def] { autoProfile.sequence = def.sequence; autoProfile.run = def.run; autoProfile.roll = def.roll;
                                            autoProfile.chordExtraMs = def.chordExtraMs; autoProfile.runExtraMs = def.runExtraMs; saveAuto("reset"); rebuild(); })) {
-            const Help patternHelp{"A list of delays used in turn. 40;60;80 cycles through the three; 30-50 picks a value in between each time; "
+            const Help patternHelp{"A list of delays used in turn. 40;60;80 cycles through the three. 30-50 picks a value in between each time. "
                                    "100*2;50 repeats a value.", {}, {}, "300;250;350 gives a gentle, uneven pulse."};
             auto* seq = new PatternField(a.sequence, "empty: the time between notes");
             seq->changed = [this](const DelayPattern& pt) { autoProfile.sequence = pt; saveAuto("sequence"); refreshPreview(); };
@@ -2203,14 +2207,14 @@ void HumanizerPage::Impl::build() {
                       [this](int v) { autoProfile.runExtraMs = v; saveAuto("run extra"); refreshPreview(); }),
                 Help{"Adds time before every run.", "Negative: runs start early.", "A small breath before each run.", {}});
         }
-        if (::Panel* p = panel("curve", "activity", "Timing curve", "Change the speed gradually through the sheet: slow down to the end, speed up the middle…",
+        if (::Panel* p = panel("curve", "tempo-curve", "Timing curve", "Change the speed gradually through the sheet: slow down to the end, speed up the middle…",
                              L::Expert, [this] { return autoProfile.curve.isEmpty(); },
                              [this] { autoProfile.curve.clear(); saveAuto("reset"); rebuild(); })) {
             QStringList names = AutoProfile::curveNames();
             int current = -1;
             for (int i = 0; i < names.size(); ++i) if (AutoProfile::cleanCurve(AutoProfile::curvePreset(i)) == a.curve) current = i;
             names << "Custom";
-            auto* shape = new Dropdown(names, current >= 0 ? names[current] : names.last(), "activity");
+            auto* shape = new Dropdown(names, current >= 0 ? names[current] : names.last(), "tempo-curve");
             shape->setObjectName("curveShape");
             shape->setDescriptions({"The same speed from start to end.", "Starts a little slower and ends faster.",
                                     "Steady, then slows down towards the end.", "Eases in at the start and out at the end.",
@@ -2234,7 +2238,7 @@ void HumanizerPage::Impl::build() {
                 saveAuto("curve");
                 refreshPreview();
             };
-            row(p, "Shape", "Drag the points; double-click to add one, right-click to remove it.", shape,
+            row(p, "Shape", "Drag the points. Double-click to add one, right-click to remove it.", shape,
                 Help{"How the speed changes from the start of the sheet to the end, on top of the speed above.", "Below 100%: slower there.",
                      "Above 100%: faster there.", "Slow down helps a sheet end gracefully."});
             p->body()->addWidget(editor);

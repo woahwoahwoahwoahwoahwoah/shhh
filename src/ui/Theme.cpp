@@ -123,13 +123,15 @@ double luminance(const QColor& c) {
     return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
 }
 
+QString px(double v) { return QStringLiteral("%1px").arg(int(std::lround(v))); }
+
 QString buildStyleSheet() {
     QString s = QStringLiteral(R"(
 #Root { background: transparent; }
 QLabel { color: %TEXT%; background: transparent; }
 QLabel[tone="2"] { color: %TEXT2%; }
 QLabel[tone="3"] { color: %TEXT3%; }
-QToolTip { background: %RAISED%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: 5px; padding: 2px 6px; font-size: 12px; }
+QToolTip { background: %RAISED%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: %R_TIP%; padding: 1px 5px; font-size: 11px; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 12px; margin: 10px 3px 10px 3px; }
 QScrollBar::handle:vertical { background: %BSTRONG%; border-radius: 3px; min-height: 36px; }
@@ -139,7 +141,7 @@ QScrollBar::handle:horizontal { background: %BSTRONG%; border-radius: 3px; min-w
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; background: none; border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QLineEdit, QPlainTextEdit {
-  background: %FIELD%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: 7px;
+  background: %FIELD%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: %R_FIELD%;
   padding: 0 10px; selection-background-color: %SEL%; selection-color: %TEXT%;
 }
 QLineEdit { min-height: 32px; }
@@ -148,7 +150,7 @@ QLineEdit:hover, QPlainTextEdit:hover { border-color: %BHOVER%; }
 QLineEdit:focus { border-color: %FOCUS%; background: %FIELDON%; }
 QPlainTextEdit:focus { border-color: %FOCUS%; background: %RAISED%; }
 QLineEdit[invalid="true"] { border-color: %DANGER%; }
-QSpinBox { background: %FIELD%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: 7px;
+QSpinBox { background: %FIELD%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: %R_FIELD%;
   padding: 0 6px; min-height: 30px; selection-background-color: %SEL%; selection-color: %TEXT%; }
 QSpinBox:hover { border-color: %BHOVER%; }
 QSpinBox:focus { border-color: %FOCUS%; background: %FIELDON%; }
@@ -157,29 +159,40 @@ QLineEdit:read-only, QLineEdit:read-only:hover { background: transparent; border
 QPlainTextEdit[viewer="true"] { background: %PANEL%; }
 QPlainTextEdit[bare="true"], QPlainTextEdit[bare="true"]:hover, QPlainTextEdit[bare="true"]:focus { background: transparent; border: none; padding: 0; }
 QLineEdit#Bare, QLineEdit#Bare:hover, QLineEdit#Bare:focus { background: transparent; border: none; padding: 0; min-height: 0; }
-#SearchBox { background: %FIELD%; border: 1px solid %BORDER%; border-radius: 8px; }
+#SearchBox { background: %FIELD%; border: 1px solid %BORDER%; border-radius: %R_FIELD%; }
 #SearchBox:hover { border-color: %BSTRONG%; }
 #SearchBox[focused="true"] { border-color: %FOCUS%; background: %FIELDON%; }
 QTableWidget { background: transparent; border: none; color: %TEXT%; gridline-color: %BORDER%;
   selection-background-color: %HOVER%; selection-color: %TEXT%; outline: 0; }
 QTableWidget::item { padding: 0 10px; border-bottom: 1px solid %BORDER%; }
 QTableWidget::item:selected { background: %HOVER%; }
-QTableWidget QLineEdit { min-height: 0; border-radius: 4px; padding: 0 6px; }
+QTableWidget QLineEdit { min-height: 0; border-radius: %R_CELL%; padding: 0 6px; }
 QHeaderView, QHeaderView::section { background: transparent; color: %TEXT3%; border: none;
   border-bottom: 1px solid %BORDER%; padding: 0 10px; font-size: 11px; font-weight: 600; }
 QTableCornerButton::section { background: transparent; border: none; }
-QMenu { background: %MENU%; border: 1px solid %BSTRONG%; border-radius: 10px; padding: 5px; menu-scrollable: 1; }
+QMenu { background: %MENU%; border: 1px solid %BSTRONG%; border-radius: %R_MENU%; padding: 4px; menu-scrollable: 1; }
 QMenu::scroller { height: 18px; background: transparent; }
-QMenu::item { background: transparent; color: %TEXT2%; padding: 7px 24px 7px 8px; border-radius: 6px; margin: 1px 0; }
+QMenu::item { background: transparent; color: %TEXT%; padding: 4px 18px 5px 7px; border-radius: %R_MENUROW%; margin: 0; }
 QMenu::item:selected { background: %HOVER%; color: %TEXT%; }
 QMenu::item:disabled { color: %TEXT3%; background: transparent; }
-QMenu::icon { padding-left: 8px; }
-QMenu::separator { height: 1px; background: %BORDER%; margin: 5px 4px; }
+QMenu::icon { padding-left: 6px; }
+QMenu::separator { height: 1px; background: %BORDER%; margin: 4px 3px; }
+Menu[compact="false"]::right-arrow { width: 12px; height: 12px; }
+QMenu[compact="true"], #compactWindow QLineEdit QMenu { border-radius: 10px; padding: 5px; }
+QMenu[compact="true"]::item, #compactWindow QLineEdit QMenu::item { color: %TEXT2%; padding: 7px 24px 7px 8px; border-radius: 6px; margin: 1px 0; }
+QMenu[compact="true"]::item:selected, #compactWindow QLineEdit QMenu::item:selected { background: %HOVER%; color: %TEXT%; }
+QMenu[compact="true"]::item:disabled, #compactWindow QLineEdit QMenu::item:disabled { color: %TEXT3%; background: transparent; }
+QMenu[compact="true"]::icon, #compactWindow QLineEdit QMenu::icon { padding-left: 8px; }
+QMenu[compact="true"]::separator, #compactWindow QLineEdit QMenu::separator { margin: 5px 4px; }
 Menu { background: transparent; border: 1px solid transparent; }
+#compactWindow QLineEdit, #compactWindow QPlainTextEdit, #compactWindow QSpinBox { border-radius: 7px; }
+#compactWindow QDialog QLineEdit, #compactWindow QDialog QPlainTextEdit, #compactWindow QDialog QSpinBox { border-radius: %R_FIELD%; }
+#compactWindow #SearchBox { border-radius: 8px; }
+#compactWindow QToolTip { border-radius: 5px; padding: 2px 6px; font-size: 12px; }
 QDialog, QMessageBox { background: %DIALOGBG%; }
 QMessageBox QLabel { color: %TEXT%; }
 QDialog QPushButton, QMessageBox QPushButton {
-  background: %RAISED%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: 7px; padding: 6px 14px; min-width: 72px;
+  background: %RAISED%; color: %TEXT%; border: 1px solid %BSTRONG%; border-radius: %R_BUTTON%; padding: 6px 14px; min-width: 72px;
 }
 QDialog QPushButton:hover, QMessageBox QPushButton:hover { background: %HOVER%; border-color: %BHOVER%; }
 QDialog QPushButton:default, QMessageBox QPushButton:default { background: %ACCENT%; color: %ONACCENT%; border-color: %ACCENT%; }
@@ -191,6 +204,11 @@ QDialog QPushButton:default, QMessageBox QPushButton:default { background: %ACCE
         {"%ONACCENT%", "button-text"}, {"%SEL%", "highlight"}, {"%FOCUS%", "accent"}, {"%DANGER%", "bright-text"},
     };
     for (const auto& [k, role] : tokens) s.replace(QLatin1String(k), QStringLiteral("palette(%1)").arg(QLatin1String(role)));
+    static const QList<QPair<const char*, double>> shapes = {
+        {"%R_TIP%", Corner::Tip}, {"%R_FIELD%", Corner::Field}, {"%R_CELL%", Corner::Tag}, {"%R_MENU%", Corner::Menu},
+        {"%R_MENUROW%", Corner::MenuRow}, {"%R_BUTTON%", Corner::Button},
+    };
+    for (const auto& [k, radius] : shapes) s.replace(QLatin1String(k), px(radius));
     return s;
 }
 
@@ -241,6 +259,10 @@ QColor withAlpha(QColor c, double a) {
     return c;
 }
 
+QColor readableOn(const QColor& fill) {
+    return 0.299 * fill.redF() + 0.587 * fill.greenF() + 0.114 * fill.blueF() > 0.5 ? QColor(0x10, 0x10, 0x12) : QColor(0xFA, 0xFA, 0xFA);
+}
+
 QColor fieldColor(const Palette& p) { return p.dark ? mix(p.panel, p.bg, 0.6) : p.sheet; }
 
 QFont uiFont(int px, QFont::Weight weight, bool display, double spacing) {
@@ -277,7 +299,7 @@ const QVector<ThemeToken>& Theme::tokens() {
         {"selection", "Selection", "States", &Palette::selection, "Selected text and selected rows.", true},
         {"border", "Borders", "Borders", &Palette::border, "Hairlines between areas and around cards."},
         {"borderStrong", "Control borders", "Borders", &Palette::borderStrong,
-         "Outlines of buttons, fields and dropdowns; scroll bars. Their hover color follows from it.", true},
+         "Outlines of buttons, fields, dropdowns and scroll bars. Their hover color follows from it.", true},
         {"success", "Success", "Status colors", &Palette::success, "Saved, playing, done.", true},
         {"warning", "Warning", "Status colors", &Palette::warning, "Paused, needs attention.", true},
         {"danger", "Danger", "Status colors", &Palette::danger, "Errors and destructive actions such as Delete.", true},
@@ -350,8 +372,8 @@ Theme::Theme() {
     m_builtin = {white(), onyx(), midnight()};
     for (Palette& p : m_builtin) { p.source = QStringLiteral("builtin"); p = finish(p); }
     reloadCustom();
-    const QString saved = Paths::settings().value("appearance/theme", "midnight").toString();
-    setCurrent(*find("midnight"));
+    const QString saved = Paths::settings().value("appearance/theme", kDefault).toString();
+    setCurrent(*find(kDefault));
     if (const Palette* t = find(saved)) setCurrent(*t);
     m_motion = Paths::settings().value("appearance/motion", true).toBool();
     connect(&Extensions::instance(), &Extensions::changed, this, [this] { reloadCustom(); });
@@ -387,7 +409,7 @@ void Theme::reloadCustom() {
     rebuildList();
     if (!m_current.id.isEmpty()) {
         const Palette* still = find(m_current.id);
-        setCurrent(still ? *still : *find("midnight"));
+        setCurrent(still ? *still : *find(kDefault));
         apply();
     }
     emit changed();
@@ -530,7 +552,7 @@ void Theme::endPreview() {
     if (!m_previewing) return;
     m_previewing = false;
     const Palette* t = find(m_savedId);
-    setCurrent(t ? *t : *find("midnight"));
+    setCurrent(t ? *t : *find(kDefault));
     apply();
     emit changed();
 }
@@ -542,7 +564,7 @@ bool Theme::removeCustom(const QString& id) {
     saveCustomFile();
     rebuildList();
     if (m_current.id == id) {
-        setCurrent(*find("midnight"));
+        setCurrent(*find(kDefault));
         Paths::settings().setValue("appearance/theme", m_current.id);
         Glass::instance().followTheme(m_current.id);
         apply();
@@ -587,7 +609,10 @@ void Theme::glassChanged(bool restyle) {
         if (w->isVisible()) w->update();
 }
 
-void Theme::apply() { restyle(false); }
+void Theme::apply() {
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+    restyle(false);
+}
 
 void Theme::restyle(bool moving) {
     auto* app = qApp;
@@ -639,17 +664,17 @@ bool Theme::corners(QWidget* w) {
     if (!own.isEmpty() && !own.startsWith(kCorners)) return false;
     QString want;
     if (const double r = m_effective.radius; std::abs(r - 1.0) > 0.004) {
-        auto rule = [r](const char* what, int px) { return QStringLiteral("%1 { border-radius: %2px; }").arg(QLatin1String(what)).arg(std::max(0, int(std::lround(px * r)))); };
+        auto rule = [r](const char* what, double radius) { return QStringLiteral("%1 { border-radius: %2; }").arg(QLatin1String(what), px(std::max(0.0, radius * r))); };
         if (qobject_cast<QLineEdit*>(w)) {
             if (w->objectName() == QLatin1String("Bare") || qobject_cast<QAbstractSpinBox*>(w->parentWidget())) return false;
             const QWidget* in = w->parentWidget() ? w->parentWidget()->parentWidget() : nullptr;
-            want = rule("QLineEdit", qobject_cast<const QTableView*>(in) ? 4 : 7);
-        } else if (qobject_cast<QAbstractSpinBox*>(w)) want = rule("QSpinBox", 7);
-        else if (qobject_cast<QPlainTextEdit*>(w)) want = w->property("bare").toBool() ? QString() : rule("QPlainTextEdit", 7);
+            want = rule("QLineEdit", qobject_cast<const QTableView*>(in) ? cornerFor(w, Corner::Tag, 4) : cornerFor(w, Corner::Field, 7));
+        } else if (qobject_cast<QAbstractSpinBox*>(w)) want = rule("QSpinBox", cornerFor(w, Corner::Field, 7));
+        else if (qobject_cast<QPlainTextEdit*>(w)) want = w->property("bare").toBool() ? QString() : rule("QPlainTextEdit", cornerFor(w, Corner::Field, 7));
         else if (qobject_cast<QScrollBar*>(w)) want = rule("QScrollBar::handle", 3);
-        else if (qobject_cast<QMenu*>(w)) want = rule("QMenu", 10) + rule("QMenu::item", 6);
-        else if (qobject_cast<QPushButton*>(w) && qobject_cast<QDialog*>(w->window())) want = rule("QPushButton", 7);
-        else if (w->objectName() == QLatin1String("SearchBox")) want = rule("#SearchBox", 8);
+        else if (qobject_cast<QMenu*>(w)) want = rule("QMenu", cornerFor(w, Corner::Menu, 10)) + rule("QMenu::item", cornerFor(w, Corner::MenuRow, 6));
+        else if (qobject_cast<QPushButton*>(w) && qobject_cast<QDialog*>(w->window())) want = rule("QPushButton", Corner::Button);
+        else if (w->objectName() == QLatin1String("SearchBox")) want = rule("#SearchBox", cornerFor(w, Corner::Field, 8));
         if (!want.isEmpty()) want.prepend(kCorners);
     }
     if (want == own) return false;
@@ -665,6 +690,16 @@ bool Theme::eventFilter(QObject* o, QEvent* e) {
     }
     return QObject::eventFilter(o, e);
 }
+
+bool inCompactWindow(const QWidget* w) {
+    for (const QWidget* top = w ? w->window() : nullptr; top; top = top->parentWidget() ? top->parentWidget()->window() : nullptr) {
+        if (top->property("plainControls").toBool()) return true;
+        if (top->windowType() != Qt::Popup && top->windowType() != Qt::ToolTip) return false;
+    }
+    return false;
+}
+
+double cornerFor(const QWidget* w, double usual, double compact) { return inCompactWindow(w) ? compact : usual; }
 
 void applyNativeTitleBar(QWidget* window) {
 #ifdef Q_OS_WIN

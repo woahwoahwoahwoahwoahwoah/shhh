@@ -313,6 +313,7 @@ QWidget* CompactTranscribe::buildProgress() {
     head->addWidget(m_percent);
     card->body()->addLayout(head);
     m_bar = new TranscribeUi::ProgressLine;
+    m_bar->setFixedHeight(8);
     card->body()->addWidget(m_bar);
     auto* now = new QHBoxLayout;
     now->setSpacing(10);

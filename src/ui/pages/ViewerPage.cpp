@@ -10,14 +10,14 @@
 #include "ui/viewer/RollView.h"
 
 ViewerPage::ViewerPage()
-    : Page("viewer", "Visual Viewer", "Every note of the loaded sheet on a time line. Click a note to play from it; turn on Edit to change notes.", 1400) {
+    : Page("viewer", "Visual Viewer", "Every note of the loaded sheet on a time line. Click a note to play from it. Turn on Edit to change notes.", 1400) {
     auto* floatBtn = new Button("Floating viewer", "window", Button::Secondary);
     floatBtn->setToolTip("A small always-on-top viewer that stays visible over your game");
     connect(floatBtn, &QAbstractButton::clicked, [] { emit Bus::instance().openFloatingViewer(); });
     header()->add(floatBtn);
     m_workspace = new NoteWorkspace(&SheetDocument::live(), false);
-    body()->addWidget(m_workspace);
-    finish();
+    body()->addWidget(m_workspace, 1);
+    setTight();
     connect(&SheetDocument::live(), &SheetDocument::reloaded, this, [this] {
         const double z = SheetStateStore::instance().get(Autoplayer::instance().sheetId()).viewerZoom;
         m_workspace->roll()->setZoom(120.0 * z);

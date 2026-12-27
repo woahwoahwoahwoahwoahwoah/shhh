@@ -11,6 +11,25 @@
 #include <QVector>
 #include <optional>
 
+namespace Corner {
+inline constexpr double Frame = 12;
+inline constexpr double Card = 4;
+inline constexpr double Group = 2;
+inline constexpr double Field = 3;
+inline constexpr double Paper = 2;
+inline constexpr double Tag = 2;
+inline constexpr double Tip = 3;
+inline constexpr double Key = 4;
+inline constexpr double Check = 3;
+inline constexpr double Button = 7;
+inline constexpr double Trough = 7;
+inline constexpr double Thumb = 4;
+inline constexpr double Row = 5;
+inline constexpr double Menu = 8;
+inline constexpr double MenuRow = 5;
+inline constexpr double Popover = 9;
+}
+
 struct Palette {
     QString id;
     QString name;
@@ -56,6 +75,7 @@ struct ThemeFile {
 class Theme : public QObject {
     Q_OBJECT
 public:
+    static constexpr const char* kDefault = "onyx";
     static Theme& instance();
     static const Palette& p() { return instance().m_effective; }
     const Palette& base() const { return m_current; }
@@ -125,8 +145,11 @@ private:
 
 QColor mix(const QColor& a, const QColor& b, double t);
 QColor withAlpha(QColor c, double a);
+QColor readableOn(const QColor& fill);
 QColor fieldColor(const Palette& p);
 class QWidget;
 void applyNativeTitleBar(QWidget* window);
+bool inCompactWindow(const QWidget* w);
+double cornerFor(const QWidget* w, double usual, double compact);
 
 QFont uiFont(int px, QFont::Weight weight = QFont::Normal, bool display = false, double spacing = 0.0);

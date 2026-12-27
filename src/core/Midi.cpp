@@ -70,7 +70,7 @@ bool parse(const QByteArray& data, File* out, QString* error) {
         const int perFrame = division & 0xFF;
         f.smpte = true;
         f.division = std::max(1, (fps == 29 ? 30 : fps) * perFrame);
-        f.warnings << QStringLiteral("Timed in SMPTE frames; converted to real time");
+        f.warnings << QStringLiteral("Timed in SMPTE frames, converted to real time");
     } else {
         f.division = std::max(1, int(division));
     }
@@ -169,7 +169,7 @@ bool parse(const QByteArray& data, File* out, QString* error) {
         return a.tick != b.tick ? a.tick < b.tick : a.pitch < b.pitch;
     });
     if (f.tempos.size() > 1) f.warnings << QStringLiteral("%1 tempo changes, followed exactly").arg(f.tempos.size() - 1);
-    if (unclosed) f.warnings << QStringLiteral("%1 note%2 never ended; they last until the end of their track").arg(unclosed).arg(unclosed == 1 ? "" : "s");
+    if (unclosed) f.warnings << QStringLiteral("%1 note%2 never ended. They last until the end of their track").arg(unclosed).arg(unclosed == 1 ? "" : "s");
     if (controllers || bends) f.warnings << QStringLiteral("Pedal, controller and pitch-bend events are ignored (a piano game can't play them)");
     if (sysex) f.warnings << QStringLiteral("%1 system-exclusive message%2 ignored").arg(sysex).arg(sysex == 1 ? "" : "s");
     if (unknownChunks) f.warnings << QStringLiteral("%1 unknown chunk%2 skipped").arg(unknownChunks).arg(unknownChunks == 1 ? "" : "s");
@@ -321,6 +321,11 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     QJsonArray events;
     QString text;
     qint64 previousBar = -1;
+    const bool bars = o.lineBreakPerBar && (ticksPerBar > 0 || !o.barTicks.isEmpty());
+    auto barOf = [&](qint64 tick) -> qint64 {
+        if (!o.barTicks.isEmpty()) return std::upper_bound(o.barTicks.begin(), o.barTicks.end(), tick) - o.barTicks.begin();
+        return ticksPerBar > 0 ? tick / ticksPerBar : 0;
+    };
     for (int i = 0; i < moments.size();) {
         int to = i + 1;
         if (i == 0 || moments[i].us - moments[i - 1].us > runGap) to = runEnd(i);
@@ -357,11 +362,9 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
         }
         for (const QJsonValue& v : keyVelocities) ownVelocity |= v.toInt() != velocity;
         if (run) { token = QLatin1Char('{') + token + QLatin1Char('}'); ++c.runs; }
-        if (!text.isEmpty()) {
-            const qint64 bar = ticksPerBar > 0 ? first.tick / ticksPerBar : 0;
-            text += o.lineBreakPerBar && ticksPerBar > 0 && bar != previousBar ? QStringLiteral("\n") : QStringLiteral(" ");
-        }
-        previousBar = ticksPerBar > 0 ? first.tick / ticksPerBar : 0;
+        const qint64 bar = barOf(first.tick);
+        if (!text.isEmpty()) text += bars && bar != previousBar ? QStringLiteral("\n") : QStringLiteral(" ");
+        previousBar = bar;
         text += token;
         QJsonObject ev{{"t", double(first.us)}, {"d", double(std::max<qint64>(1000, end - first.us))}, {"v", velocity}, {"tick", double(first.tick)}};
         if (spread) ev["o"] = keyOffsets;
@@ -392,7 +395,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     if (c.folded) c.warnings << QStringLiteral("%1 note%2 outside %3 moved by octaves to fit").arg(c.folded).arg(c.folded == 1 ? "" : "s").arg(range);
     if (c.dropped) c.warnings << QStringLiteral("%1 note%2 outside %3 left out").arg(c.dropped).arg(c.dropped == 1 ? "" : "s").arg(range);
     if (beyond)
-        c.warnings << QStringLiteral("%1 note%2 beyond the game's 61 keys shown an octave in; MIDI output with 88 Keys on plays %3 where %4")
+        c.warnings << QStringLiteral("%1 note%2 beyond the game's 61 keys shown an octave in. MIDI output with 88 Keys on plays %3 where %4")
                           .arg(beyond).arg(beyond == 1 ? "" : "s").arg(beyond == 1 ? "it" : "them").arg(beyond == 1 ? "it is" : "they are");
     return c;
 }

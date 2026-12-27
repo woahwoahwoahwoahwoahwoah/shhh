@@ -48,7 +48,7 @@ protected:
         const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
         p.setBrush(withAlpha(t.accent, (0.035 + 0.12 * m_flash) * m_shown));
         p.setPen(QPen(withAlpha(t.accent, (0.45 + 0.4 * m_flash) * m_shown), 1.4, Qt::DashLine));
-        p.drawRoundedRect(r, 12, 12);
+        p.drawRoundedRect(r, Corner::Card, Corner::Card);
     }
     void mousePressEvent(QMouseEvent* e) override { e->accept(); }
     void mouseReleaseEvent(QMouseEvent* e) override { e->accept(); }
@@ -98,8 +98,8 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        Glass::instance().paint(p, this, r, 10, mix(t.panel, t.hover, 0.7 * m_hover), mix(t.border, t.borderStrong, m_hover), Glass::Layer::Card);
-        drawFocus(p, r, 10);
+        Glass::instance().paint(p, this, r, Corner::Card, mix(t.panel, t.hover, 0.7 * m_hover), mix(t.border, t.borderStrong, m_hover), Glass::Layer::Card);
+        drawFocus(p, r, Corner::Card);
         Icons::draw(p, m_icon, mix(t.text2, t.accent, m_hover), 16, (height() - 18) / 2.0, 18);
         const double x = 48, w = width() - x - 12;
         p.setFont(uiFont(13, QFont::Medium));

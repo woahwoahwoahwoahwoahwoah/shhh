@@ -2,12 +2,12 @@
 #include "core/audio/Transcription.h"
 #include "ui/components/Controls.h"
 #include "ui/Theme.h"
+#include "ui/components/Feedback.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QToolTip>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -159,7 +159,7 @@ void KeyboardView::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath frame;
-    frame.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
+    frame.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, Corner::Card);
     p.setClipPath(frame);
     p.fillRect(rect(), t.dark ? QColor(8, 9, 11) : QColor(28, 30, 34));
     if (m_image.isNull() || m_part.isEmpty()) {
@@ -276,7 +276,7 @@ void KeyboardView::paintEvent(QPaintEvent*) {
         tag.moveCenter({width() / 2.0, 26});
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(0, 0, 0, 190));
-        p.drawRoundedRect(tag, 8, 8);
+        p.drawRoundedRect(tag, Corner::Tag, Corner::Tag);
         p.setPen(Qt::white);
         p.drawText(tag, Qt::AlignCenter, text);
     }
@@ -476,7 +476,7 @@ bool KeyboardView::event(QEvent* e) {
         case Grip::Whole: text = say(hit.midi) + QStringLiteral("\nDrag to move the whole keyboard"); break;
         default: break;
         }
-        if (text.isEmpty()) QToolTip::hideText(); else QToolTip::showText(h->globalPos(), text, this);
+        showTip(this, h->globalPos(), text);
         return true;
     }
     return QWidget::event(e);

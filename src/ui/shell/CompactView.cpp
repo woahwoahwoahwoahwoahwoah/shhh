@@ -9,6 +9,7 @@
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
+#include "ui/components/FocusKeeper.h"
 #include "ui/components/MidiPanel.h"
 #include "ui/components/MidiTracksPanel.h"
 #include "ui/components/VelocityPanel.h"
@@ -233,7 +234,6 @@ CompactView::CompactView(QWidget* parent) : CompactPage(QStringLiteral("player")
 QWidget* CompactView::buildPlayer() {
     auto* card = new Card(QMargins(16, 12, 16, 10), false, 0);
     card->setObjectName("compactPlayer");
-    m_player = card;
     auto* c = card->body();
     auto* title = new ElidedLabel;
     title->setObjectName("compactTitle");
@@ -390,8 +390,6 @@ QWidget* CompactView::buildMidi() {
     return box;
 }
 
-bool CompactView::keepsFocusAway(const QPoint& at) const { return m_player->rect().contains(m_player->mapFrom(this, at)); }
-
 ::Panel* CompactView::section(const QString& key, const QString& title, const QString& description, QWidget* content) {
     const QString where = QStringLiteral("compact/playOpen");
     auto* p = new ::Panel({}, title, description);
@@ -423,8 +421,7 @@ bool CompactView::keepsFocusAway(const QPoint& at) const { return m_player->rect
 void CompactView::refreshMore() {
     if (!isVisible()) return;
     const auto& prefs = Preferences::instance();
-    static const char* const modes[] = {"The pedal key follows the music and lifts at each chord", "Notes stay down for as long as the pedal is down",
-                                        "The pedal stays down until playing stops"};
+    static const char* const modes[] = {"The pedal key follows the music and lifts at each chord", "The pedal stays down until playing stops"};
     m_sustain->setCheckedSilently(prefs.simulateSustain());
     m_sustainMore->setVisible(prefs.simulateSustain());
     m_sustainMode->setIndex(int(prefs.sustainMode()), false);
@@ -499,6 +496,7 @@ CompactWindow::CompactWindow(QWidget* owner)
     setAttribute(Qt::WA_QuitOnClose, false);
     setProperty("glassOwnBackdrop", true);
     setProperty("plainControls", true);
+    m_keeper = new FocusKeeper(this);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(kShadow, kShadow - 2, kShadow, kShadow);
     v->setSpacing(0);
@@ -657,6 +655,7 @@ void CompactWindow::present(const QRect& from, bool animate) {
     raise();
     activateWindow();
     setFocus(Qt::OtherFocusReason);
+    m_keeper->giveBackSoon(60);
     if (!fade) return;
     auto* in = new QPropertyAnimation(this, "windowOpacity", this);
     in->setObjectName(QStringLiteral("compactFade"));
@@ -717,10 +716,6 @@ bool CompactWindow::nativeEvent(const QByteArray& type, void* message, qintptr* 
     const MSG* msg = static_cast<MSG*>(message);
     if (msg->message == WM_WINDOWPOSCHANGED && isVisible() && !(reinterpret_cast<const WINDOWPOS*>(msg->lParam)->flags & SWP_NOZORDER))
         FloaterManager::instance().restack();
-    if (msg->message == WM_MOUSEACTIVATE && page()->keepsFocusAway(page()->mapFromGlobal(QCursor::pos()))) {
-        *result = MA_NOACTIVATE;
-        return true;
-    }
 #endif
     return QWidget::nativeEvent(type, message, result);
 }

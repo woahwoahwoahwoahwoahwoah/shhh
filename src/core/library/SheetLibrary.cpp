@@ -596,40 +596,10 @@ struct Ranked {
     int index;
     int score;
 };
-
-int scoreOf(const QByteArray& hay, const QList<QByteArray>& tokens, const QList<QByteArray>& starts, const QByteArray& joined, bool* all) {
-    qsizetype bar = hay.indexOf('|');
-    if (bar < 0) bar = hay.size();
-    int score = 0;
-    for (int i = 0; i < tokens.size(); ++i) {
-        const qsizetype at = hay.indexOf(tokens[i]);
-        if (at < 0) {
-            *all = false;
-            return 0;
-        }
-        if (at >= bar) {
-            score += hay.indexOf(starts[i], bar) >= 0 ? 6 : 4;
-            continue;
-        }
-        const qsizetype word = hay.indexOf(starts[i]);
-        if (word == 0) score += 40;
-        else if (word >= 0 && word < bar) score += 30;
-        else score += 18;
-    }
-    if (bar == joined.size() && hay.startsWith(joined)) score += 60;
-    *all = true;
-    return score;
-}
 }
 
 QVector<int> SheetLibrary::query(const Query& q) const {
-    QList<QByteArray> tokens, starts;
-    QByteArray joined = " ";
-    for (const QString& t : SheetExtract::fold(q.text).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-        tokens << t.toUtf8();
-        starts << ' ' + t.toUtf8();
-        joined += t.toUtf8() + ' ';
-    }
+    const SearchTerms terms(q.text);
     QHash<QString, int> rank;
     if (q.view == View::Favorites)
         for (int i = 0; i < m_favorites.size(); ++i) rank.insert(m_favorites[i], i);
@@ -649,9 +619,9 @@ QVector<int> SheetLibrary::query(const Query& q) const {
         if ((q.view == View::Favorites || q.view == View::Recent) && !rank.contains(e.id)) continue;
         if (q.view == View::Mine && mySheetFor(e.id).isEmpty()) continue;
         int score = 0;
-        if (!tokens.isEmpty()) {
+        if (!terms.empty()) {
             bool all = false;
-            score = scoreOf(e.haystack, tokens, starts, joined, &all);
+            score = terms.score(e.haystack, &all);
             if (!all) continue;
         }
         out.push_back({i, score});
@@ -690,7 +660,7 @@ QVector<int> SheetLibrary::query(const Query& q) const {
                 if (a.score != b.score) return a.score > b.score;
                 return rank.value(m_entries[a.index].id) < rank.value(m_entries[b.index].id);
             });
-        } else if (!tokens.isEmpty()) {
+        } else if (!terms.empty()) {
             std::sort(out.begin(), out.end(), [&](const Ranked& a, const Ranked& b) {
                 if (a.score != b.score) return a.score > b.score;
                 const int fa = formatRank(m_entries[a.index].format), fb = formatRank(m_entries[b.index].format);
@@ -893,7 +863,7 @@ QString SheetLibrary::addToMySheets(const QString& id, QString* error) {
         QStringList about;
         about << QStringLiteral("From “%1” on Trello%2: %3").arg(c.board, c.list.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.list), c.cardUrl);
         if (const QString t = SheetExtract::transposeText(c.extracted.transpose); !t.isEmpty())
-            about << t + QStringLiteral(": set your game's transpose to this; the keys are as written.");
+            about << t + QStringLiteral(": set your game's transpose to this. The keys are as written.");
         if (c.extracted.parentheses) about << QStringLiteral("Chords were written in ( ) on Trello and are in [ ] here.");
         if (!c.extracted.prose.isEmpty()) about << QString() << c.extracted.prose;
         meta.description = about.join(QLatin1Char('\n'));

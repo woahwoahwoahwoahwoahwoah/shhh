@@ -112,7 +112,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
         p.setBrush(Theme::p().hover);
-        p.drawRoundedRect(QRectF(rect()), 6, 6);
+        p.drawRoundedRect(QRectF(rect()), Corner::Row, Corner::Row);
     }
 private:
     int m_index;
@@ -179,7 +179,9 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(6);
-    auto* head = new QHBoxLayout;
+    m_head = new QWidget;
+    auto* head = new QHBoxLayout(m_head);
+    head->setContentsMargins(0, 0, 0, 0);
     head->setSpacing(6);
     head->addWidget(new IconView("list", 14, "2"), 0, Qt::AlignVCenter);
     head->addSpacing(2);
@@ -212,7 +214,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
                 toast(QStringLiteral("“%1” added to the queue").arg(name), "list");
             });
         }
-        if (sheets.isEmpty()) m.add("No sheets in your library yet", {}, {}, {})->setEnabled(false);
+        if (sheets.isEmpty()) m.addCaption("No sheets in your library yet");
         if (sheets.size() > 40) {
             m.addSeparator();
             m.add(QStringLiteral("All %1 sheets… (Add to queue in a sheet's menu)").arg(sheets.size()), "sheets", {}, [] { navigateTo("sheets"); });
@@ -227,7 +229,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
         toast("Queue cleared", "trash");
     });
     head->addWidget(m_clear);
-    v->addLayout(head);
+    v->addWidget(m_head);
 
     m_now = new QWidget;
     m_now->setObjectName("queueNow");
@@ -238,7 +240,7 @@ QueuePanel::QueuePanel(QWidget* parent) : QWidget(parent) {
     nh->setSpacing(4);
     auto* names = new QVBoxLayout;
     names->setSpacing(1);
-    auto* caption = makeLabel("NOW PLAYING", 10, QFont::DemiBold, "3", false, false, 0.8);
+    auto* caption = makeLabel("Now playing", 12, QFont::Medium, "3");
     names->addWidget(caption);
     m_nowName = makeLabel("", 13, QFont::Medium, "1");
     m_nowName->setObjectName("queueNowName");

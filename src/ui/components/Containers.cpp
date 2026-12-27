@@ -19,6 +19,8 @@ QColor toneColor(const char* tone) {
     if (qstrcmp(tone, "1") == 0) return t.text;
     if (qstrcmp(tone, "2") == 0) return t.text2;
     if (qstrcmp(tone, "accent") == 0) return t.accent;
+    if (qstrcmp(tone, "danger") == 0) return t.danger;
+    if (qstrcmp(tone, "warning") == 0) return t.warning;
     return t.text3;
 }
 }
@@ -30,7 +32,7 @@ IconView::IconView(const QString& icon, int size, const char* tone, QWidget* par
 
 void IconView::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    Icons::draw(p, m_icon, toneColor(m_tone), 0, 0, m_size, m_size <= 12 ? 1.8 : 1.6);
+    Icons::draw(p, m_icon, toneColor(m_tone), 0, (height() - m_size) / 2.0, m_size, m_size <= 12 ? 1.8 : 1.6);
 }
 
 Card::Card(QMargins padding, bool interactive, int spacing, QWidget* parent) : QFrame(parent), m_interactive(interactive) {
@@ -41,6 +43,42 @@ Card::Card(QMargins padding, bool interactive, int spacing, QWidget* parent) : Q
         m_tween = new Tween(this, [this](double v) { m_hover = v; emit hoverChanged(v); update(); }, 160);
         setCursor(Qt::PointingHandCursor);
     }
+}
+
+void headStrip(QPainter& p, const QRectF& r, double corner) {
+    const Palette& t = Theme::p();
+    const QColor fill = Glass::instance().active() ? withAlpha(t.bg, t.dark ? 0.32 : 0.38) : t.bg;
+    p.save();
+    p.setClipRect(r, Qt::IntersectClip);
+    if (corner > 0) roundRect(p, r.adjusted(0, 0, 0, 24), corner, fill);
+    else p.fillRect(r, fill);
+    p.fillRect(QRectF(r.left(), r.bottom() - 1, r.width(), 1), t.border);
+    p.restore();
+}
+
+QHBoxLayout* Card::addHead(const QString& title, int inset) {
+    if (m_head) {
+        m_headLabel->setText(title);
+        return m_headExtras;
+    }
+    m_head = new QWidget(this);
+    const QMargins inner = m_body->contentsMargins();
+    auto* row = new QHBoxLayout(m_head);
+    row->setContentsMargins(std::max({14, inner.left(), inset}) - 1, 0, 8, 0);
+    row->setSpacing(8);
+    m_headLabel = new SectionLabel(title, SectionLabel::Strip);
+    row->addWidget(m_headLabel, 0, Qt::AlignVCenter);
+    m_headExtras = new QHBoxLayout;
+    m_headExtras->setSpacing(4);
+    row->addLayout(m_headExtras, 1);
+    m_head->setGeometry(1, 1, std::max(0, width() - 2), kHead - 1);
+    m_body->setContentsMargins(inner.left(), inner.top() + kHead, inner.right(), inner.bottom());
+    return m_headExtras;
+}
+
+void Card::resizeEvent(QResizeEvent* e) {
+    QFrame::resizeEvent(e);
+    if (m_head) m_head->setGeometry(1, 1, std::max(0, width() - 2), kHead - 1);
 }
 
 void Card::enterEvent(QEnterEvent* e) {
@@ -69,12 +107,14 @@ void Card::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    Glass::instance().paint(p, this, r, 10, mix(t.panel, mix(t.panel, t.hover, 0.35), m_hover), QColor(), Glass::Layer::Card);
+    const double corner = cornerFor(this, Corner::Card, 10);
+    Glass::instance().paint(p, this, r, corner, mix(t.panel, mix(t.panel, t.hover, 0.35), m_hover), QColor(), Glass::Layer::Card);
+    if (m_head) headStrip(p, QRectF(1, 1, width() - 2, kHead), corner - 0.5);
     paintDecoration(p, r);
-    roundRect(p, r, 10, QColor(), mix(t.border, t.borderStrong, m_hover));
+    roundRect(p, r, corner, QColor(), mix(t.border, t.borderStrong, m_hover));
     if (t.edgeLight > 0) {
-        p.setClipRect(QRectF(0, 0, width(), 8));
-        roundRect(p, r, 10, QColor(), withAlpha(Qt::white, t.edgeLight + 0.03 * m_hover));
+        p.setClipRect(QRectF(0, 0, width(), cornerFor(this, 4, 8)));
+        roundRect(p, r, corner, QColor(), withAlpha(Qt::white, t.edgeLight + 0.03 * m_hover));
     }
 }
 
@@ -90,9 +130,9 @@ void ElidedLabel::paintEvent(QPaintEvent*) {
 
 bool ElidedLabel::elided() const { return fontMetrics().horizontalAdvance(text()) > width(); }
 
-SectionLabel::SectionLabel(const QString& text, QWidget* parent) : QLabel(text.toUpper(), parent) {
-    setFont(uiFont(11, QFont::DemiBold, false, 0.8));
-    setProperty("tone", "3");
+SectionLabel::SectionLabel(const QString& text, Level level, QWidget* parent) : QLabel(text, parent) {
+    setFont(level == Page ? uiFont(16, QFont::DemiBold, true, -0.1) : uiFont(level == Strip ? 13 : 12, QFont::DemiBold));
+    setProperty("tone", level == Caption ? "2" : "1");
 }
 
 Tag::Tag(const QString& text, Tone tone, bool dot, QWidget* parent) : QWidget(parent), m_tone(tone), m_dot(dot) {
@@ -120,8 +160,9 @@ void Tag::paintEvent(QPaintEvent*) {
     default: break;
     }
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    if (c.isValid()) roundRect(p, r, 5, withAlpha(c, t.dark ? 0.14 : 0.12));
-    else { c = t.text2; roundRect(p, r, 5, withAlpha(t.text, t.dark ? 0.08 : 0.06)); }
+    const double corner = cornerFor(this, Corner::Tag, 5);
+    if (c.isValid()) roundRect(p, r, corner, withAlpha(c, t.dark ? 0.14 : 0.12));
+    else { c = t.text2; roundRect(p, r, corner, withAlpha(t.text, t.dark ? 0.08 : 0.06)); }
     double x = 8;
     if (m_dot) {
         p.setPen(Qt::NoPen);
@@ -152,9 +193,9 @@ void Kbd::paintEvent(QPaintEvent*) {
     double x = 0.5;
     for (int i = 0; i < m_keys.size(); ++i) {
         const QRectF r(x, 0.5, m_widths[i] - 1, height() - 1);
-        roundRect(p, r, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
+        keyCap(p, r);
         p.setPen(t.text2);
-        p.drawText(r, Qt::AlignCenter, m_keys[i]);
+        p.drawText(r.adjusted(0, 0, 0, -2), Qt::AlignCenter, m_keys[i]);
         x += m_widths[i] + 3;
     }
 }
@@ -367,7 +408,8 @@ void OverlayScrollBar::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
     p.setBrush(withAlpha(Theme::p().text, 0.20 + 0.18 * m_wide));
-    p.drawRoundedRect(r, r.width() / 2, r.width() / 2);
+    const double corner = cornerFor(this, 1.5, r.width() / 2);
+    p.drawRoundedRect(r, corner, corner);
 }
 
 void OverlayScrollBar::enterEvent(QEnterEvent*) { m_tween->to(m_wide, 1.0); }
@@ -518,14 +560,16 @@ public:
         setFocusPolicy(Qt::TabFocus);
         auto* h = new QHBoxLayout(this);
         m_row = h;
-        h->setContentsMargins(16, 12, 12, 12);
-        h->setSpacing(12);
-        m_tile = new IconTile(icon, 32, 16);
-        h->addWidget(m_tile, 0, Qt::AlignVCenter);
+        h->setContentsMargins(17, 9, 10, 10);
+        h->setSpacing(10);
+        m_mark = new IconView(icon, 16, "2");
+        m_mark->setObjectName("panelIcon");
+        h->addWidget(m_mark, 0, Qt::AlignTop);
         auto* titles = new QVBoxLayout;
         titles->setSpacing(1);
-        m_name = makeLabel(title, 14, QFont::DemiBold, "1", true);
+        m_name = makeLabel(title, 13, QFont::DemiBold, "1", true);
         titles->addWidget(m_name);
+        m_mark->setFixedHeight(m_name->fontMetrics().height());
         if (!subtitle.isEmpty()) {
             m_sub = makeLabel(subtitle, 12, QFont::Normal, "3", true);
             titles->addWidget(m_sub);
@@ -538,12 +582,13 @@ public:
         h->addWidget(m_chevron, 0, Qt::AlignVCenter);
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     }
+    void setIcon(const QString& icon) { m_mark->setIcon(icon); }
     QHBoxLayout* extras() const { return m_extras; }
     void setDense(bool on) {
-        m_row->setContentsMargins(on ? 13 : 16, on ? 9 : 12, on ? 10 : 12, on ? 9 : 12);
-        m_row->setSpacing(on ? 9 : 12);
-        m_tile->setVisible(!on);
-        m_name->setFont(uiFont(on ? 13 : 14, QFont::DemiBold));
+        m_dense = on;
+        m_row->setContentsMargins(on ? 13 : 17, 9, 10, on ? 9 : 10);
+        m_row->setSpacing(on ? 9 : 10);
+        m_mark->setVisible(!on);
         if (m_sub) m_sub->setFont(uiFont(on ? 11 : 12));
         updateGeometry();
     }
@@ -568,14 +613,15 @@ protected:
         if (!m_chevron->isVisible()) return;
         QPainter p(this);
         begin(p);
-        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        if (!m_bare) roundRect(p, r, 8, withAlpha(Theme::p().hover, 0.55 * m_hover));
-        drawFocus(p, r, 8);
+        const QRectF r = m_dense ? QRectF(rect()).adjusted(2, 2, -2, -2) : QRectF(rect());
+        const double corner = m_dense ? 8 : Corner::Card;
+        if (!m_bare) roundRect(p, r, m_dense ? corner : corner - 1, withAlpha(Theme::p().hover, 0.55 * m_hover));
+        drawFocus(p, r, corner);
     }
 private:
-    bool m_bare = false;
+    bool m_bare = false, m_dense = false;
     QHBoxLayout* m_row;
-    QWidget* m_tile;
+    IconView* m_mark;
     QLabel* m_name;
     QLabel* m_sub = nullptr;
     QHBoxLayout* m_extras;
@@ -590,7 +636,7 @@ Panel::Panel(const QString& icon, const QString& title, const QString& subtitle,
     v->addWidget(m_header);
     m_content = new QWidget;
     m_body = new QVBoxLayout(m_content);
-    m_body->setContentsMargins(18, 2, 18, 16);
+    m_body->setContentsMargins(17, 4, 17, 14);
     m_body->setSpacing(2);
     v->addWidget(m_content);
     m_tween = new Tween(this, [this](double h) { m_content->setMaximumHeight(qRound(h)); }, 220);
@@ -606,8 +652,13 @@ void Panel::addHeaderWidget(QWidget* w) { m_header->extras()->addWidget(w, 0, Qt
 void Panel::setDense(bool on) {
     m_dense = on;
     m_header->setDense(on);
-    m_body->setContentsMargins(on ? 13 : 18, on ? 0 : 2, on ? 13 : 18, on ? 5 : 16);
+    m_body->setContentsMargins(on ? 13 : 17, on ? 0 : 4, on ? 13 : 17, on ? 5 : 14);
     m_body->setSpacing(on ? 0 : 2);
+}
+
+void Panel::setAiry() {
+    const QMargins m = m_body->contentsMargins();
+    m_body->setContentsMargins(m.left(), 14, m.right(), m.bottom());
 }
 
 void Panel::setBare(bool lined) {
@@ -618,7 +669,6 @@ void Panel::setBare(bool lined) {
     layout()->setContentsMargins(0, lined ? 1 : 0, 0, 0);
     m_body->setContentsMargins(0, 0, 0, 12);
 }
-
 
 void Panel::setCollapsible(bool on) {
     m_collapsible = on;
@@ -659,14 +709,28 @@ void Panel::paintEvent(QPaintEvent*) {
         return;
     }
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    Glass::instance().paint(p, this, r, 10, t.panel, t.border, Glass::Layer::Card);
+    if (m_dense) {
+        Glass::instance().paint(p, this, r, 10, t.panel, t.border, Glass::Layer::Card);
+        if (t.edgeLight > 0) {
+            p.setClipRect(QRectF(0, 0, width(), 8));
+            roundRect(p, r, 10, QColor(), withAlpha(Qt::white, t.edgeLight));
+            p.setClipping(false);
+        }
+        if (m_expanded && m_content->isVisible() && m_content->height() > 4)
+            p.fillRect(QRectF(14, m_header->geometry().bottom() + 0.5, width() - 28, 1), t.border);
+        return;
+    }
+    const bool open = m_content->isVisible() && m_content->height() > 0;
+    Glass::instance().paint(p, this, r, Corner::Card, t.panel, QColor(), Glass::Layer::Card);
+    const double strip = m_header->geometry().bottom() + 1;
+    if (open) headStrip(p, QRectF(1, 1, width() - 2, strip), Corner::Card - 0.5);
+    else roundRect(p, r, Corner::Card, Glass::instance().active() ? withAlpha(t.bg, t.dark ? 0.32 : 0.38) : t.bg);
+    roundRect(p, r, Corner::Card, QColor(), t.border);
     if (t.edgeLight > 0) {
-        p.setClipRect(QRectF(0, 0, width(), 8));
-        roundRect(p, r, 10, QColor(), withAlpha(Qt::white, t.edgeLight));
+        p.setClipRect(QRectF(0, 0, width(), 4));
+        roundRect(p, r, Corner::Card, QColor(), withAlpha(Qt::white, t.edgeLight));
         p.setClipping(false);
     }
-    if (m_expanded && m_content->isVisible() && m_content->height() > 4)
-        p.fillRect(QRectF(m_dense ? 14 : 16, m_header->geometry().bottom() + 0.5, width() - (m_dense ? 28 : 32), 1), t.border);
 }
 
 QString Help::tooltip(const QString& title) const {
@@ -871,6 +935,10 @@ void BriefRow::setBlocked(const QString& reason) {
 }
 
 void BriefRow::paintEvent(QPaintEvent*) {
+    int top = -1;
+    if (const auto* group = qobject_cast<const FieldGroup*>(parentWidget())) top = group->rowsTop();
+    else if (const auto* card = qobject_cast<const Card*>(parentWidget()); card && card->headLabel()) top = card->headBottom();
+    if (top >= 0 && y() <= top + 1) return;
     QPainter p(this);
     p.fillRect(QRectF(0, 0, width(), 1), Theme::p().border);
 }
@@ -888,10 +956,12 @@ BriefRow* RowBox::add(const QString& title, const QString& description, QWidget*
 
 FieldGroup::FieldGroup(const QString& title, const QString& icon, const QString& subtitle, QWidget* parent) : QFrame(parent) {
     auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(14, 11, 14, 3);
-    v->setSpacing(9);
-    m_head = new QHBoxLayout;
-    m_head->setContentsMargins(0, 0, 0, 0);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
+    m_strip = new QWidget;
+    m_strip->setObjectName("groupStrip");
+    m_head = new QHBoxLayout(m_strip);
+    m_head->setContentsMargins(kSide, subtitle.isEmpty() ? 3 : 8, kSide - 6, subtitle.isEmpty() ? 3 : 8);
     m_head->setSpacing(6);
     auto* words = new QVBoxLayout;
     words->setContentsMargins(0, 0, 0, 0);
@@ -912,15 +982,27 @@ FieldGroup::FieldGroup(const QString& title, const QString& icon, const QString&
         m_head->addLayout(mark);
     }
     m_head->addLayout(words, 1);
-    if (title.isEmpty()) m_title->hide();
-    else v->addLayout(m_head);
+    m_strip->setMinimumHeight(34);
+    v->addWidget(m_strip);
+    if (title.isEmpty()) {
+        m_title->hide();
+        m_strip->hide();
+    }
     m_body = new QVBoxLayout;
-    m_body->setContentsMargins(0, 0, 0, 0);
+    m_body->setContentsMargins(kSide, 1, kSide, 6);
     m_body->setSpacing(0);
     v->addLayout(m_body);
 }
 
 void FieldGroup::addHeaderWidget(QWidget* w) { m_head->addWidget(w, 0, Qt::AlignVCenter); }
+
+void FieldGroup::adoptHead(QWidget* w) {
+    if (auto* inner = w->layout()) inner->setContentsMargins(0, 0, 0, 0);
+    m_head->addWidget(w, 1);
+    m_strip->show();
+}
+
+int FieldGroup::rowsTop() const { return m_strip->isHidden() ? 0 : m_strip->geometry().bottom() + 1; }
 
 BriefRow* FieldGroup::addRow(const QString& title, const QString& description, QWidget* control, const QString& tip, bool under) {
     auto* row = new BriefRow(title, description, control, tip, under);
@@ -929,13 +1011,14 @@ BriefRow* FieldGroup::addRow(const QString& title, const QString& description, Q
 }
 
 void FieldGroup::addPlain(QWidget* w) {
+    m_body->addSpacing(10);
     m_body->addWidget(w);
-    m_body->addSpacing(9);
+    m_body->addSpacing(8);
 }
 
 QLabel* FieldGroup::addNote(const QString& text) {
     auto* note = makeLabel(text, 11, QFont::Normal, "3", true);
-    note->setContentsMargins(0, 0, 0, 9);
+    note->setContentsMargins(0, 0, 0, 8);
     m_body->addWidget(note);
     return note;
 }
@@ -947,7 +1030,6 @@ void FieldGroup::setSubtitle(const QString& text) {
 
 void FieldGroup::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const Palette& t = Theme::p();
-    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(Qt::black, t.dark ? 0.09 : 0.025), t.border);
+    if (!m_strip->isHidden()) headStrip(p, QRectF(0, 0, width(), rowsTop()));
+    if (y() > 0) p.fillRect(QRectF(0, 0, width(), 1), Theme::p().border);
 }

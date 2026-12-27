@@ -1,5 +1,6 @@
 #include "AudioReaderPage.h"
 #include "EngineChoice.h"
+#include "ListenBox.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
 #include "core/audio/Analysis.h"
@@ -34,7 +35,7 @@ QStringList keyNames() {
 
 AudioReaderPage::AudioReaderPage()
     : ReaderPage({QStringLiteral("audio"), QStringLiteral("Audio Reader"),
-                  QStringLiteral("A recording, or the sound of a video, heard note by note into MIDI and a shhh sheet. Everything is heard on this computer."),
+                  QStringLiteral("A recording, the sound of a video or whatever this PC is playing, heard note by note into a shhh sheet. Everything is heard on this computer."),
                   QStringLiteral("audio"), QStringLiteral("audioReader"), QStringLiteral("waveform"), QStringLiteral("recording"), false, Store::instance()}) {
     build();
 }
@@ -84,7 +85,10 @@ QWidget* AudioReaderPage::buildStart() {
         z->addWidget(m_engineLine);
         z->addStretch(1);
     }
-    v->addWidget(zone);
+    auto* sources = new ResponsiveRow(720, 16);
+    sources->box()->addWidget(zone, 5);
+    sources->box()->addWidget(new ListenBox, 3);
+    v->addWidget(sources);
 
     m_engines = new EngineChoice(QStringLiteral("audio"), false, m_settings.engine);
     connect(m_engines, &EngineChoice::changed, this, [this](Engine e) {
@@ -148,7 +152,7 @@ void AudioReaderPage::addFinding(QVBoxLayout* v) {
         connect(sustain, &Slider::valueChanged, this, [this](int v) { m_settings.sustain = v; });
         connect(sustain, &Slider::committed, this, save);
         row(&m_legacyRows, new ControlRow(QStringLiteral("Note endings"), QStringLiteral("How long a note lasts while it fades"), sustain,
-            Help{QStringLiteral("A piano note fades away; a note ends where it's heard too faintly."),
+            Help{QStringLiteral("A piano note fades away. A note ends where it's heard too faintly."),
                  QStringLiteral("End early: shorter notes, ended as they fade."),
                  QStringLiteral("Held long: notes last as long as anything of them is heard (with the pedal down, much longer)."), {}}));
         auto* shortest = new NumberField(30, 1000, m_settings.shortestMs, QStringLiteral(" ms"), 10);

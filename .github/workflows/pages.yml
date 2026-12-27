@@ -2,7 +2,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/pages.yml"]
+    paths: ["website/**", "docs/**", "update.md", "CMakeLists.txt", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Get the website
+      - name: Get the sources
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -26,12 +26,15 @@ jobs:
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
           git -c http.extraheader="$auth" fetch --depth 1 --filter=blob:none --no-tags origin "$GITHUB_SHA"
-          git sparse-checkout set website
+          git sparse-checkout set website docs src
           git -c http.extraheader="$auth" checkout -q --detach FETCH_HEAD
-          test -f website/index.html
+      - name: Build the pages
+        run: |
+          node website/build.mjs
+          test -f website/dist/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website
+          path: website/dist
       - id: deploy
         uses: actions/deploy-pages@v5

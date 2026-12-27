@@ -1,0 +1,32 @@
+.take { padding-top: clamp(3rem, 7vw, 6.5rem); align-items: end; }
+.take .told { grid-column: 2 / 18; }
+.take .lead { margin-top: 1.2rem; }
+.take .note { margin-top: 1.2rem; }
+.facts { grid-column: 21 / 36; margin: 0; border-bottom: 1px solid var(--line); }
+.facts div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); padding-block: 0.7rem 0.75rem; border-top: 1px solid var(--line); }
+.facts div[hidden] { display: none; }
+.facts dt { color: var(--text-3); font-weight: 400; }
+.facts dd { margin: 0; color: var(--text); }
+.facts .mono { font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.notes h3 { margin-top: 2.6rem; }
+.notes ul { margin: 0.9rem 0 0; padding: 0; list-style: none; }
+.notes li { padding: 0.65rem 0 0.7rem; border-top: 1px solid var(--line); max-width: 74ch; font-size: 1rem; line-height: 1.55; }
+.older { padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
+.older + p { margin-top: 1.4rem; }
+.older li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: 0.5rem 1rem; padding-block: 0.75rem; border-top: 1px solid var(--line); }
+.older time { color: var(--text-3); font-size: 0.9375rem; }
+.lost { padding-block: clamp(5rem, 14vw, 12rem) 2rem; }
+.lost > * { grid-column: 2 / 28; }
+.lost .lead { margin-top: 1.2rem; }
+.ways-on { display: flex; flex-wrap: wrap; gap: 0.8rem 2rem; margin-top: 2rem; max-width: none; }
+@media (max-width: 1100px) {
+  .take .told, .facts { grid-column: 2 / 36; }
+  .facts { margin-top: 2.5rem; }
+}
+@media (max-width: 860px) {
+  .download main .page.grid, .lost { padding-inline: 1.15rem; }
+  .download main .page.grid > *, .lost > * { grid-column: 1 / -1; }
+  .facts div { grid-template-columns: 7rem minmax(0, 1fr); }
+  .older li { grid-template-columns: 4rem minmax(0, 1fr); }
+  .older time { grid-column: 2; }
+}

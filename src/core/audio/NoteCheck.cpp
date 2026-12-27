@@ -626,7 +626,7 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
                     m_settled << m_notes[k].id;
                 }
                 f.title = QStringLiteral("%1 are probably one chord").arg(names.join(QStringLiteral(", ")));
-                f.why = together ? QStringLiteral("They're written %1 apart, which splits them in the sheet; in the recording they start within %2 of each other.")
+                f.why = together ? QStringLiteral("They're written %1 apart, which splits them in the sheet. In the recording they start within %2 of each other.")
                                        .arg(msText(spread), msText(std::max(0.001, last - first)))
                                  : QStringLiteral("They're written %1 apart, which splits them in the sheet: less than can be heard.").arg(msText(spread));
                 f.fix = QStringLiteral("Start them together");

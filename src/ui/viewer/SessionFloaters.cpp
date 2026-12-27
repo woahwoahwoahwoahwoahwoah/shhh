@@ -170,7 +170,7 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const double round = r.height() / 2;
+        const double round = Corner::Button * t.radius;
         const QColor away = t.dark ? QColor(Qt::black) : QColor(Qt::white);
         const QColor ink = m_filled ? t.onAccent : mix(t.accent, t.text, 0.3);
         if (m_filled) {
@@ -711,7 +711,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
     editToggle->setObjectName("currentSheetEdit");
     editToggle->setCheckable(true);
     editToggle->setFocusPolicy(Qt::NoFocus);
-    editToggle->setToolTip(QStringLiteral("Edit mode: change the sheet's notes here; Save writes them into the loaded sheet"));
+    editToggle->setToolTip(QStringLiteral("Edit mode: change the sheet's notes here. Save writes them into the loaded sheet"));
     head->addWidget(editToggle);
     body->addLayout(head);
     auto* progress = new QWidget;
@@ -748,8 +748,8 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
             p.setRenderHint(QPainter::Antialiasing);
             const Palette& t = Theme::p();
             const bool live = w->property("interactive").toBool(), editing = w->property("editing").toBool();
-            roundRect(p, QRectF(w->rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, t.dark ? mix(t.sheet, Qt::black, 0.18) : mix(t.sheet, t.raised, 0.5),
-                      editing ? withAlpha(t.warning, 0.6) : live ? withAlpha(t.accent, 0.55) : QColor());
+            roundRect(p, QRectF(w->rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Paper, t.dark ? mix(t.sheet, Qt::black, 0.18) : mix(t.sheet, t.raised, 0.5),
+                      editing ? withAlpha(t.warning, 0.6) : live ? withAlpha(t.accent, 0.55) : t.border);
             return false;
         }
     };
@@ -918,7 +918,7 @@ void buildCurrentSheetFloater(FloaterWindow* w, QVBoxLayout* body) {
                                : QStringLiteral("Interactive mode: notes can be selected and played from. Click the pointer button to go back to viewing."));
         modeTag->setVisible(on || view->interactive());
         editToggle->setToolTip(on ? QStringLiteral("Edit mode is on: click to go back to viewing (unsaved edits are asked about first)")
-                                  : QStringLiteral("Edit mode: change the sheet's notes here; Save writes them into the loaded sheet"));
+                                  : QStringLiteral("Edit mode: change the sheet's notes here. Save writes them into the loaded sheet"));
         w->setTakesKeyboard(on);
         if (!on) {
             editor->setProperty("dirty", false);

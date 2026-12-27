@@ -68,7 +68,7 @@ bool isNoteKey(quint32 vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk
 QString validate(quint32 vk) {
     if (vk == kNone) return QStringLiteral("No key was pressed");
     if (vk < 0x08 || vk == 0xFF) return QStringLiteral("Mouse buttons can't be used");
-    if (isModifier(vk)) return QStringLiteral("%1 is a modifier key; pick a regular key").arg(name(vk));
+    if (isModifier(vk)) return QStringLiteral("%1 is a modifier key. Pick a regular key").arg(name(vk));
     if (isNoteKey(vk)) return QStringLiteral("%1 plays a piano note, so it can't trigger playback").arg(name(vk));
 #ifdef Q_OS_WIN
     if (vk == VK_ESCAPE) return QStringLiteral("Esc is reserved for cancelling");

@@ -97,61 +97,71 @@ struct Autoplayer::Engine {
     QHash<quint32, QVector<Held>> noteHolds;
     QHash<quint32, QVector<quint64>> ties;
 
-    static constexpr int kLiftMs = 40, kRepedalGapMs = 120;
+    static constexpr int kLiftMs = 40, kRepedalGapMs = 120, kPedalWatchMs = 40, kPedalOwedMs = 120;
     struct Pedal {
-        bool session = false, down = false, opensChord = false;
+        bool session = false, always = false, down = false, opensChord = false, watched = false;
         qint64 lastUs = -1, ringUntilUs = 0, liftEndsUs = 0;
         quint64 repedal = 0;
-        QVector<quint64> held;
     } pedal;
-    bool pedalWanted() const {
-        return live.sustain && live.active && (live.mode != Mode::Natural || live.sustainMode == Preferences::SustainMode::Always);
+    bool pedalAlways() const { return live.sustainMode == Preferences::SustainMode::Always; }
+    bool pedalWanted() const { return live.sustain && live.active && (live.mode != Mode::Natural || pedalAlways()); }
+    bool pedalKeyWanted() const {
+        if (!pedal.session || !live.pedalVk || !route()) return false;
+        return pedalAlways() ? pedal.down : pedal.down != live.sustainInverted;
     }
     void pedalSync() {
-        const auto mode = live.sustainMode;
-        const bool key = pedal.session && (mode == Preferences::SustainMode::Always
-                                           || (mode == Preferences::SustainMode::Pedal ? pedal.down != live.sustainInverted : pedal.down));
-        const quint32 want = key ? live.pedalVk : 0;
+        const quint32 want = pedalKeyWanted() ? live.pedalVk : 0;
         if (sender.pedalKey() != want) sender.setPedal(want);
         if (MidiDevices* const midi = MidiDevices::made()) {
-            const bool ring = !pedal.session || mode == Preferences::SustainMode::Always || pedal.down;
+            const bool ring = !pedal.session || pedalAlways() || pedal.down;
             if (midi->pedal.exchange(ring) && !ring) midi->endSustain();
         }
+        pedalWatch();
     }
-    void pedalLetGo() {
-        const QVector<quint64> gens = std::exchange(pedal.held, {});
-        for (const quint64 gen : gens) sender.releaseHeld(gen);
+    void pedalWatch() {
+        const bool playing = pedal.session && live.pedalVk;
+        if (pedal.watched || (!playing && !sender.pedalOwed())) return;
+        pedal.watched = true;
+        const qint64 due = PlaybackThread::nowUs() + (playing ? kPedalWatchMs : kPedalOwedMs) * 1000LL;
+        PlaybackThread::instance().at(due, PlaybackThread::Release, [this] {
+            pedal.watched = false;
+            pedalSync();
+            sender.keepPedal();
+        });
     }
     void pedalLift() {
-        pedalLetGo();
         pedal.down = false;
         pedal.ringUntilUs = 0;
         pedalSync();
     }
+    void pedalRest() {
+        ++pedal.repedal;
+        pedal.lastUs = -1;
+        pedalLift();
+    }
     void pedalLive() {
-        const bool on = pedalWanted();
-        if (on && !pedal.session) {
-            pedal.session = true;
-            pedal.down = live.sustainMode == Preferences::SustainMode::Always;
+        const bool on = pedalWanted(), always = pedalAlways();
+        if (on != pedal.session) {
+            pedal.session = on;
+            pedal.down = on && live.mode == Mode::Natural;
             pedal.lastUs = -1;
             pedal.ringUntilUs = 0;
-        } else if (!on && pedal.session) {
-            pedalLetGo();
-            pedal.session = pedal.down = false;
-            pedal.lastUs = -1;
-            pedal.ringUntilUs = 0;
-        } else if (on && live.sustainMode != Preferences::SustainMode::Hold) {
-            pedalLetGo();
-            if (live.sustainMode == Preferences::SustainMode::Always) pedal.down = true;
+        } else if (on && always && !pedal.always && pedal.lastUs >= 0) {
+            pedal.down = true;
         }
+        pedal.always = always;
         pedalSync();
     }
     int pedalStrike(const QString& keys, int hold, const QVector<int>& each) {
-        if (!pedal.session || live.sustainMode == Preferences::SustainMode::Always) {
-            if (pedal.session) pedalSync();
+        if (!pedal.session) return hold;
+        const qint64 now = PlaybackThread::nowUs();
+        if (pedalAlways()) {
+            pedal.down = true;
+            pedal.lastUs = now;
+            pedal.opensChord = false;
+            pedalSync();
             return hold;
         }
-        const qint64 now = PlaybackThread::nowUs();
         const bool chord = std::exchange(pedal.opensChord, false) || keys.size() >= 2;
         if (pedal.down && chord && (pedal.lastUs < 0 || now - pedal.lastUs >= kRepedalGapMs * 1000LL)) {
             pedalLift();
@@ -162,7 +172,7 @@ struct Autoplayer::Engine {
                 pedal.down = true;
                 pedalSync();
             });
-            if (live.sustainMode == Preferences::SustainMode::Pedal && hold >= 0) hold = std::max(hold, kLiftMs + 25);
+            if (hold >= 0) hold = std::max(hold, kLiftMs + 25);
         } else if (now >= pedal.liftEndsUs) {
             pedal.down = true;
         }
@@ -172,16 +182,11 @@ struct Autoplayer::Engine {
         pedal.ringUntilUs = std::max(pedal.ringUntilUs, now + longest * 1000LL);
         const qint64 liftAt = pedal.ringUntilUs + qint64(std::max(1, live.sustainCutoffMs)) * 1000LL;
         PlaybackThread::instance().at(liftAt, PlaybackThread::Release, [this, liftAt] {
-            if (!pedal.session || !pedal.down || pedal.ringUntilUs + qint64(std::max(1, live.sustainCutoffMs)) * 1000LL > liftAt) return;
+            if (!pedal.session || !pedal.down || pedalAlways() || pedal.ringUntilUs + qint64(std::max(1, live.sustainCutoffMs)) * 1000LL > liftAt) return;
             pedalLift();
         });
         pedalSync();
         return hold;
-    }
-    bool pedalHolds() const { return pedal.session && live.sustainMode == Preferences::SustainMode::Hold; }
-    void pressHeld(const Stroke& k) {
-        quint64 gen = 0;
-        if (sender.press(k.keys, -1, &gen, {}, k.notes, k.vel) > 0) pedal.held << gen;
     }
 
     template <typename Add> void tell(Add add) {
@@ -224,13 +229,6 @@ struct Autoplayer::Engine {
                 noteHolds[holdVk].push_back(h);
                 ++held;
             }
-            return;
-        }
-        if (pedalHolds()) {
-            pressHeld(k);
-            for (int r = 1; r < strikes; ++r)
-                PlaybackThread::instance().at(now + r * (hold + 15) * 1000LL, PlaybackThread::Stroke,
-                                              [this, k] { if (route() && pedalHolds()) pressHeld(k); });
             return;
         }
         sender.press(keys, hold, nullptr, each, k.notes, k.vel);
@@ -344,7 +342,13 @@ struct Autoplayer::Engine {
         noteHolds.clear();
         ties.clear();
         held = 0;
-        sender.releaseAll();
+        pedalRest();
+        sender.releaseNotes();
+    }
+    void close() {
+        live = Live{};
+        pedalLive();
+        silence();
     }
 
     void letGo(quint32 vk) {

@@ -52,7 +52,7 @@ void PickRow::paintEvent(QPaintEvent*) {
     QPainter p(this);
     begin(p);
     const Palette& t = Theme::p();
-    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 7, withAlpha(t.hover, 0.85 * m_hover));
+    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), cornerFor(this, Corner::Row, 7), withAlpha(t.hover, 0.85 * m_hover));
     const int iconSize = 15;
     Icons::draw(p, m_icon, m_strong ? t.accent : mix(t.text3, t.text, m_hover), 8, (height() - iconSize) / 2.0, iconSize);
     const double x = 8 + iconSize + 9, w = width() - x - 8;
@@ -230,7 +230,7 @@ void LibraryList::showCount() {
     auto& lib = SheetLibrary::instance();
     if (m_refresh) {
         m_refresh->setIconName(lib.busy() ? "x" : "refresh");
-        m_refresh->setToolTip(lib.busy() ? "Stop reading the boards; what's read so far is kept" : "Check the Trello boards for new and changed sheets");
+        m_refresh->setToolTip(lib.busy() ? "Stop reading the boards. What's read so far is kept" : "Check the Trello boards for new and changed sheets");
     }
     const auto progress = lib.progress();
     const QString sheets = m_total == 1 ? QStringLiteral("1 sheet") : QStringLiteral("%1 sheets").arg(QLocale().toString(m_total));

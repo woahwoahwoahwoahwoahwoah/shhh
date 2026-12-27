@@ -132,6 +132,7 @@ struct Score {
     QVector<Tempo> tempos;
     QVector<Marking> markings;
     QVector<Issue> issues;
+    QVector<int> playOrder;
     int nextId = 1;
 
     bool isEmpty() const { return notes.isEmpty(); }

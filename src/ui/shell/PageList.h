@@ -17,6 +17,7 @@ inline const QVector<PageInfo>& pageList() {
         {"sheets", "Sheets", "sheets", "Library"},
         {"collections", "Collections", "layers", "Library"},
         {"midi", "MIDI Importer", "midi", "Transcribe"},
+        {"librescore", "LibreScore", "clef", "Transcribe"},
         {"transcribe", "PDF Transcriber", "transcribe", "Transcribe"},
         {"audio", "Audio Reader", "waveform", "Transcribe"},
         {"video", "Synthesia Video Reader", "film", "Transcribe"},

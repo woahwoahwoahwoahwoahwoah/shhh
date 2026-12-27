@@ -81,6 +81,8 @@ public:
     bool hasUnsavedEdits() const;
     std::function<void()> quit;
     std::function<bool()> confirmExit;
+    std::function<bool()> confirmRestart;
+    std::function<void(const QStringList&)> launch;
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -89,6 +91,9 @@ protected:
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
+    void restart(bool ask);
+    bool busyNow() const;
+    QString whatIsLost() const;
     void addPage(Page* page);
     void placeSidebar();
     void closeFloatingSidebar();

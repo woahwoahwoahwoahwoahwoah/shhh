@@ -124,9 +124,9 @@ void SheetPitchButton::openPanel() {
     auto sync = [this, syncs, note, back] {
         for (const auto& s : syncs) s();
         const bool fold = Preferences::instance().keepInRange();
-        note->setText(fold ? QStringLiteral("Every note moves; brackets, runs and spacing stay. Notes pushed past the keyboard move by octaves "
+        note->setText(fold ? QStringLiteral("Every note moves. Brackets, runs and spacing stay. Notes pushed past the keyboard move by octaves "
                                             "into range. Each step can be undone.")
-                           : QStringLiteral("Every note moves; brackets, runs and spacing stay. A step that would push a note past the "
+                           : QStringLiteral("Every note moves. Brackets, runs and spacing stay. A step that would push a note past the "
                                             "keyboard is off. Each step can be undone."));
         back->setEnabled(m_semis || m_octaves);
     };

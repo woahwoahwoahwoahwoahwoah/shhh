@@ -149,7 +149,7 @@ void RecordingPreview::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     const QRectF area = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    roundRect(p, area, 10, t.raised, t.border);
+    roundRect(p, area, Corner::Group, t.dark ? t.bg : t.raised, t.border);
     if (m_rec.notes.isEmpty() || m_rec.duration <= 0) {
         p.setPen(t.text3);
         p.setFont(uiFont(12));
@@ -266,7 +266,7 @@ RecordingReview::RecordingReview(const Recording& recording, bool isNew, QWidget
     sheetRow->addWidget(makeLabel(QStringLiteral("As a sheet, keys pressed within"), 12, QFont::Normal, "2"));
     m_chords = new Dropdown({"10 ms", "20 ms", "30 ms", "50 ms", "80 ms"}, QStringLiteral("%1 ms").arg(Paths::settings().value("recorder/chordWindowMs", 30).toInt()));
     m_chords->setDescriptions({"Only keys pressed together by shhh", "Very tight", "Chords you play by hand (recommended)", "Loose", "Very loose"});
-    m_chords->setToolTip(QStringLiteral("Keys pressed this close together become one [chord] in the sheet; each still plays at its own time"));
+    m_chords->setToolTip(QStringLiteral("Keys pressed this close together become one [chord] in the sheet. Each still plays at its own time"));
     connect(m_chords, &Dropdown::changed, this, [](const QString& v) { Paths::settings().setValue("recorder/chordWindowMs", v.split(' ').first().toInt()); });
     sheetRow->addWidget(m_chords);
     sheetRow->addWidget(makeLabel(QStringLiteral("are a chord"), 12, QFont::Normal, "2"));

@@ -144,7 +144,7 @@ void ReaderPage::build() {
     connect(m_playback, &Playback::failed, this, [this](const QString& why) {
         if (m_view == View::Setup) return;
         m_sourceMissing = true;
-        m_sourceNote->setText(say(QStringLiteral("%1. The notes can still be heard; to hear the recording, show shhh where it is.")).arg(why));
+        m_sourceNote->setText(say(QStringLiteral("%1. The notes can still be heard. To hear the recording, show shhh where it is.")).arg(why));
         m_sourceNote->show();
         m_locate->show();
         if (m_hear != Hear::Notes) setHear(Hear::Notes);
@@ -268,7 +268,7 @@ QWidget* ReaderPage::buildSettings() {
         th->addWidget(how);
         th->addWidget(bpm);
         beat->body()->addWidget(new ControlRow(QStringLiteral("Tempo"), QStringLiteral("Found in the music, or the one you know it has"), tempo,
-            Help{QStringLiteral("The tempo is found from how regularly notes start; then each beat is placed where the notes fall."),
+            Help{QStringLiteral("The tempo is found from how regularly notes start. Then each beat is placed where the notes fall."),
                  {}, QStringLiteral("Set it: when the tempo found is twice or half what you hear, or the music has no steady beat."), {}}));
         QStringList bars{QStringLiteral("Find it")};
         for (int n = 2; n <= 7; ++n) bars << QString::number(n);
@@ -286,7 +286,7 @@ QWidget* ReaderPage::buildSettings() {
         auto* saveMidi = new Toggle(m_settings.saveMidi);
         connect(saveMidi, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.saveMidi = on; save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Save a MIDI file"), say(QStringLiteral("Each recording read also as a .mid file, named after it")), saveMidi,
-            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the reading; export it from there when you want it."), {}, {}}));
+            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the reading. Export it from there when you want it."), {}, {}}));
         auto* folderRow = new QWidget;
         auto* fh = new QHBoxLayout(folderRow);
         fh->setContentsMargins(0, 0, 0, 0);
@@ -311,7 +311,7 @@ QWidget* ReaderPage::buildSettings() {
         connect(tempo, &SegmentedControl::changed, this, [this, save](int i) { m_settings.followBeat = i == 0; save(); schedulePreview(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("MIDI tempo"), QStringLiteral("How bars in the MIDI and the sheet line up with the music"), tempo,
             Help{QStringLiteral("Every note keeps its time as played either way."),
-                 QStringLiteral("One tempo: the MIDI has one steady tempo; bars drift when the playing speeds up or slows down."),
+                 QStringLiteral("One tempo: the MIDI has one steady tempo. Bars drift when the playing speeds up or slows down."),
                  QStringLiteral("Follow the beat: the tempo changes with every beat found, so every bar starts where it's heard."),
                  QStringLiteral("Without a steady beat, one tempo is used.")}));
         auto* keys = KeyRange::make(m_settings.keys);
@@ -523,7 +523,7 @@ void ReaderPage::onJobFinished(bool ok) {
         m_job->deleteLater();
         const int marked = m_t.count(Confidence::Medium) + m_t.count(Confidence::Low);
         if (m_t.notes.isEmpty()) notifyWarning(say(QStringLiteral("No notes were found in it. See About this recording for why")));
-        else if (marked > m_t.notes.size() / 3) notifyWarning(QStringLiteral("Found %1 notes; %2 are unsure and marked").arg(m_t.notes.size()).arg(marked));
+        else if (marked > m_t.notes.size() / 3) notifyWarning(QStringLiteral("Found %1 notes. %2 are unsure and marked").arg(m_t.notes.size()).arg(marked));
         else toast(marked ? QStringLiteral("Found %1 notes. The %2 to check are marked").arg(m_t.notes.size()).arg(marked)
                           : QStringLiteral("Found %1 notes").arg(m_t.notes.size()), m_kind.icon);
         if (m_check->automatic() && !m_t.notes.isEmpty()) if (QString err; !checkNotes(&err)) m_check->setProblem(err);
@@ -666,7 +666,7 @@ QWidget* ReaderPage::buildReview() {
 
     m_check = new CheckPanel(m_kind.prefix,
         say(QStringLiteral("Goes back to the recording and measures it: which keys' overtones really start at each moment, and when. It compares that with the notes "
-                       "to find missing notes, wrong pitches, starts that are off and chords that were split. It only suggests; you decide.")));
+                       "to find missing notes, wrong pitches, starts that are off and chords that were split. It only suggests. You decide.")));
     m_check->setAutomatic(Paths::settings().value(settingKey("autoCheck"), false).toBool());
     connect(m_check, &CheckPanel::automaticChanged, this, [this](bool on) { Paths::settings().setValue(settingKey("autoCheck"), on); });
     connect(m_check, &CheckPanel::check, this, [this] { QString err; if (!checkNotes(&err)) m_check->setProblem(err); });
@@ -986,7 +986,7 @@ QWidget* ReaderPage::buildInspector() {
         v->setContentsMargins(0, 0, 0, 0);
         v->setSpacing(8);
         v->addWidget(label(QStringLiteral("Check the notes"), 14, QFont::DemiBold));
-        v->addWidget(label(say(QStringLiteral("Click a note to see how surely it was found and correct it. Amber notes are worth a look; red ones "
+        v->addWidget(label(say(QStringLiteral("Click a note to see how surely it was found and correct it. Amber notes are worth a look. Red ones "
                                           "are probably wrong. Mark a section on the waveform and hear the recording and the notes together.")),
                            12, QFont::Normal, "2", true));
         m_toCheck = label({}, 12, QFont::DemiBold, "2");
@@ -1336,7 +1336,7 @@ void ReaderPage::deleteDoubtful() {
     if (!Library::confirm(this, QStringLiteral("Delete doubtful notes"),
                           QStringLiteral("Delete the %1 doubtful note%2?").arg(doubtful).arg(doubtful == 1 ? "" : "s"),
                           QStringLiteral("Only notes marked doubtful (red) go%1. Undo brings them back.")
-                              .arg(checked ? QStringLiteral("; the %1 you checked, changed or added stay").arg(checked) : QString()),
+                              .arg(checked ? QStringLiteral(", and the %1 you checked, changed or added stay").arg(checked) : QString()),
                           QStringLiteral("Delete them")))
         return;
     const int before = int(m_t.notes.size());
@@ -1861,7 +1861,7 @@ void ReaderPage::refreshInspector() {
         if (m_t.leftUnseen) left << QStringLiteral("%1 sound%2 whose key was seen unlit").arg(m_t.leftUnseen).arg(m_t.leftUnseen == 1 ? "" : "s");
         if (m_t.leftAttackless) left << QStringLiteral("%1 sound%2 without an attack").arg(m_t.leftAttackless).arg(m_t.leftAttackless == 1 ? "" : "s");
         if (m_t.heldAsOne)
-            lines << QStringLiteral("<b>Held notes</b>: %1 faint new start%2 on a key still sounding %3 kept as one held note; each such note says where, "
+            lines << QStringLiteral("<b>Held notes</b>: %1 faint new start%2 on a key still sounding %3 kept as one held note. Each such note says where, "
                                     "so you can split it there if the key was played again").arg(m_t.heldAsOne).arg(m_t.heldAsOne == 1 ? "" : "s")
                          .arg(m_t.heldAsOne == 1 ? "is" : "are");
         if (!left.isEmpty()) lines << QStringLiteral("<b>Left out</b>: %1 (see Finding notes)").arg(left.join(QStringLiteral(", ")));
@@ -2011,6 +2011,7 @@ void ReaderPage::updateSheetPreview() {
 QWidget* ReaderPage::buildHistory() {
     m_historyPanel = new ::Panel("history", say(QStringLiteral("Recordings read")), QStringLiteral("Open one to check it, export it or make it a sheet"));
     m_historyPanel->setObjectName(named("History"));
+    m_historyPanel->setAiry();
     m_historyClear = new Button(QStringLiteral("Clear"), "trash", Button::Ghost, true);
     m_historyClear->setObjectName(named("Clear"));
     m_historyClear->setToolTip(say(QStringLiteral("Delete every recording's reading in this list")));

@@ -117,6 +117,7 @@ Preferences::Preferences() {
     m_keepMidiPlaying = s.value("midi/keepPlaying", true).toBool();
     m_smartTranspose = s.value("pitch/smartTranspose", false).toBool();
     m_checkUpdates = s.value("updates/check", true).toBool();
+    m_installUpdates = s.value("updates/install", false).toBool();
     m_skippedUpdate = s.value("updates/skip").toString();
     m_onboarded = s.value("onboarding/done", s.contains("playback/mode")).toBool();
     m_historyOn = s.value("history/enabled", true).toBool();
@@ -223,6 +224,7 @@ void Preferences::save() {
     s.remove("midi/inputMinVelocity");
     s.remove("midi/inputGuardMs");
     s.setValue("updates/check", m_checkUpdates);
+    s.setValue("updates/install", m_installUpdates);
     s.setValue("updates/skip", m_skippedUpdate);
     s.setValue("onboarding/done", m_onboarded);
     s.setValue("history/enabled", m_historyOn);
@@ -473,28 +475,18 @@ void Preferences::setPedalKey(quint32 vk) {
     if (vk > 255) return;
     if (vk != m_pedalKey) { m_pedalKey = vk; save(); }
 }
-QString Preferences::sustainModeName(SustainMode m) {
-    switch (m) {
-    case SustainMode::Hold: return QStringLiteral("Hold");
-    case SustainMode::Always: return QStringLiteral("Always");
-    case SustainMode::Pedal: break;
-    }
-    return QStringLiteral("Pedal");
-}
-QString Preferences::sustainModeKey(SustainMode m) {
-    return m == SustainMode::Hold ? QStringLiteral("hold") : m == SustainMode::Always ? QStringLiteral("always") : QStringLiteral("pedal");
-}
+QString Preferences::sustainModeName(SustainMode m) { return m == SustainMode::Always ? QStringLiteral("Always") : QStringLiteral("Pedal"); }
+QString Preferences::sustainModeKey(SustainMode m) { return m == SustainMode::Always ? QStringLiteral("always") : QStringLiteral("pedal"); }
 Preferences::SustainMode Preferences::sustainModeFromKey(const QString& key) {
-    return key == QLatin1String("hold") ? SustainMode::Hold : key == QLatin1String("always") ? SustainMode::Always : SustainMode::Pedal;
+    return key == QLatin1String("always") ? SustainMode::Always : SustainMode::Pedal;
 }
-QStringList Preferences::sustainModeNames() {
-    return {sustainModeName(SustainMode::Pedal), sustainModeName(SustainMode::Hold), sustainModeName(SustainMode::Always)};
-}
+QStringList Preferences::sustainModeNames() { return {sustainModeName(SustainMode::Pedal), sustainModeName(SustainMode::Always)}; }
 void Preferences::setFullKeyboard(bool on) { if (on != m_fullKeyboard) { m_fullKeyboard = on; save(); } }
 void Preferences::setVelocity(const QJsonObject& v) { if (v != m_velocity) { m_velocity = v; save(); } }
 void Preferences::setKeepMidiPlaying(bool on) { if (on != m_keepMidiPlaying) { m_keepMidiPlaying = on; save(); } }
 void Preferences::setSmartTranspose(bool on) { if (on != m_smartTranspose) { m_smartTranspose = on; save(); } }
 void Preferences::setCheckUpdates(bool on) { if (on != m_checkUpdates) { m_checkUpdates = on; save(); } }
+void Preferences::setInstallUpdates(bool on) { if (on != m_installUpdates) { m_installUpdates = on; save(); } }
 void Preferences::setSkippedUpdate(const QString& version) { if (version != m_skippedUpdate) { m_skippedUpdate = version; save(); } }
 void Preferences::setOnboarded(bool on) { if (on != m_onboarded) { m_onboarded = on; save(); } }
 void Preferences::setHistoryEnabled(bool on) { if (on != m_historyOn) { m_historyOn = on; save(); } }
@@ -644,7 +636,7 @@ QString Preferences::createProfile(const QString& name, const PlaybackProfile& f
 
 bool Preferences::updateProfile(const PlaybackProfile& profile, QString* error) {
     PlaybackProfile* p = customProfile(profile.id);
-    if (!p) { if (error) *error = QStringLiteral("Built-in profiles can't be changed; duplicate one instead"); return false; }
+    if (!p) { if (error) *error = QStringLiteral("Built-in profiles can't be changed. Duplicate one instead"); return false; }
     PlaybackProfile clean = clampProfile(profile);
     if (clean.name.isEmpty()) { if (error) *error = QStringLiteral("Give the profile a name"); return false; }
     for (const auto& other : profiles())

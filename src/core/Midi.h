@@ -67,6 +67,7 @@ struct Options {
     static QString keyRangeText(int keys);
     int transpose = 0;
     bool lineBreakPerBar = true;
+    QVector<qint64> barTicks;
     Brackets brackets;
 };
 

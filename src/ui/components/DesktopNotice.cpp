@@ -138,22 +138,16 @@ void DesktopNotice::paintEvent(QPaintEvent*) {
         p.setPen(Qt::NoPen);
         for (int i = kShadow; i > 0; i -= 2) {
             p.setBrush(withAlpha(Qt::black, t.dark ? 0.045 : 0.02));
-            p.drawRoundedRect(body.adjusted(-i, -i + 3, i, i + 3), 12 + i, 12 + i);
+            p.drawRoundedRect(body.adjusted(-i, -i + 3, i, i + 3), Corner::Popover + i, Corner::Popover + i);
         }
-        Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 12, t.menu, mix(t.borderStrong, tone, 0.25), Glass::Layer::Floating);
+        Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Popover, t.menu, mix(t.borderStrong, tone, 0.25), Glass::Layer::Floating);
     } else {
         Glass::instance().paint(p, this, body, 0, t.menu, QColor(), Glass::Layer::Floating);
         p.setPen(mix(t.borderStrong, tone, 0.25));
         p.setBrush(Qt::NoBrush);
         p.drawRect(body.adjusted(0.5, 0.5, -0.5, -0.5));
     }
-    p.setPen(Qt::NoPen);
-    p.setBrush(tone);
-    p.drawRoundedRect(QRectF(body.left() + 5, body.top() + 12, 3, body.height() - 24), 1.5, 1.5);
-    const QPointF c(body.left() + 33, body.top() + kPad + 20);
-    p.setBrush(withAlpha(tone, 0.16));
-    p.drawEllipse(c, 15, 15);
-    Icons::draw(p, m_icon, tone, c.x() - 9, c.y() - 9, 18, 1.9);
+    Icons::draw(p, m_icon, tone, body.left() + 20, body.top() + kPad + 9, 22, 1.8);
     const double x = body.left() + kTextLeft, w = body.width() - kTextLeft - kTextRight;
     Logo::draw(p, QRectF(x - 3, body.top() + kPad - 1, kMark, kMark), t.text2);
     p.setFont(headFont());

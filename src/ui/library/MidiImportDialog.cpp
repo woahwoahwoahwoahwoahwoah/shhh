@@ -39,14 +39,14 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        roundRect(p, r, 7, withAlpha(t.hover, 0.7 * m_hover));
-        drawFocus(p, r, 7);
+        roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.7 * m_hover));
+        drawFocus(p, r, Corner::Row);
         const QRectF box(10, (height() - 18) / 2.0, 18, 18);
         if (isChecked()) {
-            roundRect(p, box, 5, t.accent);
+            roundRect(p, box, Corner::Check, t.accent);
             Icons::draw(p, "check", t.onAccent, box.left() + 2, box.top() + 2, 14, 2.2);
         } else {
-            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 5, t.panel, t.borderStrong);
+            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Check, t.panel, t.borderStrong);
         }
         p.setFont(uiFont(13, QFont::Medium));
         p.setPen(t.text);
@@ -159,7 +159,7 @@ void MidiImportView::build() {
     row->setSpacing(16);
     auto* left = new QVBoxLayout;
     left->setSpacing(6);
-    left->addWidget(new SectionLabel("Tracks"));
+    left->addWidget(new SectionLabel("Tracks", SectionLabel::Strip));
     auto* scroll = new QScrollArea;
     scroll->setFocusPolicy(Qt::ClickFocus);
     scroll->setWidgetResizable(true);
@@ -196,8 +196,8 @@ void MidiImportView::build() {
     tolerance->setSuffix(" ms");
     tolerance->setButtonSymbols(QAbstractSpinBox::NoButtons);
     tolerance->setFixedWidth(90);
-    tolerance->setToolTip("Notes that start within this time of each other become one [chord]; each key still plays at its own "
-                          "time from the file. Keep it small for fast music; a key struck again always starts a new note.");
+    tolerance->setToolTip("Notes that start within this time of each other become one [chord]. Each key still plays at its own "
+                          "time from the file. Keep it small for fast music. A key struck again always starts a new note.");
     connect(tolerance, &QSpinBox::valueChanged, this, [this](int value) { m_options.chordToleranceMs = value; reconvert(); });
     option("Chord window", tolerance);
     auto* keys = KeyRange::make(m_options.keys);
@@ -234,7 +234,7 @@ void MidiImportView::build() {
 
     auto* right = new QVBoxLayout;
     right->setSpacing(6);
-    right->addWidget(new SectionLabel("Preview"));
+    right->addWidget(new SectionLabel("Preview", SectionLabel::Strip));
     m_preview = new SheetEditor;
     m_preview->setObjectName("midiPreview");
     m_preview->setViewer(true);
@@ -252,7 +252,7 @@ void MidiImportView::build() {
     right->addWidget(m_warnings);
     row->addLayout(right, 3);
     v->addLayout(row, 1);
-    v->addWidget(new SectionLabel("Options"));
+    v->addWidget(new SectionLabel("Options", SectionLabel::Strip));
     v->addLayout(optionsRow);
 
     auto* nameRow = new QHBoxLayout;
@@ -264,7 +264,7 @@ void MidiImportView::build() {
     nameRow->addWidget(m_name, 1);
     v->addLayout(nameRow);
     auto* actions = new QHBoxLayout;
-    actions->addWidget(makeLabel("Timing, lengths and velocities stay with the sheet; Automatic playback follows them.", 12, QFont::Normal, "3", true), 1);
+    actions->addWidget(makeLabel("Timing, lengths and velocities stay with the sheet. Automatic playback follows them.", 12, QFont::Normal, "3", true), 1);
     m_cancel = new Button(m_cancelText, {}, Button::Ghost);
     m_cancel->setObjectName("midiCancel");
     connect(m_cancel, &QAbstractButton::clicked, this, &MidiImportView::cancelRequested);

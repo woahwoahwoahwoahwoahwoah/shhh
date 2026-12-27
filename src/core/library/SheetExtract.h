@@ -2,6 +2,16 @@
 #include <QString>
 #include <QStringList>
 
+class SearchTerms {
+public:
+    explicit SearchTerms(const QString& text);
+    bool empty() const { return m_words.isEmpty(); }
+    int score(const QByteArray& haystack, bool* all) const;
+private:
+    QList<QByteArray> m_words, m_starts;
+    QByteArray m_joined = " ";
+};
+
 namespace SheetExtract {
 
 enum class Format : quint8 { Text = 0, Problem = 1, Image = 2, Info = 3, Empty = 4 };

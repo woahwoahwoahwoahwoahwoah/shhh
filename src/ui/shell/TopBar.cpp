@@ -1,6 +1,8 @@
 #include "TopBar.h"
 #include "AboutDialog.h"
 #include "ControlPanel.h"
+#include "UpdateDialog.h"
+#include "core/update/Updater.h"
 #include "ui/Glass.h"
 
 #include <QPointer>
@@ -53,8 +55,8 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        fieldBody(p, r, 8, this, m_hover);
-        drawFocus(p, r, 8);
+        fieldBody(p, r, Corner::Field, this, m_hover);
+        drawFocus(p, r, Corner::Field);
         const bool iconOnly = width() < 96;
         Icons::draw(p, "search", mix(t.text3, t.text2, m_hover), iconOnly ? (width() - 16) / 2.0 : 11, (height() - 16) / 2.0, 16);
         if (iconOnly) return;
@@ -72,9 +74,9 @@ protected:
         double x = width() - 8 - w2;
         for (const auto& [k, w] : {std::pair{k2, w2}, std::pair{k1, w1}}) {
             const QRectF cap(x, (height() - 20) / 2.0, w, 20);
-            roundRect(p, cap, 5, withAlpha(t.text, t.dark ? 0.09 : 0.07));
+            keyCap(p, cap.adjusted(0.5, 0.5, -0.5, -0.5));
             p.setPen(t.text2);
-            p.drawText(cap, Qt::AlignCenter, k);
+            p.drawText(cap.adjusted(0, 0, 0, -2), Qt::AlignCenter, k);
             x -= w1 + 4;
         }
     }
@@ -114,6 +116,9 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     auto* rh = new QHBoxLayout(m_right);
     rh->setContentsMargins(0, 0, 0, 0);
     rh->setSpacing(4);
+    m_update = new UpdateButton;
+    rh->addWidget(m_update);
+    rh->addSpacing(4);
     rh->addWidget(m_recent);
     rh->addWidget(m_layouts);
     rh->addWidget(m_pin);
@@ -131,6 +136,10 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent) {
     m_search = new PaletteButton;
     m_search->setParent(this);
 
+    connect(&Updater::instance(), &Updater::changed, this, [this] {
+        layout()->activate();
+        positionSearch();
+    });
     connect(m_help, &QAbstractButton::clicked, this, &TopBar::helpMenu);
     connect(m_recent, &QAbstractButton::clicked, this, &TopBar::recentMenu);
     connect(m_layouts, &QAbstractButton::clicked, this, &TopBar::layoutMenu);
@@ -163,6 +172,7 @@ void TopBar::showEvent(QShowEvent* e) {
 }
 
 void TopBar::positionSearch() {
+    m_update->setBrief(width() < 720);
     const int leftEnd = m_left->geometry().right() + 32;
     const int rightStart = m_right->geometry().left() - 32;
     const int room = rightStart - leftEnd + 24;
@@ -177,12 +187,12 @@ void TopBar::recentMenu() {
     for (const SheetEntry& e : SheetStore::instance().all()) if (e.lastOpened.isValid()) recent << e;
     std::sort(recent.begin(), recent.end(), [](const SheetEntry& a, const SheetEntry& b) { return a.lastOpened > b.lastOpened; });
     Menu m(this);
-    auto* head = makeLabel("RECENT SHEETS", 11, QFont::DemiBold, "3", false, false, 0.8);
-    head->setContentsMargins(10, 6, 10, 4);
+    auto* head = makeLabel("Recent sheets", 12, QFont::DemiBold, "2");
+    head->setContentsMargins(8, 5, 8, 5);
     m.addWidget(head);
     if (recent.isEmpty()) {
         auto* none = makeLabel("Sheets you open show up here.", 12, QFont::Normal, "3");
-        none->setContentsMargins(10, 2, 10, 6);
+        none->setContentsMargins(8, 0, 8, 6);
         m.addWidget(none);
     }
     for (int i = 0; i < recent.size() && i < 10; ++i)
@@ -190,20 +200,20 @@ void TopBar::recentMenu() {
               [this, id = recent[i].id] { Library::loadIntoAutoplayer(id, this); });
     m.addSeparator();
     m.add("All sheets", "sheets", {}, [] { navigateTo("sheets"); });
-    m.setMinimumWidth(280);
+    m.setMinimumWidth(230);
     m.popupBelow(m_recent, true);
 }
 
 void TopBar::layoutMenu() {
     auto* win = qobject_cast<MainWindow*>(window());
     Menu m(this);
-    auto* head = makeLabel("LAYOUTS", 11, QFont::DemiBold, "3", false, false, 0.8);
-    head->setContentsMargins(10, 6, 10, 4);
+    auto* head = makeLabel("Layouts", 12, QFont::DemiBold, "2");
+    head->setContentsMargins(8, 5, 8, 5);
     m.addWidget(head);
     const auto& layouts = WorkspaceStore::instance().layouts();
     if (layouts.isEmpty()) {
         auto* none = makeLabel("Arrange the window and panels, then save it here.", 12, QFont::Normal, "3", true);
-        none->setContentsMargins(10, 2, 10, 6);
+        none->setContentsMargins(8, 0, 8, 6);
         m.addWidget(none);
     }
     for (const SavedLayout& l : layouts)
@@ -211,7 +221,7 @@ void TopBar::layoutMenu() {
     m.addSeparator();
     m.add("Save current layout…", "plus", {}, [win] { if (win) win->saveLayoutAs(); });
     m.add("Manage layouts", "gear", {}, [] { navigateTo("settings"); emit Bus::instance().revealSetting("workspace"); });
-    m.setMinimumWidth(280);
+    m.setMinimumWidth(230);
     m.popupBelow(m_layouts, true);
 }
 

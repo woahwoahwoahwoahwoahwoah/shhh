@@ -495,7 +495,7 @@ ImportResult SheetStore::importContent(const QByteArray& bytes, bool json, const
         if (pe.error != QJsonParseError::NoError) return fail(QStringLiteral("The file is damaged (%1)").arg(pe.errorString()));
         const QJsonObject o = doc.object();
         if (o.value("format").toString() != "shhh-sheet") return fail(QStringLiteral("Not a shhh sheet file"));
-        if (o.value("version").toInt(0) > 1) return fail(QStringLiteral("Made by a newer shhh; update to import it"));
+        if (o.value("version").toInt(0) > 1) return fail(QStringLiteral("Made by a newer shhh. Update to import it"));
         if (!o.value("text").isString()) return fail(QStringLiteral("The sheet has no notation"));
         text = o.value("text").toString();
         e.name = o.value("name").toString();
@@ -646,7 +646,7 @@ bool SheetStore::changeFolder(const QString& folderIn, bool move, QString* error
             if (!QFile::copy(from.filePath(rel), dst) || bytes(dst) != bytes(from.filePath(rel))) {
                 for (const QString& m : made) QFile::remove(m);
                 QFile::remove(dst);
-                return fail(QStringLiteral("Copying to %1 failed; your sheets stay where they were").arg(QDir::toNativeSeparators(target)));
+                return fail(QStringLiteral("Copying to %1 failed. Your sheets stay where they were").arg(QDir::toNativeSeparators(target)));
             }
             made << dst;
         }

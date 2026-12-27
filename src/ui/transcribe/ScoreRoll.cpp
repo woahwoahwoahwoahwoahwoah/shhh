@@ -1,6 +1,7 @@
 #include "ScoreRoll.h"
 #include "ui/components/Controls.h"
 #include "ui/Theme.h"
+#include "ui/components/Feedback.h"
 
 #include <QHelpEvent>
 #include <QKeyEvent>
@@ -339,12 +340,17 @@ bool ScoreRoll::event(QEvent* e) {
         const Note* n = id ? m_score->find(id) : nullptr;
         if (!n) { QToolTip::hideText(); e->ignore(); return true; }
         const Measure& meas = m_score->measures.value(n->measure);
+        if (m_plain) {
+            const int beat = int((n->offset * Frac(meas.beatType, 4)).value() + 1e-6) + 1;
+            showTip(this, h->globalPos(), QStringLiteral("<b>%1</b> · %2<br>Measure %3, beat %4").arg(n->name(), handName(n->hand), meas.number).arg(beat));
+            return true;
+        }
         QString text = QStringLiteral("<b>%1</b> · %2<br>Measure %3, beat %4 · %5").arg(n->name(), handName(n->hand), meas.number,
                                                                                       beatText(n->offset, meas.beatType), durationText(*n));
         text += QStringLiteral("<br>%1").arg(n->added ? QStringLiteral("Added by you") : n->edited ? QStringLiteral("Corrected by you")
                                                        : QStringLiteral("Reading: %1").arg(confidenceName(n->confidence).toLower()));
         for (const QString& d : n->doubts) text += QStringLiteral("<br>• %1").arg(d.toHtmlEscaped());
-        QToolTip::showText(h->globalPos(), text, this);
+        showTip(this, h->globalPos(), text);
         return true;
     }
     return QWidget::event(e);

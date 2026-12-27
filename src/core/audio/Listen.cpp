@@ -150,7 +150,7 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
         tell();
     });
     if (tooLong) {
-        *error = QStringLiteral("shhh reads recordings up to %1 long; this one is %2. Cut it into parts and read them one by one.")
+        *error = QStringLiteral("shhh reads recordings up to %1 long. This one is %2. Cut it into parts and read them one by one.")
                      .arg(clockText(kMaxSeconds), knownDuration > 0 ? clockText(knownDuration / 1000.0) : QStringLiteral("longer"));
         return false;
     }

@@ -60,7 +60,7 @@ GlassSection::GlassSection(QWidget* parent) : QWidget(parent) {
         auto* box = new QWidget;
         auto* bv = new QVBoxLayout(box);
         bv->setContentsMargins(20, 14, 20, 4);
-        bv->addWidget(makeLabel(text.toUpper(), 11, QFont::DemiBold, "3", false, false, 0.6));
+        bv->addWidget(new SectionLabel(text, SectionLabel::Caption));
         group->add(box);
         return box;
     };
@@ -195,7 +195,7 @@ GlassSection::GlassSection(QWidget* parent) : QWidget(parent) {
         m_fit = new SegmentedControl({"Fill", "Fit", "Center"}, int(s.fit));
         m_fit->setObjectName(named("glassFit"));
         m_fit->setAccessibleName("Picture size");
-        m_fit->setOptionTips({"Covers the window; what doesn't fit its shape is past the edges", "The whole picture shows, its own colors carried on around it",
+        m_fit->setOptionTips({"Covers the window. What doesn't fit its shape is past the edges", "The whole picture shows, its own colors carried on around it",
                               "At its own size in the middle, or smaller where the window is smaller"});
         connect(m_fit, &SegmentedControl::changed, this, [this](int i) {
             GlassSettings n = m_now;

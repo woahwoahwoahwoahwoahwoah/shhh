@@ -24,6 +24,7 @@
 #include "ui/pages/ThemeEditor.h"
 #include "ui/SyntaxColors.h"
 #include "ui/components/ColorPicker.h"
+#include "ui/components/FocusKeeper.h"
 #include "ui/components/Feedback.h"
 #include "ui/shell/MainWindow.h"
 #include "ui/shell/CommandPalette.h"
@@ -743,7 +744,7 @@ static void testServices(const QString& tmp) {
         th.reloadCustom();
         CHECK(th.find(id) && th.find(copy));
         CHECK(th.removeCustom(id));
-        CHECK(Theme::p().id == "midnight");
+        CHECK(Theme::p().id == Theme::kDefault && Theme::p().id == "onyx");
         CHECK(th.removeCustom(copy) && !th.removeCustom("midnight"));
     }
 
@@ -2622,6 +2623,7 @@ static void testPlayback() {
     ap.stop();
     prefs.setStartDelaySec(0);
     HumanizerStore::instance().removeAuto(autoId);
+    wait(80);
 
     prefs.setTargetMode(Preferences::TargetMode::Window);
     CHECK(!ap.start(&err));
@@ -3071,6 +3073,7 @@ static void watchForUnansweredDialogs() {
 #include "FeatureTests.inc"
 #include "ImprovementTests.inc"
 #include "UpdateTests.inc"
+#include "UpdaterTests.inc"
 #include "ReaderTests.inc"
 #include "MidiTests.inc"
 #include "LibraryTests.inc"
@@ -3095,6 +3098,8 @@ public:
 };
 
 #include "V070Tests.inc"
+#include "ListeningTests.inc"
+#include "ScoreTests.inc"
 
 template <typename T>
 static T* findByText(QWidget* root, const QString& text) {
@@ -3143,12 +3148,12 @@ static void testUi(const QString& tmp) {
     CHECK(navKeys == MainWindow::pageOrder());
     window.go("sheets", false);
     CHECK(window.sidebar()->active() == "sheets" && window.sidebar()->item("sheets")->isChecked());
-    CHECK_EQ(sectionNames(settings), (QStringList{"GENERAL", "NOTIFICATIONS", "BACKUPS", "EXTENSIONS", "ABOUT", "PLAYBACK HISTORY", "STARTUP", "SESSION", "LAYOUTS",
-                                                  "PLAYBACK PRESETS", "SETTINGS PER SHEET", "KEYS", "SHHH SHORTCUTS", "THEMES",
-                                                  "MOTION AND LAYOUT", "SYNTAX COLORS", "PLAYBACK PROFILES", "PLAYBACK", "HOLDING THE NOTE", "PLAY WITH ANY KEYS", "KEY REPEATER",
-                                                  "DETAIL", "NOTE CONFIGURATION", "VISUAL VIEWER", "VISUAL VIEWER PIANO", "PIANO KEYS", "FLOATING VIEWERS", "VISUAL VIEWER FLOATER", "EDITING"}));
-    if (sectionNames(settings).size() != 29) std::printf("  FAILINFO sections: %s\n", qPrintable(sectionNames(settings).join(", ")));
-    CHECK_EQ(sectionNames(themes), (QStringList{"THEMES", "MOTION AND LAYOUT", "SYNTAX COLORS"}));
+    CHECK_EQ(sectionNames(settings).join(", "), (QStringList{"General", "Notifications", "Updates", "Backups", "Extensions", "About", "Playback History", "Startup", "Session", "Layouts",
+                                                  "Playback presets", "Settings per sheet", "Keys", "shhh shortcuts", "Themes",
+                                                  "Motion and layout", "Syntax colors", "Playback profiles", "Playback", "Holding the note", "Play with any keys", "Key Repeater",
+                                                  "Detail", "Note Configuration", "Visual Viewer", "Visual Viewer piano", "Piano keys", "Floating viewers", "Visual Viewer floater", "Editing"}).join(", "));
+    if (sectionNames(settings).size() != 30) std::printf("  FAILINFO sections: %s\n", qPrintable(sectionNames(settings).join(", ")));
+    CHECK_EQ(sectionNames(themes).join(", "), QString("Themes, Motion and layout, Syntax colors"));
     CHECK(!settings->findChild<QWidget*>("glassSettings"));
     CHECK(themes && settings->isAncestorOf(themes) && settings->categoryOf(themes) == "appearance");
     CHECK(!window.page("themes") && !window.sidebar()->item("themes"));
@@ -3641,8 +3646,65 @@ static void testUi(const QString& tmp) {
     CHECK(formatColor(fullView, ap.sheet().events[0].start) == noteColor);
     for (int i = 0; i < 3; ++i) ap.advance();
     wait(450);
+    {
+        auto* edge = player->findChild<QWidget*>("fullEdge");
+        QWidget* viewer = fullView->parentWidget();
+        CHECK(edge && edge->isVisible() && edge->cursor().shape() == Qt::SizeVerCursor);
+        const QSize windowWas = window.size();
+        window.resize(windowWas.width(), 900);
+        wait(150);
+        CHECK(viewer->height() == 320 && player->fullHeight() == 320);
+        const int wide = fullView->width(), under = posLabel->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height();
+        const auto drag = [&](int by) {
+            const QPointF from(edge->width() / 2.0, 4);
+            const QPoint start = edge->mapToGlobal(from.toPoint());
+            const auto send = [&](QEvent::Type t, const QPoint& global, Qt::MouseButton b, Qt::MouseButtons bs) {
+                QMouseEvent m(t, edge->mapFromGlobal(QPointF(global)), QPointF(global), b, bs, Qt::NoModifier);
+                QApplication::sendEvent(edge, &m);
+            };
+            send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= 4; ++i) send(QEvent::MouseMove, start + QPoint(37 * i, by * i / 4), Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, start + QPoint(148, by), Qt::LeftButton, Qt::NoButton);
+            wait(30);
+        };
+        drag(40);
+        CHECK_EQ(viewer->height(), 360);
+        CHECK(fullView->width() == wide && viewer->width() == fullView->width());
+        CHECK_EQ(posLabel->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height(), under);
+        CHECK_EQ(onDisk("autoplayer/fullHeight").toInt(), 360);
+        drag(260);
+        const int room = std::clamp(player->viewport()->height() - 140, 320, 1000);
+        CHECK(viewer->height() >= std::min(620, room) && viewer->height() <= room);
+        CHECK(player->viewport()->rect().intersects(QRect(edge->mapTo(player->viewport(), QPoint()), edge->size())));
+        drag(-2000);
+        CHECK_EQ(viewer->height(), 140);
+        player->setFullHeight(5000);
+        wait(30);
+        const int most = viewer->height();
+        CHECK(most > 320 && most <= player->viewport()->height() && player->widget()->width() <= player->viewport()->width());
+        window.resize(windowWas.width(), 620);
+        wait(150);
+        CHECK(viewer->height() >= 320 && viewer->height() < most);
+        window.resize(windowWas.width(), 900);
+        wait(150);
+        CHECK_EQ(viewer->height(), most);
+        QMouseEvent twice(QEvent::MouseButtonDblClick, QPointF(4, 4), edge->mapToGlobal(QPointF(4, 4)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(edge, &twice);
+        wait(30);
+        CHECK(viewer->height() == 320 && onDisk("autoplayer/fullHeight").toInt() == 320);
+        for (int key : {Qt::Key_Down, Qt::Key_Down, Qt::Key_Up}) {
+            QKeyEvent k(QEvent::KeyPress, key, Qt::NoModifier);
+            QApplication::sendEvent(edge, &k);
+        }
+        CHECK_EQ(viewer->height(), 340);
+        player->setFullHeight(320);
+        CHECK(ap.position() == 3 && ap.active() && fullView->toPlainText() == ap.text());
+        window.resize(windowWas);
+        wait(120);
+    }
     player->setFullView(false);
     wait(400);
+    CHECK(!player->findChild<QWidget*>("fullEdge")->isVisible());
     CHECK(ap.position() == 3 && ap.active());
     startStop->click();
     CHECK(!ap.active() && ap.position() == 0);
@@ -3718,6 +3780,7 @@ static void testUi(const QString& tmp) {
 
     {
         auto& sc = SyntaxColors::instance();
+        Theme::instance().setTheme("midnight");
         CHECK(!sc.anyCustom());
         bool namesClean = true;
         for (int r = 0; r < int(SyntaxRole::Count); ++r)
@@ -4142,7 +4205,7 @@ static void testUi(const QString& tmp) {
             CHECK(Theme::instance().currentId() == id && SyntaxColors::instance().color(SyntaxRole::Note) == QColor("#ff3366"));
             CHECK(SyntaxColors::instance().overridesFor("midnight").value(int(SyntaxRole::Note)) != QColor("#ff3366"));
             CHECK(tp->deleteTheme(id, false));
-            CHECK(Theme::instance().currentId() == "midnight" && !Theme::instance().find(id) && SyntaxColors::instance().overridesFor(id).isEmpty());
+            CHECK(Theme::instance().currentId() == Theme::kDefault && !Theme::instance().find(id) && SyntaxColors::instance().overridesFor(id).isEmpty());
         }
     }
 
@@ -4369,7 +4432,7 @@ static void testUi(const QString& tmp) {
             const QString id = Theme::p().id;
             CHECK(tp->findChild<QWidget*>("theme-" + id) != nullptr);
             Theme::instance().removeCustom(id);
-            CHECK(Theme::p().id == "midnight");
+            CHECK(Theme::p().id == Theme::kDefault);
         }
     }
 
@@ -4539,7 +4602,7 @@ static void testUi(const QString& tmp) {
         auto* panel = player->findChild<QueuePanel*>("queuePanel");
         CHECK(panel && player->findChild<QWidget*>("queue-2") != nullptr);
         if (panel) {
-            CHECK(panel->findChild<QLabel*>("queueCount")->text().contains("3 up next"));
+            CHECK(panel->head()->findChild<QLabel*>("queueCount")->text().contains("3 up next"));
             auto* row0 = panel->findChild<QWidget*>("queue-0");
             CHECK(row0 && row0->findChild<QLabel*>("queueGrip") && row0->findChild<QAbstractButton*>("queueRemove"));
             CHECK(panel->findChild<QAbstractButton*>("queuePlay")->isEnabled() && !panel->findChild<QAbstractButton*>("queuePrevious")->isEnabled());
@@ -4564,16 +4627,16 @@ static void testUi(const QString& tmp) {
             }
             if (auto* x = panel->findChild<QWidget*>("queue-1")->findChild<QAbstractButton*>("queueRemove")) x->click();
             wait(20);
-            CHECK(ap.queue() == (QStringList{q1, q2}) && panel->findChild<QLabel*>("queueCount")->text().contains("2 up next"));
+            CHECK(ap.queue() == (QStringList{q1, q2}) && panel->head()->findChild<QLabel*>("queueCount")->text().contains("2 up next"));
             const QString before = ap.sheetId();
             panel->findChild<QAbstractButton*>("queuePlay")->click();
             wait(30);
             CHECK(ap.sheetId() == q1 && ap.queue() == QStringList{q2});
             auto* nowName = panel->findChild<QLabel*>("queueNowName");
-            CHECK(!panel->findChild<QWidget*>("queueNow")->isHidden() && nowName->text() == "Queue one");
+            CHECK(!panel->findChild<QWidget*>("queueNow")->isHidden() && nowName && nowName->text() == "Queue one");
             CHECK(panel->findChild<QLabel*>("queueNowState")->text().contains("note 1 of 1"));
             CHECK(panel->findChild<QAbstractButton*>("queuePrevious")->isEnabled());
-            auto* advance = panel->findChild<Toggle*>("queueAdvance");
+            auto* advance = panel->head()->findChild<Toggle*>("queueAdvance");
             CHECK(advance && advance->isChecked());
             if (advance) advance->click();
             CHECK(!ap.queueAdvances());
@@ -4585,7 +4648,7 @@ static void testUi(const QString& tmp) {
                 CHECK(ap.sheetId() == before && ap.queue() == (QStringList{q1, q2}));
             }
             ap.stop();
-            panel->findChild<QAbstractButton*>("queueClear")->click();
+            panel->head()->findChild<QAbstractButton*>("queueClear")->click();
             wait(20);
             CHECK(ap.queue().isEmpty() && !panel->findChild<QWidget*>("queue-0"));
         }
@@ -6756,6 +6819,11 @@ static void testKeyMap() {
 
 int main(int argc, char* argv[]) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc == 3 && qstrcmp(argv[1], "--updated-by") == 0) {
+        Update::sayUp(QByteArray(argv[2]).toUInt());
+        QThread::msleep(500);
+        return 0;
+    }
     QTemporaryDir tmp;
     const bool keepData = qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("samples") && !qEnvironmentVariable("SHHH_SAMPLES_DATA").isEmpty();
     qputenv("SHHH_DATA_DIR", keepData ? qgetenv("SHHH_SAMPLES_DATA") : tmp.filePath("data").toUtf8());
@@ -6837,6 +6905,22 @@ int main(int argc, char* argv[]) {
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("pace")) {
+        testPace();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("updater")) {
+        testUpdateFiles();
+        testUpdateWindow();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("updater-live")) {
+        testUpdateLive();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("library")) {
         testSheetExtract();
         testSheetLibraryCore(tmp.path());
@@ -6898,6 +6982,12 @@ int main(int argc, char* argv[]) {
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("compact")) {
+        testV070(tmp.path(), true);
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("lag")) {
         testLag();
         Autoplayer::instance().stop();
@@ -6912,6 +7002,18 @@ int main(int argc, char* argv[]) {
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("audio")) {
         testAudioCore(tmp.path());
         testAudioUi(tmp.path());
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("listening")) {
+        testListening(tmp.path());
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("scores")) {
+        testScoreReading(tmp.path());
+        testLibreScorePage(tmp.path());
+        testScoreSearch(tmp.path());
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -6983,10 +7085,16 @@ int main(int argc, char* argv[]) {
     testImprovementUi(tmp.path());
     testClippingAudit(tmp.path());
     testUpdate(tmp.path());
+    testUpdateFiles();
+    testUpdateWindow();
     testReaders(tmp.path());
     testMidiFeatures();
     testRelease(tmp.path());
     testV070(tmp.path());
+    testListening(tmp.path());
+    testScoreReading(tmp.path());
+    testLibreScorePage(tmp.path());
+    testScoreSearch(tmp.path());
     testLag();
 
     Autoplayer::instance().stop();

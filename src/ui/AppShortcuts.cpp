@@ -147,7 +147,7 @@ QString AppShortcuts::unusable(const QKeySequence& keys) {
                                              QKeySequence("Ctrl+A"), QKeySequence("Ctrl+Insert"), QKeySequence("Shift+Insert"),
                                              QKeySequence("Shift+Del")};
     for (const QKeySequence& t : text)
-        if (first(t) == c) return QStringLiteral("%1 copies, cuts, pastes or selects text; it keeps that job").arg(name);
+        if (first(t) == c) return QStringLiteral("%1 copies, cuts, pastes or selects text. It keeps that job").arg(name);
     const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F24;
     if (!(m & (Qt::ControlModifier | Qt::AltModifier)) && !function)
         return QStringLiteral("%1 would go off while you type: add Ctrl or Alt").arg(name);

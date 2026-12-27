@@ -1,6 +1,8 @@
 #include "TranscribeWidgets.h"
+#include "core/Bus.h"
 #include "ui/Icons.h"
 #include "ui/components/Controls.h"
+#include "ui/library/LibraryWidgets.h"
 #include "ui/Theme.h"
 #include "ui/Glass.h"
 
@@ -23,6 +25,22 @@ QLabel* label(const QString& text, int px, QFont::Weight weight, const char* ton
     l->setWordWrap(wrap);
     l->setTextInteractionFlags(Qt::NoTextInteraction);
     return l;
+}
+
+void addSheetButtons(QHBoxLayout* row, QWidget* owner, const std::function<QString()>& sheet, bool brief) {
+    auto* play = new Button(QStringLiteral("Play in Autoplayer"), "play", Button::Secondary, true);
+    auto* viewer = new Button(QStringLiteral("Visual Viewer"), "eye", Button::Secondary, true);
+    auto* sheets = new Button(QStringLiteral("Open in Sheets"), "sheets", Button::Secondary, true);
+    play->setToolTip(QStringLiteral("Load the sheet into the Autoplayer"));
+    viewer->setToolTip(QStringLiteral("See and edit its notes in the Visual Viewer"));
+    sheets->setToolTip(QStringLiteral("Open it in the Sheet Editor"));
+    QObject::connect(play, &QAbstractButton::clicked, owner, [owner, sheet] { Library::loadIntoAutoplayer(sheet(), owner); });
+    QObject::connect(viewer, &QAbstractButton::clicked, owner, [owner, sheet] { if (Library::loadIntoAutoplayer(sheet(), owner, false)) navigateTo("viewer"); });
+    QObject::connect(sheets, &QAbstractButton::clicked, owner, [sheet] { const QString id = sheet(); navigateTo("sheets"); emit Bus::instance().openSheet(id); });
+    if (brief) viewer->hide();
+    row->addWidget(play);
+    row->addWidget(viewer);
+    row->addWidget(sheets);
 }
 
 ClickLabel::ClickLabel(const QString& text, std::function<void()> onClick) : m_onClick(std::move(onClick)) {
@@ -58,10 +76,11 @@ void DropZone::paintEvent(QPaintEvent*) {
     QPen pen(m_hot ? t.accent : t.borderStrong, m_hot ? 2.0 : 1.4, Qt::DashLine);
     pen.setDashPattern({5, 4});
     p.setPen(pen);
-    p.drawRoundedRect(r, 14 * t.radius, 14 * t.radius);
+    const double corner = cornerFor(this, Corner::Card, 14) * t.radius;
+    p.drawRoundedRect(r, corner, corner);
 }
 
-ProgressLine::ProgressLine() { setFixedHeight(8); }
+ProgressLine::ProgressLine() { setFixedHeight(4); }
 void ProgressLine::setValue(double v) { m_value = std::clamp(v, 0.0, 1.0); update(); }
 void ProgressLine::setFailed(bool on) { m_failed = on; update(); }
 void ProgressLine::paintEvent(QPaintEvent*) {
@@ -71,10 +90,11 @@ void ProgressLine::paintEvent(QPaintEvent*) {
     const QRectF r(0, 0, width(), height());
     p.setPen(Qt::NoPen);
     p.setBrush(t.raised);
-    p.drawRoundedRect(r, 4, 4);
+    const double corner = cornerFor(this, 1, 4);
+    p.drawRoundedRect(r, corner, corner);
     if (m_value <= 0) return;
     p.setBrush(m_failed ? t.danger : t.accent);
-    p.drawRoundedRect(QRectF(0, 0, std::max(8.0, r.width() * m_value), r.height()), 4, 4);
+    p.drawRoundedRect(QRectF(0, 0, std::max(r.height(), r.width() * m_value), r.height()), corner, corner);
 }
 
 StageRow::StageRow(const QString& title) {

@@ -628,7 +628,7 @@ private:
                 f.sure = 0.5;
                 const QString name = nameOf(midi, s.measures[m].fifths);
                 f.title = QStringLiteral("%1 in %2 may be %3").arg(n.name(), where(m), name);
-                f.why = QStringLiteral("It sounds with %1, which has a sign before it; its own may have been missed.").arg(o.name());
+                f.why = QStringLiteral("It sounds with %1, which has a sign before it. Its own may have been missed.").arg(o.name());
                 f.fix = QStringLiteral("Change it to %1").arg(name);
                 Finding::Change c = change(n, Finding::Change::Do::Pitch);
                 c.midi = midi;

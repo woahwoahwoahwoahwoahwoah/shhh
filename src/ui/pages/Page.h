@@ -23,6 +23,7 @@ protected:
     PageHeader* header() const { return m_header; }
     void finish();
     void setCompact();
+    void setTight();
     void resizeEvent(QResizeEvent* e) override;
 
 private:

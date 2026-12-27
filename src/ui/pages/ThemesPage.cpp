@@ -50,49 +50,49 @@ protected:
         const Palette& m = m_pal;
         const bool selected = t.id == m.id;
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        Glass::instance().paint(p, this, r, 12, mix(t.panel, mix(t.panel, t.hover, 0.4), m_hover),
+        Glass::instance().paint(p, this, r, Corner::Card, mix(t.panel, mix(t.panel, t.hover, 0.4), m_hover),
                                 selected ? t.accent : mix(t.border, t.borderStrong, m_hover), Glass::Layer::Card);
-        if (selected) roundRect(p, r.adjusted(1, 1, -1, -1), 11, QColor(), withAlpha(t.accent, 0.35));
-        drawFocus(p, r, 12);
+        if (selected) roundRect(p, r.adjusted(1, 1, -1, -1), Corner::Card - 1, QColor(), withAlpha(t.accent, 0.35));
+        drawFocus(p, r, Corner::Card);
 
         const QRectF prev = r.adjusted(14, 14, -14, -62);
-        roundRect(p, prev, 8, m.bg, m.borderStrong);
+        roundRect(p, prev, Corner::Row, m.bg, m.borderStrong);
         const QRectF side(prev.left() + 8, prev.top() + 22, prev.width() * 0.22, prev.height() - 30);
         for (int i = 0; i < 4; ++i) {
             const QRectF item(side.left(), side.top() + i * 14, side.width() - 4, 9);
-            roundRect(p, item, 3, i == 0 ? m.raised : QColor());
+            roundRect(p, item, 2, i == 0 ? m.raised : QColor());
             p.fillRect(QRectF(item.left() + 4, item.center().y() - 1.5, 4, 3), i == 0 ? m.accent : m.text3);
             p.fillRect(QRectF(item.left() + 11, item.center().y() - 1, item.width() * 0.5, 2), i == 0 ? m.text : m.text3);
         }
         const QRectF sheet(side.right() + 6, prev.top() + 22, prev.right() - side.right() - 14, prev.height() - 30);
-        roundRect(p, sheet, 5, m.sheet, m.border);
+        roundRect(p, sheet, 4, m.sheet, m.border);
         p.fillRect(QRectF(sheet.left() + 8, sheet.top() + 8, sheet.width() * 0.35, 4), m.text);
         p.fillRect(QRectF(sheet.left() + 8, sheet.top() + 16, sheet.width() * 0.5, 2), m.text3);
         const double cw = (sheet.width() - 24) / 2;
         for (int i = 0; i < 2; ++i)
-            roundRect(p, QRectF(sheet.left() + 8 + i * (cw + 8), sheet.top() + 26, cw, sheet.height() - 34), 4, m.panel, m.border);
+            roundRect(p, QRectF(sheet.left() + 8 + i * (cw + 8), sheet.top() + 26, cw, sheet.height() - 34), 1.5, m.panel, m.border);
         roundRect(p, QRectF(sheet.right() - 30, sheet.top() + 6, 22, 9), 3, m.accent);
         Logo::draw(p, QRectF(prev.left() + 8, prev.top() + 5, 12, 12), m.accent);
-        roundRect(p, QRectF(prev.center().x() - 30, prev.top() + 6, 60, 10), 3, m.panel, m.border);
+        roundRect(p, QRectF(prev.center().x() - 30, prev.top() + 6, 60, 10), 1.5, m.panel, m.border);
         {
-            const QString badge = m.builtin() ? QStringLiteral("BUILT-IN") : m.custom() ? QStringLiteral("YOURS") : QStringLiteral("EXTENSION");
-            const QFont f = uiFont(9, QFont::DemiBold);
+            const QString badge = m.builtin() ? QStringLiteral("Built-in") : m.custom() ? QStringLiteral("Yours") : QStringLiteral("Extension");
+            const QFont f = uiFont(11, QFont::Medium);
             const double w = QFontMetricsF(f).horizontalAdvance(badge) + 12;
-            const QRectF chip(r.left() + 20, prev.bottom() - 24, w, 17);
-            roundRect(p, chip, 5, withAlpha(t.menu, 0.94), m.custom() ? withAlpha(t.accent, 0.5) : t.borderStrong);
+            const QRectF chip(r.left() + 20, prev.bottom() - 25, w, 19);
+            roundRect(p, chip, Corner::Tag, withAlpha(t.menu, 0.94), m.custom() ? withAlpha(t.accent, 0.5) : t.borderStrong);
             p.setFont(f);
             p.setPen(m.custom() ? t.accent : t.text2);
             p.drawText(chip, Qt::AlignCenter, badge);
-            if (m.builtin()) Icons::draw(p, "shield", t.text3, chip.right() + 5, chip.top() + 2, 13);
+            if (m.builtin()) Icons::draw(p, "shield", t.text3, chip.right() + 5, chip.top() + 3, 13);
         }
 
         p.setFont(uiFont(14, QFont::DemiBold));
         p.setPen(t.text);
-        p.drawText(QRectF(r.left() + 16, r.bottom() - 50, r.width() - 60, 20), Qt::AlignVCenter, m.name.toUpper());
+        p.drawText(QRectF(r.left() + 16, r.bottom() - 50, r.width() - 60, 20), Qt::AlignVCenter, m.name);
         p.setFont(uiFont(12));
         p.setPen(t.text3);
         p.drawText(QRectF(r.left() + 16, r.bottom() - 30, r.width() - 60, 18), Qt::AlignVCenter,
-                   m.blurb + (m.id == "midnight" ? "  ·  Default" : ""));
+                   m.blurb + (m.id == QLatin1String(Theme::kDefault) ? "  ·  Default" : ""));
         const QRectF mark(r.right() - 38, r.bottom() - 44, 22, 22);
         if (selected) {
             p.setPen(Qt::NoPen);
@@ -114,9 +114,9 @@ public:
     SyntaxColorsSection() {
         auto* sv = new QVBoxLayout(this);
         sv->setContentsMargins(0, 0, 0, 0);
-        sv->setSpacing(12);
-        sv->addWidget(new SectionLabel("Syntax colors"));
-        auto* card = new Card(QMargins(20, 18, 20, 18), false, 0);
+        sv->setSpacing(0);
+        auto* card = new Card(QMargins(20, 14, 20, 18), false, 0);
+        card->addHead("Syntax colors");
         auto* head = new QHBoxLayout;
         head->setSpacing(12);
         auto* intro = makeLabel("", 12, QFont::Normal, "3", true);
@@ -267,11 +267,10 @@ protected:
         QPen pen(mix(t.borderStrong, t.borderHover, m_hover), 1.2, Qt::DashLine);
         p.setPen(pen);
         p.setBrush(withAlpha(t.hover, 0.5 * m_hover));
-        p.drawRoundedRect(r, 12, 12);
-        drawFocus(p, r, 12);
+        p.drawRoundedRect(r, Corner::Card, Corner::Card);
+        drawFocus(p, r, Corner::Card);
         const QPointF c = r.center() - QPointF(0, 12);
-        roundRect(p, QRectF(c.x() - 18, c.y() - 18, 36, 36), 10, t.raised, t.borderStrong);
-        Icons::draw(p, "plus", mix(t.text2, t.accent, m_hover), c.x() - 9, c.y() - 9, 18, 1.8);
+        Icons::draw(p, "plus", mix(t.text2, t.accent, m_hover), c.x() - 12, c.y() - 12, 24, 1.6);
         p.setFont(uiFont(13, QFont::Medium));
         p.setPen(t.text);
         p.drawText(QRectF(r.left(), c.y() + 26, r.width(), 20), Qt::AlignCenter, "Create theme");
@@ -312,7 +311,7 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
     themeActions->setSpacing(8);
     auto* import = new Button("Import…", "upload", Button::Ghost, true);
     import->setObjectName("importTheme");
-    import->setToolTip("Add themes from .shhhtheme files; you can also drop them here");
+    import->setToolTip("Add themes from .shhhtheme files. You can also drop them here");
     connect(import, &QAbstractButton::clicked, this, [this] { importThemeFiles(); });
     themeActions->addWidget(import);
     auto* create = new Button("Create theme", "plus", Button::Secondary, true);
@@ -328,7 +327,7 @@ ThemesPage::ThemesPage(QWidget* parent) : QWidget(parent) {
         auto* h = new QHBoxLayout;
         h->addWidget(new IconView("upload", 18, "1"));
         h->addSpacing(8);
-        h->addWidget(makeLabel("Drop .shhhtheme files to import them. Each is checked first; nothing is replaced without asking.",
+        h->addWidget(makeLabel("Drop .shhhtheme files to import them. Each is checked first. Nothing is replaced without asking.",
                                13, QFont::Medium, "1", true), 1);
         drop->body()->addLayout(h);
     }
@@ -477,7 +476,7 @@ bool ThemesPage::deleteTheme(const QString& id, bool ask) {
     const QString name = p->name;
     if (ask && !Library::confirm(this, "Delete theme", QStringLiteral("Delete the theme “%1”?").arg(name),
                                  QStringLiteral("This can't be undone. Export it first to keep a copy.%1")
-                                     .arg(Theme::instance().currentId() == id ? QStringLiteral(" It's the theme in use: shhh switches to Midnight.") : QString()),
+                                     .arg(Theme::instance().currentId() == id ? QStringLiteral(" It's the theme in use, so shhh switches to Onyx.") : QString()),
                                  "Delete"))
         return false;
     if (creatorOpen() && m_editor->editingId() == id) closeCreator();

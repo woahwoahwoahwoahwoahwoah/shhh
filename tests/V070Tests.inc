@@ -7,7 +7,7 @@
 #include <QProcess>
 
 static void testSustainModes() {
-    section("Sustain: Pedal, Hold and Always press the pedal key, Inverted turns it around, nothing stays down");
+    section("Sustain: Pedal and Always hold the pedal key while the target is in front, Inverted turns it around, nothing stays down");
     auto& ap = Autoplayer::instance();
     auto& prefs = Preferences::instance();
     auto& sender = KeySender::instance();
@@ -15,8 +15,9 @@ static void testSustainModes() {
     sender.simulate = true;
     ap.allowSelfTarget = true;
     CHECK(prefs.sustainMode() == Preferences::SustainMode::Pedal && !prefs.sustainInverted() && prefs.pedalKey() == Keys::kSpace);
-    CHECK(Preferences::sustainModeNames() == (QStringList{"Pedal", "Hold", "Always"}));
-    CHECK(Preferences::sustainModeFromKey("hold") == Preferences::SustainMode::Hold && Preferences::sustainModeFromKey("nonsense") == Preferences::SustainMode::Pedal);
+    CHECK(Preferences::sustainModeNames() == (QStringList{"Pedal", "Always"}));
+    CHECK(Preferences::sustainModeFromKey("hold") == Preferences::SustainMode::Pedal && Preferences::sustainModeFromKey("nonsense") == Preferences::SustainMode::Pedal);
+    CHECK(Preferences::sustainModeFromKey("always") == Preferences::SustainMode::Always);
     QString err;
     const QString id = SheetStore::instance().create("Sustain modes", "t y u [tu] o p a s", &err);
     CHECK(ap.loadSheet(id, &err));
@@ -53,8 +54,9 @@ static void testSustainModes() {
     end();
 
     begin(Preferences::SustainMode::Always, false);
+    CHECK(waitUntil([&] { return sender.pedalHeld.load() && ap.position() >= 1; }, 2000));
     sender.flush();
-    CHECK(sender.pedalHeld.load() && sender.pedalLog == QStringList{"down"});
+    CHECK(sender.pedalLog == QStringList{"down"});
     CHECK(waitUntil([&] { return ap.position() >= 5; }, 4000));
     sender.flush();
     CHECK(sender.pedalHeld.load() && sender.pedalLog == QStringList{"down"});
@@ -62,12 +64,29 @@ static void testSustainModes() {
     CHECK(waitUntil([&] { return !sender.pedalHeld.load(); }, 1000));
     end();
 
-    prefs.setSustainCutoffMs(300);
-    begin(Preferences::SustainMode::Hold, false);
-    CHECK(waitUntil([&] { return sender.keysDown() >= 2; }, 3000));
-    CHECK(sender.pedalHeld.load());
+    std::atomic<bool> inFront{true};
+    ap.testTargetFocused = [&] { return inFront.load(); };
+    prefs.setKeepMidiPlaying(false);
+    ap.setMode(Autoplayer::Mode::Manual);
+    begin(Preferences::SustainMode::Always, false);
+    wait(120);
+    CHECK(!sender.pedalHeld.load());
+    KeyListener::instance().consume(prefs.keys(Preferences::Action::Trigger).value(0), 0, true, false);
+    KeyListener::instance().act(prefs.keys(Preferences::Action::Trigger).value(0), true, false);
+    CHECK(waitUntil([&] { return sender.pedalHeld.load(); }, 1000));
+    KeyListener::instance().act(prefs.keys(Preferences::Action::Trigger).value(0), false, false);
+    wait(150);
+    CHECK(sender.pedalHeld.load() && ap.active());
+    inFront = false;
+    CHECK(waitUntil([&] { return !sender.pedalHeld.load(); }, 1000));
+    CHECK(ap.active());
+    inFront = true;
+    CHECK(waitUntil([&] { return sender.pedalHeld.load(); }, 1000));
     end();
-    CHECK(sender.keysDown() == 0);
+    ap.testTargetFocused = nullptr;
+    prefs.setKeepMidiPlaying(true);
+    ap.setMode(Autoplayer::Mode::Automatic);
+    prefs.setSustainCutoffMs(300);
 
     begin(Preferences::SustainMode::Pedal, false);
     CHECK(waitUntil([&] { return sender.pedalHeld.load(); }, 2000));
@@ -77,11 +96,11 @@ static void testSustainModes() {
 
     prefs.setPedalKey(0x78);
     begin(Preferences::SustainMode::Always, false);
-    sender.flush();
-    CHECK(sender.pedalHeld.load() && sender.pedalKey() == 0x78u);
+    CHECK(waitUntil([&] { return sender.pedalHeld.load(); }, 2000) && sender.pedalKey() == 0x78u);
     end();
     prefs.setPedalKey(0);
     begin(Preferences::SustainMode::Always, false);
+    CHECK(waitUntil([&] { return ap.position() >= 2; }, 3000));
     sender.flush();
     CHECK(!sender.pedalHeld.load() && sender.pedalLog.isEmpty());
     end();
@@ -99,16 +118,19 @@ static void testSustainModes() {
     end();
     ap.setMode(Autoplayer::Mode::Automatic);
 
-    prefs.setSustainMode(Preferences::SustainMode::Hold);
+    prefs.setSustainMode(Preferences::SustainMode::Always);
     prefs.setSustainInverted(true);
     prefs.setPedalKey(0x79);
-    const QJsonObject saved = Config::capture();
-    CHECK(saved.value("sustainMode").toString() == "hold" && saved.value("sustainInverted").toBool() && saved.value("pedalKey").toInt() == 0x79);
+    QJsonObject saved = Config::capture();
+    CHECK(saved.value("sustainMode").toString() == "always" && saved.value("sustainInverted").toBool() && saved.value("pedalKey").toInt() == 0x79);
     prefs.setSustainMode(Preferences::SustainMode::Pedal);
     prefs.setSustainInverted(false);
     prefs.setPedalKey(Keys::kSpace);
     Config::apply(saved);
-    CHECK(prefs.sustainMode() == Preferences::SustainMode::Hold && prefs.sustainInverted() && prefs.pedalKey() == 0x79u);
+    CHECK(prefs.sustainMode() == Preferences::SustainMode::Always && prefs.sustainInverted() && prefs.pedalKey() == 0x79u);
+    saved["sustainMode"] = "hold";
+    Config::apply(saved);
+    CHECK(prefs.sustainMode() == Preferences::SustainMode::Pedal);
     prefs.setSustainMode(Preferences::SustainMode::Pedal);
     prefs.setSustainInverted(false);
     prefs.setPedalKey(Keys::kSpace);
@@ -808,10 +830,11 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         CHECK(prefs.simulateSustain() && kind->isVisible() && kind->options() == Preferences::sustainModeNames());
         checkFits(view, "play with sustain");
         shootWidget(cw, "tab_player_sustain");
-        kind->setIndex(2);
+        kind->setIndex(1);
         CHECK(prefs.sustainMode() == Preferences::SustainMode::Always);
-        prefs.setSustainMode(Preferences::SustainMode::Hold);
-        CHECK(kind->index() == 1 && view->findChild<QLabel*>("compactSustainText")->text() == "Notes stay down for as long as the pedal is down");
+        CHECK(view->findChild<QLabel*>("compactSustainText")->text() == "The pedal stays down until playing stops");
+        prefs.setSustainMode(Preferences::SustainMode::Pedal);
+        CHECK(kind->index() == 0 && view->findChild<QLabel*>("compactSustainText")->text() == "The pedal key follows the music and lifts at each chord");
         clickButton(full);
         clickButton(smart);
         CHECK(prefs.fullKeyboard() == !wide && prefs.smartTranspose() == !clever);
@@ -1103,82 +1126,269 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
     noNetwork();
 }
 
+static void typeKey(QWidget* into, int key, const QString& text = {}) {
+    for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent e(type, key, Qt::NoModifier, text);
+        QApplication::sendEvent(into, &e);
+    }
+}
+
 static void testCompactFocus(MainWindow& window) {
-    section("Compact window: Start gives the focus back to the window underneath, and the player never takes it");
+    section("Compact window: its controls leave the keyboard with the window underneath, typing borrows it, and the pedal key is held there");
     auto& ap = Autoplayer::instance();
     auto& prefs = Preferences::instance();
+    auto& sender = KeySender::instance();
+    const QString log = QDir::temp().filePath(QStringLiteral("shhh-focus-%1.txt").arg(QCoreApplication::applicationPid()));
+    QFile::remove(log);
     QProcess other;
     other.start("powershell", {"-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                               "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'shhh focus target'; "
-                               "$f.Width = 420; $f.Height = 300; $f.StartPosition = 'CenterScreen'; $f.Add_Shown({ $f.Activate() }); "
-                               "[Windows.Forms.Application]::Run($f)"});
+                               QStringLiteral("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'shhh focus target'; "
+                                              "$f.Width = 420; $f.Height = 300; $f.StartPosition = 'CenterScreen'; $f.KeyPreview = $true; "
+                                              "$f.Add_KeyDown({ [IO.File]::AppendAllText('%1', 'down ' + [int]$_.KeyCode + ' ') }); "
+                                              "$f.Add_KeyUp({ [IO.File]::AppendAllText('%1', 'up ' + [int]$_.KeyCode + ' ') }); "
+                                              "$g = New-Object Windows.Forms.Form; $g.Text = 'shhh overlay'; $g.TopMost = $true; $g.StartPosition = 'Manual'; "
+                                              "$g.SetBounds(20, 20, 200, 120); $g.Show(); "
+                                              "$f.Add_Shown({ $f.Activate() }); [Windows.Forms.Application]::Run($f)").arg(QDir::toNativeSeparators(log))});
     auto target = [] {
         for (const WindowInfo& w : Windows::list()) if (w.title == "shhh focus target") return w;
         return WindowInfo{};
     };
-    QString err;
-    const QString id = SheetStore::instance().create("Focus sheet", "t y u i o p a s d f t y u i o p a s d f", &err);
+    auto heard = [&] {
+        QFile f(log);
+        return f.open(QIODevice::ReadOnly) ? QString::fromLatin1(f.readAll()) : QString();
+    };
+    auto there = [] { return Windows::foreground().title == "shhh focus target"; };
+    QString err, notes;
+    for (int i = 0; i < 60; ++i) notes += QStringLiteral("t y u i o p ");
+    const QString id = SheetStore::instance().create("Focus sheet", notes, &err);
     CHECK(ap.loadSheet(id, &err));
     const auto mode = ap.mode();
     const auto where = prefs.targetMode();
     const QString exe = prefs.targetExe(), title = prefs.targetTitle();
-    const bool countdown = prefs.autoScheduling(), self = ap.allowSelfTarget;
+    const bool countdown = prefs.autoScheduling(), self = ap.allowSelfTarget, simulated = sender.simulate;
+    const bool sustained = prefs.simulateSustain(), resumes = prefs.autoResume(), noDoubles = prefs.noDoubles();
+    const auto sustainMode = prefs.sustainMode();
+    const quint32 pedal = prefs.pedalKey();
+    const int transpose = prefs.transpose(), speedWas = prefs.speedPercent();
     ap.allowSelfTarget = false;
     prefs.setTargetMode(Preferences::TargetMode::SystemWide);
     prefs.setAutoScheduling(false);
+    prefs.setSimulateSustain(false);
     ap.setMode(Autoplayer::Mode::Automatic);
     window.setCompact(true, false);
     CompactWindow* cw = window.compactWindow();
+    cw->showPage("player");
     auto* play = cw->findChild<Button*>("compactPlay");
     auto* speed = cw->findChild<SliderField*>("compactSpeed");
-    CHECK(play && speed);
-    if (play && speed) {
-        auto at = [&](QWidget* w) { return w->mapTo(cw->view(), w->rect().center()); };
-        CHECK(cw->view()->keepsFocusAway(at(play)) && !cw->view()->keepsFocusAway(at(speed)));
-    }
+    auto* shift = cw->findChild<NumberField*>("compactTranspose");
+    auto* doubles = cw->findChild<Toggle*>("compactNoDoubles");
+    auto* column = cw->findChild<QScrollArea*>("compactPlayScroll");
+    CHECK(play && speed && shift && doubles && column);
     const HWND own = reinterpret_cast<HWND>(cw->winId());
-    auto comeForward = [&] {
-        const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), mine = GetCurrentThreadId();
-        const bool joined = front && front != mine && AttachThreadInput(mine, front, TRUE);
-        SetForegroundWindow(own);
-        cw->activateWindow();
-        if (joined) AttachThreadInput(mine, front, FALSE);
-        return waitUntil([&] { return GetForegroundWindow() == own; }, 1500);
+    auto settles = [](HWND h) {
+        return waitUntil([&] { return GetForegroundWindow() == h; }, 1500) && !waitUntil([&] { return GetForegroundWindow() != h; }, 300);
     };
-    if (play && speed) {
-        auto asked = [&](QWidget* w) {
-            const QPoint was = QCursor::pos();
-            QCursor::setPos(w->mapToGlobal(w->rect().center()));
-            const LRESULT r = SendMessageW(own, WM_MOUSEACTIVATE, WPARAM(own), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
-            QCursor::setPos(was);
-            return r;
-        };
-        CHECK(asked(play) == MA_NOACTIVATE);
-        CHECK(asked(speed) != MA_NOACTIVATE);
-    }
-    if (play && waitUntil([&] { return target().handle != 0; }, 15000)) {
+    auto comeForward = [&] {
+        for (int go = 0; go < 5; ++go) {
+            const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), mine = GetCurrentThreadId();
+            const bool joined = front && front != mine && AttachThreadInput(mine, front, TRUE);
+            SetForegroundWindow(own);
+            cw->activateWindow();
+            if (joined) AttachThreadInput(mine, front, FALSE);
+            if (settles(own)) return true;
+        }
+        return false;
+    };
+    auto comeOverTarget = [&] {
+        if (!comeForward()) return false;
+        const HWND under = reinterpret_cast<HWND>(target().handle);
+        SetForegroundWindow(under);
+        settles(under);
+        return comeForward();
+    };
+    for (HWND h : {own})
+        for (UINT button : {WM_LBUTTONDOWN, WM_RBUTTONDOWN})
+            CHECK(SendMessageW(h, WM_MOUSEACTIVATE, WPARAM(h), MAKELPARAM(HTCLIENT, button)) == MA_NOACTIVATE);
+    const auto style = [&](LONG_PTR bit) { return bool(GetWindowLongPtrW(own, GWL_EXSTYLE) & bit); };
+    CHECK(style(WS_EX_NOACTIVATE) && style(WS_EX_APPWINDOW) && !style(WS_EX_TOOLWINDOW));
+    bool kept = true;
+    auto press = [&](const QPoint& at, HWND expected, bool twice = false) {
+        const HWND front = GetForegroundWindow();
+        const QPoint was = QCursor::pos();
+        QCursor::setPos(at);
+        wait(30);
+        POINT real{};
+        GetCursorPos(&real);
+        const HWND under = GetAncestor(WindowFromPoint(real), GA_ROOT);
+        const double k = cw->devicePixelRatioF();
+        const bool safe = under == expected && std::abs(real.x - at.x() * k) < 4 && std::abs(real.y - at.y() * k) < 4;
+        if (safe) {
+            const int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const int across = std::max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1), down = std::max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1);
+            QVector<INPUT> clicks;
+            for (int i = 0; i < (twice ? 2 : 1); ++i)
+                for (const DWORD button : {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP}) {
+                    INPUT in{};
+                    in.type = INPUT_MOUSE;
+                    in.mi.dx = LONG(std::lround((real.x - left) * 65535.0 / across));
+                    in.mi.dy = LONG(std::lround((real.y - top) * 65535.0 / down));
+                    in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | button;
+                    clicks << in;
+                }
+            SendInput(UINT(clicks.size()), clicks.data(), sizeof(INPUT));
+        }
+        kept = true;
+        for (int i = 0; i < 16; ++i) {
+            kept &= GetForegroundWindow() == front;
+            wait(10);
+        }
+        QCursor::setPos(was);
+        return safe;
+    };
+    auto pressOn = [&](QWidget* w, bool twice = false) {
+        if (column->widget()->isAncestorOf(w)) column->ensureWidgetVisible(w, 0, 40);
+        wait(60);
+        return press(w->mapToGlobal(w->rect().center()), reinterpret_cast<HWND>(w->window()->winId()), twice);
+    };
+    if (play && speed && shift && doubles && column && waitUntil([&] { return target().handle != 0; }, 15000)) {
         wait(300);
-        if (comeForward()) {
+        if (comeOverTarget()) {
             CHECK(Windows::behind(quintptr(own)).title == "shhh focus target");
+            if (Windows::behind(quintptr(own)).title != "shhh focus target") std::printf("  FAILINFO in between: %s\n", qPrintable(Windows::behind(quintptr(own)).exe));
             clickButton(play);
-            CHECK(Windows::foreground().title == "shhh focus target" && ap.active());
+            CHECK(there() && ap.active());
+            if (!there()) std::printf("  FAILINFO in front: %s\n", qPrintable(Windows::foreground().exe));
             CHECK(waitUntil([&] { return ap.position() >= 2; }, 4000) && ap.active());
             CHECK(cw->isVisible() && bool(GetWindowLongPtrW(own, GWL_EXSTYLE) & WS_EX_TOPMOST));
-            clickButton(play);
-            CHECK(ap.paused() && Windows::foreground().title == "shhh focus target");
+
+            const QList<IconButton*> steppers = shift->findChildren<IconButton*>();
+            CHECK(steppers.size() == 2);
+            if (there() && steppers.size() == 2 && pressOn(steppers[1])) {
+                CHECK(kept && prefs.transpose() == transpose + 1 && there() && ap.active());
+                const int at = ap.position();
+                CHECK(waitUntil([&] { return ap.position() >= at + 2; }, 3000) && ap.active());
+                CHECK(pressOn(steppers[0]) && kept && prefs.transpose() == transpose && there() && ap.active());
+                CHECK(pressOn(doubles) && kept && prefs.noDoubles() != noDoubles && there() && ap.active());
+                CHECK(pressOn(speed->slider()) && kept && there() && ap.active());
+                prefs.setAutoResume(true);
+                for (QWidget* over : {static_cast<QWidget*>(cw), static_cast<QWidget*>(&window)}) {
+                    int asked = 0;
+                    const auto once = QObject::connect(doubles, &QAbstractButton::clicked, cw, [&] {
+                        if (asked++) return;
+                        QTimer::singleShot(400, cw, [] {
+                            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                            CHECK(dialog && GetForegroundWindow() == reinterpret_cast<HWND>(dialog->winId()));
+                            if (dialog) dialog->reject();
+                        });
+                        CHECK(!Library::askText(over, "Focus", "Name", "x"));
+                    });
+                    CHECK(pressOn(doubles) && asked == 1);
+                    QObject::disconnect(once);
+                    CHECK(waitUntil([&] { return there(); }, 1500) && style(WS_EX_NOACTIVATE));
+                    CHECK(waitUntil([&] { return ap.active(); }, 3000));
+                    int separate = 0;
+                    for (const QWidget* w : over->findChildren<QWidget*>()) separate += !w->isWindow() && w->testAttribute(Qt::WA_NativeWindow);
+                    CHECK_EQ(separate, 0);
+                }
+                prefs.setAutoResume(resumes);
+                cw->showPage("library");
+                wait(120);
+                auto* sort = cw->page()->findChild<Dropdown*>();
+                auto* search = cw->page()->findChild<QLineEdit*>();
+                CHECK(sort && search);
+                if (sort) {
+                    QTimer::singleShot(260, cw, [&] {
+                        QWidget* menu = QApplication::activePopupWidget();
+                        CHECK(menu && there() && !QGuiApplication::focusWindow());
+                        if (!menu) return;
+                        const HWND h = reinterpret_cast<HWND>(menu->winId());
+                        CHECK(SendMessageW(h, WM_MOUSEACTIVATE, WPARAM(h), MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)) == MA_NOACTIVATE);
+                        RECT r{};
+                        const HWND t = reinterpret_cast<HWND>(target().handle);
+                        GetWindowRect(t, &r);
+                        const double k = cw->devicePixelRatioF();
+                        if (!press(QPoint(int((r.left + 60) / k), int((r.bottom - 40) / k)), t)) menu->close();
+                    });
+                    CHECK(pressOn(sort) && kept);
+                    CHECK(waitUntil([] { return !QApplication::activePopupWidget(); }, 1500) && there());
+                    const QString order = sort->current();
+                    QTimer::singleShot(260, cw, [&] {
+                        QWidget* menu = QApplication::activePopupWidget();
+                        CHECK(menu);
+                        if (menu) CHECK(press(menu->mapToGlobal(QPoint(menu->width() / 2, menu->height() - 20)), reinterpret_cast<HWND>(menu->winId())) && kept);
+                    });
+                    CHECK(pressOn(sort) && kept);
+                    CHECK(waitUntil([&] { return !QApplication::activePopupWidget() && sort->current() != order; }, 1500) && there());
+                    while (QWidget* menu = QApplication::activePopupWidget()) menu->close();
+                }
+                if (search) {
+                    CHECK(pressOn(search) && cw->keeper()->typing());
+                    CHECK(waitUntil([&] { return GetForegroundWindow() == own; }, 1000) && search->hasFocus() && !style(WS_EX_NOACTIVATE));
+                    for (const QChar c : QStringLiteral("moon")) typeKey(search, c.toUpper().unicode(), c);
+                    CHECK(search->text() == "moon");
+                    typeKey(search, Qt::Key_Return);
+                    CHECK(waitUntil([&] { return there(); }, 1500) && !cw->keeper()->typing() && style(WS_EX_NOACTIVATE));
+                    search->clear();
+                }
+                cw->showPage("player");
+                wait(120);
+                auto* number = shift->spin()->findChild<QLineEdit*>();
+                CHECK(number && pressOn(shift->spin()) && cw->keeper()->typing());
+                CHECK(waitUntil([&] { return GetForegroundWindow() == own; }, 1000));
+                if (number) {
+                    number->selectAll();
+                    typeKey(number, Qt::Key_3, "3");
+                }
+                CHECK(waitUntil([&] { return there(); }, FocusKeeper::kIdleMs + 1500) && !cw->keeper()->typing() && prefs.transpose() == 3);
+                prefs.setTranspose(transpose);
+            } else std::printf("  SKIPPED the real clicks: another window was in the way\n");
+            ap.stop();
+
+            prefs.setTarget("powershell.exe", "shhh focus target");
+            prefs.setTargetMode(Preferences::TargetMode::Window);
+            prefs.setAutoResume(true);
+            prefs.setPedalKey(VK_F9);
+            prefs.setSustainMode(Preferences::SustainMode::Always);
+            prefs.setSimulateSustain(true);
+            sender.simulate = false;
             if (comeForward()) {
+                const auto count = [&](const QString& what) { return heard().count(what); };
+                const auto notesHeard = [&] { return count(QStringLiteral("down %1 ").arg(int('T'))); };
+                const auto before = notesHeard();
                 clickButton(play);
-                CHECK(ap.active() && Windows::foreground().title == "shhh focus target");
-            } else std::printf("  SKIPPED Resume: the compact window couldn't take the focus back\n");
+                CHECK(there() && ap.active());
+                CHECK(waitUntil([&] { return count("down 120 ") >= 1; }, 3000));
+                CHECK(waitUntil([&] { return notesHeard() > before + 1; }, 4000));
+                CHECK(count("up 120 ") == 0);
+                if (comeForward()) {
+                    CHECK(waitUntil([&] { return !sender.pedalHeld.load(); }, 1500));
+                    CHECK(FocusKeeper::stepAside() && waitUntil([&] { return there(); }, 1000));
+                    CHECK(waitUntil([&] { return count("up 120 ") >= 1; }, 2000));
+                    CHECK(waitUntil([&] { return ap.active() && sender.pedalHeld.load(); }, 4000));
+                }
+                ap.stop();
+                CHECK(waitUntil([&] { const QString all = heard(); return all.lastIndexOf("up 120 ") > all.lastIndexOf("down 120 "); }, 2000));
+                CHECK(!(GetAsyncKeyState(VK_F9) & 0x8000));
+            }
+            sender.simulate = simulated;
         } else std::printf("  SKIPPED: the compact window couldn't take the focus\n");
     } else std::printf("  SKIPPED: no other window to test with\n");
     ap.stop();
+    sender.simulate = simulated;
     other.kill();
     other.waitForFinished(3000);
+    QFile::remove(log);
     window.setCompact(false, false);
     ap.setMode(mode);
     ap.allowSelfTarget = self;
     prefs.setAutoScheduling(countdown);
+    prefs.setAutoResume(resumes);
+    prefs.setNoDoubles(noDoubles);
+    prefs.setTranspose(transpose);
+    prefs.setSpeedPercent(speedWas);
+    prefs.setSimulateSustain(sustained);
+    prefs.setSustainMode(sustainMode);
+    prefs.setPedalKey(pedal);
     prefs.setTarget(exe, title);
     prefs.setTargetMode(where);
     SheetStore::instance().remove(id);
@@ -1413,12 +1623,9 @@ static void testSustainPanel(MainWindow& window) {
     auto* mode = window.findChild<Dropdown*>("sustainMode");
     CHECK(mode && mode->options() == Preferences::sustainModeNames());
     if (mode) {
-        mode->setCurrent("Hold", true);
-        wait(30);
-        CHECK(prefs.sustainMode() == Preferences::SustainMode::Hold && !window.findChild<QWidget*>("sustainInverted")->isVisible());
-        CHECK(!note->isVisible());
         mode->setCurrent("Always", true);
         wait(30);
+        CHECK(prefs.sustainMode() == Preferences::SustainMode::Always && !window.findChild<QWidget*>("sustainInverted")->isVisible());
         CHECK(!note->isVisible());
         mode->setCurrent("Pedal", true);
         wait(30);
@@ -1434,13 +1641,15 @@ static void testSustainPanel(MainWindow& window) {
     wait(100);
 }
 
-static void testV070(const QString& tmp) {
-    testCurvePresets();
-    testViewerMigration();
-    testSustainModes();
-    testOriginalPlays();
-    testMenuWidth();
-    testViewerOpensFull();
+static void testV070(const QString& tmp, bool compactOnly = false) {
+    if (!compactOnly) {
+        testCurvePresets();
+        testViewerMigration();
+        testSustainModes();
+        testOriginalPlays();
+        testMenuWidth();
+        testViewerOpensFull();
+    }
     auto& sender = KeySender::instance();
     const bool simulated = sender.simulate;
     sender.simulate = true;
@@ -1453,12 +1662,13 @@ static void testV070(const QString& tmp) {
         window.resize(1200, 780);
         window.show();
         wait(200);
-        CHECK_EQ(stray.seen, QStringList());
+        CHECK_EQ(stray.seen.join(", "), QString());
         testCompactWindow(window, tmp);
         testCompactTabs(window, tmp);
-        CHECK_EQ(stray.seen, QStringList());
+        CHECK_EQ(stray.seen.join(", "), QString());
         qApp->removeEventFilter(&stray);
         testCompactFocus(window);
+        if (compactOnly) return;
         testRecorderLook();
         testThemeGlassExport(window, tmp);
         testSustainPanel(window);

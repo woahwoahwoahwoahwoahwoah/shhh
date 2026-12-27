@@ -12,6 +12,7 @@
 #include "core/SheetStore.h"
 #include "ui/AppShortcuts.h"
 #include "ui/Icons.h"
+#include "ui/SheetEditor.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -44,6 +45,7 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QPainter>
+#include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
@@ -55,10 +57,15 @@
 #include <cmath>
 #include <QUuid>
 #include <algorithm>
+#include <numeric>
 #include <optional>
 
 namespace {
-constexpr int kSideWidth = 360;
+constexpr int kSideWidth = 332;
+constexpr double kZoomLow = 8, kZoomHigh = 2400;
+
+double zoomAt(int step) { return kZoomLow * std::pow(kZoomHigh / kZoomLow, step / 100.0); }
+int zoomStep(double pxPerSec) { return int(std::lround(100 * std::log(pxPerSec / kZoomLow) / std::log(kZoomHigh / kZoomLow))); }
 
 QString clock(qint64 ms) {
     ms = std::max<qint64>(0, ms);
@@ -140,7 +147,12 @@ struct NoteWorkspace::Impl {
     QString keyboardKey() const { return embedded ? QStringLiteral("viewer/keyboardEditor") : QStringLiteral("viewer/keyboard"); }
     SegmentedControl* mode = nullptr;
     SegmentedControl* viewEdit = nullptr;
-    SegmentedControl* tabs = nullptr;
+    TabBar* tabs = nullptr;
+    QWidget* editStrip = nullptr;
+    QLabel* timeNow = nullptr;
+    QLabel* timeAll = nullptr;
+    Slider* zoom = nullptr;
+    QWidget* sideHost = nullptr;
     QWidget* tabNote = nullptr;
     QWidget* tabMarks = nullptr;
     QWidget* tabDiag = nullptr;
@@ -150,12 +162,14 @@ struct NoteWorkspace::Impl {
     QLineEdit* search = nullptr;
     QLabel* searchCount = nullptr;
     QLabel* position = nullptr;
-    QLabel* timingInfo = nullptr;
+    QPointer<QLabel> timingInfo;
+    QPointer<QLabel> facts;
     QLabel* modeNote = nullptr;
     Button* play = nullptr;
     Button* pause = nullptr;
     Button* follow = nullptr;
     Button* delays = nullptr;
+    IconButton* sideBtn = nullptr;
     IconButton* undoBtn = nullptr;
     IconButton* redoBtn = nullptr;
     QUndoStack undo;
@@ -213,7 +227,7 @@ struct NoteWorkspace::Impl {
                     const std::function<void(DocState&)>& also = {}) {
         if (!requireEditing()) return false;
         if (!r.ok) { notifyError(r.error); return false; }
-        if (doc->state().text != r.oldText) { notifyError("The sheet changed meanwhile; try again"); return false; }
+        if (doc->state().text != r.oldText) { notifyError("The sheet changed meanwhile. Try again"); return false; }
         DocState after = SheetDocument::remapped(doc->state(), r);
         if (also) also(after);
         auto& ap = Autoplayer::instance();
@@ -247,16 +261,20 @@ struct NoteWorkspace::Impl {
         redoBtn->setVisible(editing);
         if (toolBar) toolBar->setVisible(editing);
         if (pitchBtn) pitchBtn->setVisible(editing);
-        modeNote->setText(!editing ? QStringLiteral("Viewing: click a note to play from it. Turn on Edit to change notes.")
-                          : usingDraft() ? QStringLiteral("Editing a working copy: Save keeps your changes, Save as makes a new sheet.")
-                                         : QStringLiteral("Editing with Auto-save on: changes are saved to the sheet as you make them."));
+        modeNote->setText(usingDraft() ? QStringLiteral("You're editing a working copy. Save keeps your changes, Save as makes a new sheet.")
+                                       : QStringLiteral("Auto-save is on: changes go into the sheet as you make them."));
+        editStrip->setVisible(editing && !embedded);
         refreshSaveBar();
     }
     void buildNote();
+    void buildSelection();
+    void buildProfile();
     void refreshInfo();
     void buildMarks();
     void buildDiagnostics();
     void refreshTransport();
+    void settle(QVBoxLayout* box) { if (q->isVisible()) layOutNow(sideHost, {box}); }
+    void showTool() { for (auto it = toolButtons.begin(); it != toolButtons.end(); ++it) it.value()->setChecked(it.key() == int(roll->tool())); }
     void noteMenu(int i, const QPoint& g);
     void askSpeedCurve();
     void askVelocityCurve();
@@ -269,11 +287,150 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        p.setPen(QPen(t.border, 1));
-        p.setBrush(withAlpha(t.raised, 0.5));
-        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9 * t.radius, 9 * t.radius);
+        roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Trough, withAlpha(t.raised, 0.6), t.border);
     }
 };
+
+class Strip : public QWidget {
+public:
+    enum Place { Top, Middle, Bottom };
+    explicit Strip(Place place) : m_place(place) {}
+    QSize minimumSizeHint() const override {
+        const QSize least = QWidget::minimumSizeHint();
+        return {least.width(), layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(std::max(width(), least.width())) : least.height()};
+    }
+protected:
+    void resizeEvent(QResizeEvent* e) override {
+        QWidget::resizeEvent(e);
+        if (e->size().width() != e->oldSize().width()) updateGeometry();
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (m_place != Bottom) { headStrip(p, rect(), m_place == Top ? Corner::Card - 1 : 0); return; }
+        p.translate(0, height());
+        p.scale(1, -1);
+        headStrip(p, rect(), Corner::Card - 1);
+    }
+private:
+    Place m_place;
+};
+
+class PanelHead : public QWidget {
+public:
+    PanelHead(const QString& title, bool first) : m_first(first) {
+        setFixedHeight(35);
+        auto* h = new QHBoxLayout(this);
+        h->setContentsMargins(16, first ? 0 : 1, 8, 1);
+        h->setSpacing(4);
+        h->addWidget(makeLabel(title, 13, QFont::DemiBold), 1);
+    }
+    QHBoxLayout* extras() const { return static_cast<QHBoxLayout*>(layout()); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        headStrip(p, rect());
+        if (!m_first) p.fillRect(QRectF(0, 0, width(), 1), Theme::p().border);
+    }
+private:
+    bool m_first;
+};
+
+class SidePanel : public QWidget {
+public:
+    SidePanel() { setObjectName("noteSidePanel"); }
+    void setBeside(bool on) { m_beside = on; layout()->setContentsMargins(on ? 1 : 0, on ? 0 : 1, 0, 0); update(); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.fillRect(m_beside ? QRectF(0, 0, 1, height()) : QRectF(0, 0, width(), 1), Theme::p().border);
+    }
+private:
+    bool m_beside = true;
+};
+
+class NoteKeys : public QWidget {
+public:
+    explicit NoteKeys(const Notation::Event& note) {
+        for (const auto& step : note.steps) {
+            if (!m_keys.isEmpty()) m_keys << QChar();
+            for (QChar c : step.keys) m_keys << c;
+        }
+        setFixedHeight(52);
+        setObjectName("noteKeys");
+        setAccessibleName(note.display());
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const Palette& t = Theme::p();
+        const int breaks = int(m_keys.count(QChar())), keys = int(m_keys.size()) - breaks;
+        const double gap = 5, turn = 14, wide = std::clamp((width() - breaks * turn - (keys - 1) * gap) / std::max(1, keys), 14.0, 34.0);
+        double x = 0;
+        for (QChar c : m_keys) {
+            if (c.isNull()) {
+                Icons::draw(p, "chevron-right", t.text3, x - 1, 11, 11, 1.8);
+                x += turn;
+                continue;
+            }
+            const QRectF cap(x + 0.5, 0.5, wide - 1, 33);
+            keyCap(p, cap);
+            QFont f = sheetFont(wide > 24 ? 16 : 12);
+            f.setWeight(QFont::DemiBold);
+            p.setFont(f);
+            p.setPen(t.text);
+            p.drawText(cap.adjusted(0, -1, 0, -2), Qt::AlignCenter, QString(c));
+            if (wide >= 22) {
+                p.setFont(uiFont(11));
+                p.setPen(t.text2);
+                p.drawText(QRectF(x - 3, 36, wide + 6, 16), Qt::AlignCenter, Notation::noteName(Notation::pitchOf(c)));
+            }
+            x += wide + gap;
+        }
+    }
+private:
+    QVector<QChar> m_keys;
+};
+
+class OctaveBars : public QWidget {
+public:
+    explicit OctaveBars(const QVector<int>& octaves) : m_octaves(octaves) { setFixedHeight(88); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        const Palette& t = Theme::p();
+        const int most = std::max(1, *std::max_element(m_octaves.begin(), m_octaves.end())), n = int(m_octaves.size());
+        const int all = std::max(1, std::accumulate(m_octaves.begin(), m_octaves.end(), 0));
+        const double gap = 6, wide = (width() - gap * (n - 1)) / n, base = height() - 18;
+        p.setFont(uiFont(11));
+        for (int i = 0; i < n; ++i) {
+            const double x = i * (wide + gap), tall = m_octaves[i] ? std::max(2.0, (base - 17) * m_octaves[i] / most) : 0;
+            p.fillRect(QRectF(x, base, wide, 1), t.borderStrong);
+            p.fillRect(QRectF(x, base - tall, wide, tall), m_octaves[i] == most ? t.accent : withAlpha(t.text, 0.42));
+            p.setPen(t.text2);
+            p.drawText(QRectF(x, base + 3, wide, 15), Qt::AlignCenter, QStringLiteral("C%1").arg(i + 2));
+            p.setPen(m_octaves[i] == most ? t.text : t.text2);
+            p.drawText(QRectF(x, base - tall - 17, wide, 15), Qt::AlignCenter, m_octaves[i] ? QStringLiteral("%1%").arg(qRound(100.0 * m_octaves[i] / all)) : QString());
+        }
+    }
+private:
+    QVector<int> m_octaves;
+};
+
+QVBoxLayout* block(QVBoxLayout* into, const QString& title = {}, QHBoxLayout** extras = nullptr) {
+    if (!title.isEmpty()) {
+        auto* head = new PanelHead(title, into->isEmpty());
+        if (extras) *extras = head->extras();
+        into->addWidget(head);
+    }
+    auto* part = new QWidget;
+    auto* v = new QVBoxLayout(part);
+    v->setContentsMargins(16, title.isEmpty() ? 16 : 12, 16, 16);
+    v->setSpacing(8);
+    into->addWidget(part);
+    return v;
+}
 
 constexpr int kStackedPanelMaxHeight = 520;
 
@@ -283,10 +440,10 @@ public:
         setWidgetResizable(true);
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         viewport()->setAutoFillBackground(false);
         setAutoFillBackground(false);
         verticalScrollBar()->setSingleStep(24);
+        new OverlayScrollBar(this);
     }
     QSize sizeHint() const override {
         const QSize content = widget() ? widget()->sizeHint() : QSize(0, 0);
@@ -310,70 +467,65 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     auto& ap = Autoplayer::instance();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(12);
+    root->setSpacing(0);
+    auto* frame = new Card(QMargins(1, 1, 1, 1), false, 0);
+    frame->setObjectName("viewerFrame");
+    root->addWidget(frame, 1);
 
-    auto* barRow = new ResponsiveRow(1040, 8);
+    auto* top = new Strip(Strip::Top);
+    auto* topBox = new QVBoxLayout(top);
+    topBox->setContentsMargins(10, 8, 10, 9);
+    auto* barRow = new ResponsiveRow(960, 8);
     barRow->setObjectName("workspaceToolbar");
-    auto* bar = new ChipFlow;
-    bar->setSpacing(8, 8);
+    topBox->addWidget(barRow);
+    frame->body()->addWidget(top);
     auto* tools = new ChipFlow;
-    tools->setOneRowHint(true);
-    tools->setSpacing(8, 8);
-    QWidget* barRight = tools;
+    tools->setSpacing(10, 8);
+    auto* finder = new ChipFlow;
+    finder->setOneRowHint(true);
+    finder->setSpacing(10, 8);
+    barRow->box()->addWidget(tools, 1);
+    barRow->box()->addWidget(finder, 0);
+
     d->viewEdit = new SegmentedControl({"View", "Edit"}, 0);
     d->viewEdit->setObjectName("editMode");
     d->viewEdit->setAccessibleName("View or edit");
-    d->viewEdit->setToolTip("View: look and navigate, nothing changes · Edit: change notes");
+    d->viewEdit->setToolTip("View: look and navigate, nothing changes. Edit: change notes.");
     connect(d->viewEdit, &SegmentedControl::changed, this, [this](int i) { setEditing(i == 1); });
-    bar->add(d->viewEdit);
+    tools->add(d->viewEdit);
     {
         auto* box = new EditToolBox;
         box->setObjectName("editTools");
         auto* h = new QHBoxLayout(box);
         h->setContentsMargins(3, 3, 3, 3);
-        h->setSpacing(2);
+        h->setSpacing(1);
         struct Def { RollView::Tool tool; const char* icon; const char* name; const char* tip; };
         const Def defs[] = {
-            {RollView::Tool::Add, "plus", "toolAdd", "Add: click among the notes to put a note there, on the row you click (Esc: back to selecting)"},
+            {RollView::Tool::Select, "cursor", "toolSelect", "Select: click notes, or drag over an empty area. Drag selected notes to move them  (Esc)"},
+            {RollView::Tool::Add, "plus", "toolAdd", "Add: click among the notes to put a note there, on the row you click"},
             {RollView::Tool::Cut, "scissors", "toolCut",
-             "Cut: click a note to take it out, or one of the selected notes to take them all; Ctrl+V pastes them after the selection"},
+             "Cut: click a note to take it out, or one of the selected notes to take them all. Ctrl+V pastes them after the selection"},
             {RollView::Tool::Delete, "trash", "toolDelete", "Delete: click a note to remove it, or one of the selected notes to remove them all"},
         };
         for (const Def& def : defs) {
             auto* b = new IconButton(def.icon, def.tip, 28, 15);
             b->setObjectName(def.name);
             b->setCheckable(true);
+            b->setChecked(def.tool == RollView::Tool::Select);
             const int tool = int(def.tool);
-            connect(b, &QAbstractButton::clicked, this, [this, tool] { setTool(this->tool() == tool ? int(RollView::Tool::Select) : tool); });
+            connect(b, &QAbstractButton::clicked, this, [this, tool] {
+                setTool(this->tool() == tool ? int(RollView::Tool::Select) : tool);
+                d->showTool();
+            });
             d->toolButtons.insert(tool, b);
             h->addWidget(b);
         }
         d->toolBar = box;
-        bar->add(box);
+        tools->add(box);
         box->setVisible(false);
     }
-    d->mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(ap.mode()));
-    d->mode->setObjectName("workspaceMode");
-    d->mode->setAccessibleName("Play mode");
-    d->mode->setToolTip("Automatic: shhh plays the sheet · Manual: you press a key for every note (each has its own note settings) · "
-                        "Natural: you play the sheet yourself and shhh follows: the notes turn as you play them");
-    connect(d->mode, &SegmentedControl::changed, this, [](int i) {
-        Autoplayer::instance().setMode(Preferences::modeAt(i));
-    });
-    bar->add(d->mode);
-    d->search = new QLineEdit;
-    d->search->setPlaceholderText("Find notes, e.g. [tu] or y");
-    d->search->setAccessibleName("Find notes");
-    d->search->setClearButtonEnabled(true);
-    d->search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
-    d->search->setFixedWidth(210);
-    bar->add(d->search);
-    d->searchCount = makeLabel("", 12, QFont::Medium, "3");
-    bar->add(d->searchCount);
-    barRow->box()->addWidget(bar, 1);
-    barRow->box()->addWidget(barRight, 0);
     d->undoBtn = new IconButton("undo", "Undo  (Ctrl+Z)", 32, 16);
-    d->redoBtn = new IconButton("refresh", "Redo  (Ctrl+Y)", 32, 16);
+    d->redoBtn = new IconButton("redo", "Redo  (Ctrl+Y)", 32, 16);
     connect(d->undoBtn, &QAbstractButton::clicked, this, [this] { undo(); });
     connect(d->redoBtn, &QAbstractButton::clicked, this, [this] { redo(); });
     tools->add(d->undoBtn);
@@ -385,38 +537,42 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         d->pitchBtn->setVisible(false);
         tools->add(d->pitchBtn);
     }
-    d->delays = new Button("Delays", "activity", Button::Ghost, true);
-    d->delays->setCheckable(true);
-    d->delays->setChecked(true);
-    d->delays->setToolTip("Show how long each note waits: orange and red for long waits, blue for short ones");
-    tools->add(d->delays);
-    d->keyboardBtn = new Button("Piano", "piano", Button::Ghost, true);
-    d->keyboardBtn->setObjectName("viewerKeyboard");
-    d->keyboardBtn->setCheckable(true);
-    d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
-    d->keyboardBtn->setToolTip("A piano along the side of the notes: a key for each row, lit as it sounds. Which side, its width and "
-                               "labels: Settings › Visual Viewer › Visual Viewer piano");
-    tools->add(d->keyboardBtn);
-    if (!embedded) {
-        d->follow = new Button("Follow", "play", Button::Ghost, true);
-        d->follow->setCheckable(true);
-        d->follow->setChecked(true);
-        d->follow->setToolTip("Keep the next note in view while playing");
-        tools->add(d->follow);
-    }
-    auto* zoomOut = new IconButton("minus", "Zoom out  (−, or Ctrl+wheel)", 32, 16);
-    auto* zoomIn = new IconButton("plus", "Zoom in  (+, or Ctrl+wheel)", 32, 16);
-    auto* fit = new IconButton("focus", "Fit the whole sheet", 32, 16);
-    tools->add(zoomOut);
-    tools->add(zoomIn);
-    tools->add(fit);
-    root->addWidget(barRow);
-    auto* noteRow = new QHBoxLayout;
-    noteRow->setSpacing(8);
-    d->modeNote = makeLabel("", 12, QFont::Normal, "3", true);
+
+    d->mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(ap.mode()));
+    d->mode->setObjectName("workspaceMode");
+    d->mode->setAccessibleName("Play mode");
+    d->mode->setOptionTips({"shhh plays the sheet", "You press a key for every note. Each has its own note settings",
+                            "You play the sheet yourself and shhh follows: the notes turn as you play them"});
+    connect(d->mode, &SegmentedControl::changed, this, [](int i) {
+        Autoplayer::instance().setMode(Preferences::modeAt(i));
+    });
+    finder->add(d->mode);
+    d->search = new QLineEdit;
+    d->search->setPlaceholderText("Find notes, e.g. [tu] or y");
+    d->search->setAccessibleName("Find notes");
+    d->search->setClearButtonEnabled(true);
+    d->search->addAction(Icons::icon("search", Theme::p().text3), QLineEdit::LeadingPosition);
+    d->search->setFixedWidth(200);
+    finder->add(d->search);
+    d->searchCount = makeLabel("", 12, QFont::Medium, "2");
+    d->searchCount->setMinimumHeight(32);
+    d->searchCount->hide();
+    finder->add(d->searchCount);
+    d->sideBtn = new IconButton("layout-side", "Show or hide the note panel", 32, 16);
+    d->sideBtn->setObjectName("viewerSide");
+    d->sideBtn->setCheckable(true);
+    finder->add(d->sideBtn);
+
+    d->editStrip = new Strip(Strip::Middle);
+    d->editStrip->setObjectName("viewerEditStrip");
+    auto* editRow = new QHBoxLayout(d->editStrip);
+    editRow->setContentsMargins(16, 5, 10, 6);
+    editRow->setSpacing(10);
+    editRow->addWidget(new IconView("pen", 14, "2"));
+    d->modeNote = makeLabel("", 12, QFont::Normal, "2", true);
     d->modeNote->setObjectName("editModeNote");
-    noteRow->addWidget(d->modeNote, 1);
-    root->addLayout(noteRow);
+    editRow->addWidget(d->modeNote, 1);
+    frame->body()->addWidget(d->editStrip);
     if (!embedded) {
         d->saveBar = new QWidget;
         d->saveBar->setObjectName("viewerSaveBar");
@@ -437,7 +593,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         sb->addWidget(d->revertBtn);
         sb->addWidget(d->saveAsBtn);
         sb->addWidget(d->saveBtn);
-        noteRow->addWidget(d->saveBar, 0, Qt::AlignVCenter);
+        editRow->addWidget(d->saveBar, 0, Qt::AlignVCenter);
         connect(d->saveBtn, &QAbstractButton::clicked, this, [this] { save(); });
         connect(d->revertBtn, &QAbstractButton::clicked, this, [this] {
             if (!hasChangesSinceEditing()) return;
@@ -459,115 +615,69 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         d->saveBar->setVisible(false);
     }
     d->viewEdit->setVisible(!embedded);
-    d->modeNote->setVisible(!embedded);
+    d->editStrip->setVisible(false);
 
-    auto* row = new ResponsiveRow(1000, 16);
-    auto* left = new QWidget;
-    auto* lv = new QVBoxLayout(left);
-    lv->setContentsMargins(0, 0, 0, 0);
-    lv->setSpacing(10);
-    auto* canvas = new Card(QMargins(10, 12, 12, 8), false, 0);
+    auto* row = new ResponsiveRow(860, 0);
+    auto* canvas = new QWidget;
+    canvas->setObjectName("viewerCanvas");
+    auto* cv = new QVBoxLayout(canvas);
+    cv->setContentsMargins(0, 0, 0, 4);
+    cv->setSpacing(0);
     d->activity = new ActivityTimeline(false);
     d->activity->setDocument(d->doc);
-    canvas->body()->addWidget(d->activity);
+    cv->addWidget(d->activity);
     d->activity->setVisible(ViewerStyle::current().waveform);
-    canvas->body()->addSpacing(6);
     d->roll = new RollView(false);
     d->roll->setObjectName("rollView");
     d->roll->setDocument(d->doc);
-    d->roll->setMinimumHeight(360);
+    d->roll->setMinimumHeight(embedded ? 400 : 340);
+    d->roll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     d->activity->setRoll(d->roll);
-    canvas->body()->addWidget(d->roll);
-    auto applyKeyboard = [this] { d->roll->setKeyboard(d->keyboardBtn->isChecked()); };
-    applyKeyboard();
-    connect(d->keyboardBtn, &QAbstractButton::toggled, this, [this, applyKeyboard](bool on) {
-        Paths::settings().setValue(d->keyboardKey(), on);
-        applyKeyboard();
-    });
-    connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this, applyKeyboard] {
-        const QSignalBlocker b(d->keyboardBtn);
-        d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
-        applyKeyboard();
-    });
-    lv->addWidget(canvas);
+    cv->addWidget(d->roll, 1);
+    row->box()->addWidget(canvas, 1);
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this] { d->activity->setVisible(ViewerStyle::current().waveform); });
-    auto* transportRow = new ResponsiveRow(560, 6);
-    auto* transport = new ChipFlow;
-    transport->setOneRowHint(true);
-    transport->setSpacing(6, 6);
-    if (!embedded) {
-        d->play = new Button("Start", "", Button::Primary, true);
-        connect(d->play, &QAbstractButton::clicked, this, [] {
-            auto& a = Autoplayer::instance();
-            if (a.inSession()) { a.stop(); return; }
-            QString err;
-            if (!a.start(&err)) notifyError(err);
-        });
-        d->pause = new Button("Pause", "pause", Button::Secondary, true);
-        connect(d->pause, &QAbstractButton::clicked, this, [] {
-            auto& a = Autoplayer::instance();
-            if (a.active()) a.pause(); else a.resume();
-        });
-        auto* prev = new IconButton("skip-back", "Previous note", 30, 15);
-        connect(prev, &QAbstractButton::clicked, this, [] { Autoplayer::instance().stepBack(); });
-        auto* next = new IconButton("chevron-right", "Next note", 30, 15);
-        connect(next, &QAbstractButton::clicked, this, [] {
-            auto& a = Autoplayer::instance();
-            a.seek(std::min(a.position() + 1, a.total() - 1));
-        });
-        transport->add(d->play);
-        transport->add(d->pause);
-        transport->add(prev);
-        transport->add(next);
-    }
-    d->position = makeLabel("", 12, QFont::Medium, "2");
-    d->position->setMinimumHeight(30);
-    transport->add(d->position);
-    transportRow->box()->addWidget(transport);
-    d->timingInfo = makeLabel("", 12, QFont::Normal, "3", true);
-    d->timingInfo->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    transportRow->box()->addWidget(d->timingInfo, 1);
-    connect(transportRow, &ResponsiveRow::directionChanged, d->timingInfo, [info = d->timingInfo](bool wide) {
-        info->setAlignment((wide ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
-    });
-    lv->addWidget(transportRow);
-    lv->addStretch(1);
-    row->box()->addWidget(left, 3);
 
-    auto* side = new QWidget;
-    side->setObjectName("noteSidePanel");
+    auto* side = new SidePanel;
     auto* sv = new QVBoxLayout(side);
     sv->setContentsMargins(0, 0, 0, 0);
-    sv->setSpacing(10);
-    d->tabs = new SegmentedControl({"Note", "Sections & marks", "Diagnostics"}, 0);
+    sv->setSpacing(0);
+    auto* tabStrip = new Strip(Strip::Middle);
+    auto* ts = new QHBoxLayout(tabStrip);
+    ts->setContentsMargins(6, 0, 6, 0);
+    d->tabs = new TabBar({"Note", "Sections & marks", "Diagnostics"}, 0);
+    d->tabs->setObjectName("viewerTabs");
     d->tabs->setAccessibleName("Side panel");
-    connect(d->tabs, &SegmentedControl::changed, this, &NoteWorkspace::showTab);
-    sv->addWidget(d->tabs, 0, Qt::AlignLeft);
-    auto* panel = new Card(QMargins(18, 16, 8, 16), false, 0);
+    d->tabs->setDense(true);
+    d->tabs->setFill(true);
+    connect(d->tabs, &TabBar::changed, this, &NoteWorkspace::showTab);
+    ts->addWidget(d->tabs, 1);
+    sv->addWidget(tabStrip);
+    auto* panel = new QWidget;
     panel->setObjectName("noteSettingsPanel");
+    auto* pv = new QVBoxLayout(panel);
+    pv->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new FitScroll;
     scroll->setObjectName("noteSettingsScroll");
-    auto* host = new QWidget;
+    auto* host = d->sideHost = new QWidget;
     auto* hostBox = new QVBoxLayout(host);
-    hostBox->setContentsMargins(0, 0, 10, 0);
+    hostBox->setContentsMargins(0, 0, 0, 0);
     hostBox->setSpacing(0);
     scroll->setWidget(host);
-    panel->body()->addWidget(scroll);
+    pv->addWidget(scroll);
     auto makeTab = [&](QWidget** tab, QVBoxLayout** box) {
         *tab = new QWidget;
         *box = new QVBoxLayout(*tab);
         (*box)->setContentsMargins(0, 0, 0, 0);
-        (*box)->setSpacing(8);
+        (*box)->setSpacing(0);
         hostBox->addWidget(*tab);
     };
     makeTab(&d->tabNote, &d->noteBox);
     makeTab(&d->tabMarks, &d->markBox);
     makeTab(&d->tabDiag, &d->diagBox);
     hostBox->addStretch(1);
-    panel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    sv->addWidget(panel);
-    sv->addStretch(1);
+    sv->addWidget(panel, 1);
     auto fitSide = [side, scroll](bool horizontal) {
+        side->setBeside(horizontal);
         if (horizontal) {
             side->setFixedWidth(kSideWidth);
             side->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
@@ -581,8 +691,119 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     };
     fitSide(row->horizontal());
     connect(row, &ResponsiveRow::directionChanged, side, fitSide);
-    row->box()->addWidget(side, 1);
-    root->addWidget(row);
+    row->box()->addWidget(side, 0);
+    frame->body()->addWidget(row, 1);
+    const QString sideKey = embedded ? QStringLiteral("viewer/sideEditor") : QStringLiteral("viewer/side");
+    d->sideBtn->setChecked(Paths::settings().value(sideKey, true).toBool());
+    side->setVisible(d->sideBtn->isChecked());
+    connect(d->sideBtn, &QAbstractButton::toggled, this, [side, sideKey](bool on) {
+        Paths::settings().setValue(sideKey, on);
+        side->setVisible(on);
+    });
+
+    auto* bottom = new Strip(Strip::Bottom);
+    auto* bottomBox = new QVBoxLayout(bottom);
+    bottomBox->setContentsMargins(10, 9, 10, 8);
+    auto* transportRow = new ResponsiveRow(820, 10);
+    transportRow->setObjectName("viewerTransport");
+    bottomBox->addWidget(transportRow);
+    frame->body()->addWidget(bottom);
+    auto* transport = new ChipFlow;
+    transport->setOneRowHint(true);
+    transport->setSpacing(6, 6);
+    if (!embedded) {
+        d->play = new Button("Start", "play", Button::Primary, true);
+        d->play->setObjectName("viewerPlay");
+        connect(d->play, &QAbstractButton::clicked, this, [] {
+            auto& a = Autoplayer::instance();
+            if (a.inSession()) { a.stop(); return; }
+            QString err;
+            if (!a.start(&err)) notifyError(err);
+        });
+        d->pause = new Button("Pause", "pause", Button::Secondary, true);
+        connect(d->pause, &QAbstractButton::clicked, this, [] {
+            auto& a = Autoplayer::instance();
+            if (a.active()) a.pause(); else a.resume();
+        });
+        auto* prev = new IconButton("skip-back", "Previous note", 30, 15);
+        connect(prev, &QAbstractButton::clicked, this, [] { Autoplayer::instance().stepBack(); });
+        auto* next = new IconButton("skip-forward", "Next note", 30, 15);
+        connect(next, &QAbstractButton::clicked, this, [] {
+            auto& a = Autoplayer::instance();
+            a.seek(std::min(a.position() + 1, a.total() - 1));
+        });
+        transport->add(d->play);
+        transport->add(d->pause);
+        transport->add(prev);
+        transport->add(next);
+    }
+    auto* clockBox = new QWidget;
+    auto* ch = new QHBoxLayout(clockBox);
+    ch->setContentsMargins(6, 0, 4, 4);
+    ch->setSpacing(5);
+    d->timeNow = makeLabel("0:00", 16, QFont::DemiBold);
+    d->timeNow->setObjectName("viewerTime");
+    d->timeAll = makeLabel("", 12, QFont::Normal, "3");
+    d->timeAll->setContentsMargins(0, 0, 0, 2);
+    ch->addWidget(d->timeNow, 0, Qt::AlignBottom);
+    ch->addWidget(d->timeAll, 0, Qt::AlignBottom);
+    clockBox->setMinimumHeight(30);
+    transport->add(clockBox);
+    d->position = makeLabel("", 12, QFont::Medium, "2");
+    d->position->setObjectName("viewerPosition");
+    d->position->setMinimumHeight(30);
+    transport->add(d->position);
+    transportRow->box()->addWidget(transport, 1);
+    auto* look = new ChipFlow;
+    look->setOneRowHint(true);
+    look->setSpacing(4, 6);
+    d->delays = new Button("Delays", "activity", Button::Ghost, true);
+    d->delays->setCheckable(true);
+    d->delays->setChecked(true);
+    d->delays->setToolTip("Show how long each note waits below the notes: the taller, the longer. Long waits stand out in color");
+    look->add(d->delays);
+    d->keyboardBtn = new Button("Piano", "piano", Button::Ghost, true);
+    d->keyboardBtn->setObjectName("viewerKeyboard");
+    d->keyboardBtn->setCheckable(true);
+    d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
+    d->keyboardBtn->setToolTip("A piano along the side of the notes: a key for each row, lit as it sounds. Which side, its width and "
+                               "labels: Settings › Visual Viewer › Visual Viewer piano");
+    look->add(d->keyboardBtn);
+    if (!embedded) {
+        d->follow = new Button("Follow", "playhead", Button::Ghost, true);
+        d->follow->setCheckable(true);
+        d->follow->setChecked(true);
+        d->follow->setToolTip("Keep the next note in view while playing");
+        look->add(d->follow);
+    }
+    auto* zoomOut = new IconButton("minus", "Zoom out  (−, or Ctrl+wheel)", 28, 14);
+    auto* zoomIn = new IconButton("plus", "Zoom in  (+, or Ctrl+wheel)", 28, 14);
+    auto* fit = new IconButton("fit", "Fit the whole sheet", 30, 16);
+    d->zoom = new Slider(0, 100, zoomStep(d->roll->zoom()), 100);
+    d->zoom->setObjectName("viewerZoom");
+    d->zoom->setAccessibleName("Zoom");
+    d->zoom->setFixedWidth(120);
+    auto* zoomBox = new QWidget;
+    auto* zh = new QHBoxLayout(zoomBox);
+    zh->setContentsMargins(6, 0, 0, 0);
+    zh->setSpacing(2);
+    for (QWidget* w : std::initializer_list<QWidget*>{zoomOut, d->zoom, zoomIn, fit}) zh->addWidget(w);
+    look->add(zoomBox);
+    transportRow->box()->addWidget(look, 0);
+    connect(d->zoom, &Slider::valueChanged, this, [this](int v) { d->roll->setZoom(zoomAt(v)); });
+    connect(d->roll, &RollView::zoomChanged, this, [this](double px) { d->zoom->setValue(zoomStep(px), false); });
+
+    auto applyKeyboard = [this] { d->roll->setKeyboard(d->keyboardBtn->isChecked()); };
+    applyKeyboard();
+    connect(d->keyboardBtn, &QAbstractButton::toggled, this, [this, applyKeyboard](bool on) {
+        Paths::settings().setValue(d->keyboardKey(), on);
+        applyKeyboard();
+    });
+    connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this, applyKeyboard] {
+        const QSignalBlocker b(d->keyboardBtn);
+        d->keyboardBtn->setChecked(Paths::settings().value(d->keyboardKey(), false).toBool());
+        applyKeyboard();
+    });
 
     connect(zoomIn, &QAbstractButton::clicked, d->roll, [this] { d->roll->zoomBy(1.25); });
     connect(zoomOut, &QAbstractButton::clicked, d->roll, [this] { d->roll->zoomBy(0.8); });
@@ -611,9 +832,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
         else if (tool == RollView::Tool::Cut) cutSelection();
         else if (tool == RollView::Tool::Delete) deleteSelection();
     });
-    connect(d->roll, &RollView::toolChanged, this, [this] {
-        for (auto it = d->toolButtons.begin(); it != d->toolButtons.end(); ++it) it.value()->setChecked(it.key() == int(d->roll->tool()));
-    });
+    connect(d->roll, &RollView::toolChanged, this, [this] { d->showTool(); });
     connect(d->roll, &RollView::insertRequested, this, [this] {
         const auto text = Library::askText(this, "Insert notes", "Notes, e.g. a  [tu]  {asd}", {}, "Insert");
         if (text && !text->trimmed().isEmpty()) insertNotes(*text);
@@ -632,6 +851,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
                 if (n.display.contains(query) || n.id.startsWith(query)) { hits.insert(n.index); if (first < 0) first = n.index; }
         d->searchCount->setText(query.isEmpty() ? QString() : hits.isEmpty() ? QStringLiteral("No matches")
                                                          : QStringLiteral("%1 match%2").arg(hits.size()).arg(hits.size() == 1 ? "" : "es"));
+        d->searchCount->setVisible(!query.isEmpty());
         if (!query.isEmpty()) d->roll->setSelection(hits, first);
     });
     connect(d->search, &QLineEdit::returnPressed, this, [this] {
@@ -937,7 +1157,7 @@ void NoteWorkspace::Impl::refreshTransport() {
     auto& ap = Autoplayer::instance();
     if (play) {
         play->setText(ap.inSession() ? "Stop" : ap.automatic() ? "Play" : "Start");
-        play->setIconName(ap.inSession() ? "stop" : "");
+        play->setIconName(ap.inSession() ? "stop" : "play");
         pause->setEnabled(ap.inSession());
         pause->setText(ap.paused() ? "Resume" : "Pause");
     }
@@ -945,13 +1165,15 @@ void NoteWorkspace::Impl::refreshTransport() {
     if (roll->playbackShown()) {
         const int pos = std::min(ap.position(), ap.total());
         const qint64 at = pos < pl.notes.size() ? pl.notes[pos].startMs : pl.totalMs;
-        position->setText(ap.total() ? QStringLiteral("Next: note %1 of %2 · %3 / %4").arg(std::min(pos + 1, ap.total())).arg(ap.total())
-                                           .arg(clock(at).section('.', 0, 0), clock(pl.totalMs).section('.', 0, 0))
-                                     : QStringLiteral("No sheet loaded"));
+        position->setText(ap.total() ? QStringLiteral("Note %1 of %2").arg(std::min(pos + 1, ap.total())).arg(ap.total()) : QStringLiteral("No sheet loaded"));
+        timeNow->setText(clock(at).section('.', 0, 0));
+        timeAll->setText(QStringLiteral("of %1").arg(clock(pl.totalMs).section('.', 0, 0)));
     } else {
-        position->setText(pl.notes.isEmpty() ? QStringLiteral("No notes") : QStringLiteral("%1 notes · %2").arg(pl.notes.size()).arg(clock(pl.totalMs).section('.', 0, 0)));
+        position->setText(pl.notes.isEmpty() ? QStringLiteral("No notes") : QStringLiteral("%1 notes").arg(pl.notes.size()));
+        timeNow->setText(clock(pl.totalMs).section('.', 0, 0));
+        timeAll->clear();
     }
-    timingInfo->setText(pl.original ? QStringLiteral("Original timing (Note Configuration off)")
+    if (timingInfo) timingInfo->setText(pl.original ? QStringLiteral("Original timing (Note Configuration off)")
                         : pl.sourceTiming ? QStringLiteral("Timing from the MIDI file") : QStringLiteral("Timing from the Automatic Configuration"));
 }
 
@@ -1090,7 +1312,7 @@ void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
         speed->add("Back to 100%", "undo", {}, [this] { q->setSelectionSpeed(100); });
         speed->addSeparator();
         speed->add("Exact speed…", "pen", {}, [this] {
-            const auto v = Library::askText(q, "Note speed", "Speed in % (100 = as the rest; 200 = twice as fast)", "100", "Set");
+            const auto v = Library::askText(q, "Note speed", "Speed in % (100 = as the rest, 200 = twice as fast)", "100", "Set");
             bool ok = false;
             const int pct = v ? v->trimmed().remove('%').toInt(&ok) : 0;
             if (v && (!ok || pct < 10 || pct > 1000)) { notifyError("Enter a speed from 10 to 1000%"); return; }
@@ -1247,7 +1469,7 @@ void NoteWorkspace::Impl::askVelocityCurve() {
     drawn->setObjectName("velocityCurveDrawn");
     drawn->setPoints(Velocity::current().curve);
     drawn->setMinimumHeight(200);
-    auto* drawnNote = makeLabel("Drag the points; double-click to add one, right-click to remove it. Left is the first selected note, right the last.",
+    auto* drawnNote = makeLabel("Drag the points. Double-click to add one, right-click to remove it. Left is the first selected note, right the last.",
                                 11, QFont::Normal, "3", true);
     v->addWidget(drawn);
     v->addWidget(drawnNote);
@@ -1280,23 +1502,29 @@ void NoteWorkspace::Impl::askVelocityCurve() {
 }
 
 void NoteWorkspace::Impl::buildNote() {
+    facts.clear();
+    timingInfo.clear();
     Library::clearLayout(noteBox);
-    const auto& pl = plan();
-    const auto level = Preferences::instance().detailLevel();
     if (doc->state().text.trimmed().isEmpty()) {
-        noteBox->addWidget(small("Load a sheet to see its notes here."));
+        block(noteBox)->addWidget(small("Load a sheet to see its notes here."));
         return;
     }
+    buildSelection();
+    buildProfile();
+    refreshInfo();
+    refreshTransport();
+    settle(noteBox);
+}
 
-    auto* head = new QHBoxLayout;
-    head->addWidget(makeLabel(QStringLiteral("%1 NOTE SETTINGS").arg(modeName().toUpper()), 11, QFont::DemiBold, "3", false, false, 0.6), 1);
+void NoteWorkspace::Impl::buildProfile() {
+    const DelayProfile& prof = profile();
+    QHBoxLayout* extras = nullptr;
+    QVBoxLayout* box = block(noteBox, QStringLiteral("%1 note settings").arg(modeName()), &extras);
     IconButton* menuBtn = nullptr;
     if (editing && doc->isLive()) {
-        menuBtn = new IconButton("more", "Note settings profiles", 28, 15);
-        head->addWidget(menuBtn);
+        menuBtn = new IconButton("more", "Note settings profiles", 26, 15);
+        extras->addWidget(menuBtn);
     }
-    noteBox->addLayout(head);
-    const DelayProfile& prof = profile();
     if (editing) {
         QStringList names = {"None: Configuration only"};
         QStringList ids = {QString()};
@@ -1319,7 +1547,7 @@ void NoteWorkspace::Impl::buildNote() {
                     notifyInfo(QStringLiteral("%1 of %2 note settings match notes in this sheet").arg(matched).arg(p->notes.size()), "layers");
             }
         });
-        noteBox->addWidget(pick);
+        box->addWidget(pick);
     }
     if (menuBtn) {
         QObject::connect(menuBtn, &QAbstractButton::clicked, q, [this, menuBtn] {
@@ -1369,38 +1597,44 @@ void NoteWorkspace::Impl::buildNote() {
             m.popupBelow(menuBtn, true);
         });
     }
-    noteBox->addWidget(small(QStringLiteral("%1 note%2 with their own settings · %3 group%4")
+    box->addWidget(small(QStringLiteral("%1 note%2 with their own settings · %3 group%4")
                                  .arg(prof.notes.size()).arg(prof.notes.size() == 1 ? "" : "s").arg(prof.groups.size()).arg(prof.groups.size() == 1 ? "" : "s")));
-    noteBox->addSpacing(6);
-    noteBox->addWidget(new Divider);
-    noteBox->addSpacing(6);
+    timingInfo = small({});
+    timingInfo->setObjectName("viewerTiming");
+    box->addWidget(timingInfo);
+}
 
+void NoteWorkspace::Impl::buildSelection() {
+    const auto& pl = plan();
+    const auto level = Preferences::instance().detailLevel();
+    const DelayProfile& prof = profile();
+    QVBoxLayout* box = block(noteBox);
     const QSet<int> sel = roll->selection();
     const int primary = roll->primary();
     if (sel.isEmpty() || primary < 0 || primary >= pl.notes.size() || primary >= doc->sheet().events.size()) {
-        noteBox->addWidget(makeLabel("Nothing selected", 14, QFont::DemiBold));
-        noteBox->addWidget(small(editing ? "Click a note to change it; Ctrl-click or drag an empty area to select several, Ctrl+A for all. "
-                                           "Drag selected notes to move them (up or down changes the pitch), or a note's end to change its length."
-                                         : "Click a note to see its timing and play from it; Ctrl-click or drag to select several. "
-                                           "Turn on Edit to change notes."));
-        auto* all = new Button("Select all notes", "check", Button::Ghost, true);
+        box->addWidget(makeLabel("Nothing selected", 15, QFont::DemiBold));
+        box->addWidget(small(editing ? "Click a note to change it. Ctrl-click or drag an empty area to select several, Ctrl+A for all. "
+                                       "Drag selected notes to move them (up or down changes the pitch), or a note's end to change its length."
+                                     : "Click a note to see its timing and play from it. Ctrl-click or drag to select several. "
+                                       "Turn on Edit to change notes."));
+        box->addSpacing(4);
+        auto* all = new Button("Select all notes", "check", Button::Secondary, true);
         QObject::connect(all, &QAbstractButton::clicked, q, [this] { roll->selectAll(); });
-        noteBox->addWidget(all, 0, Qt::AlignLeft);
+        box->addWidget(all, 0, Qt::AlignLeft);
         return;
     }
     const Timing::NotePlan& n = pl.notes[primary];
     const Notation::Event& ev = doc->sheet().events[primary];
     const QList<int> sorted = sortedSelection(sel);
-    noteBox->addWidget(makeLabel(sel.size() == 1 ? QStringLiteral("Note %1 · %2").arg(primary + 1).arg(n.display)
-                                                 : QStringLiteral("%1 notes selected").arg(sel.size()), 15, QFont::DemiBold));
-    if (sel.size() > 1) noteBox->addWidget(small(QStringLiteral("Showing note %1. %2").arg(primary + 1)
-                                                     .arg(editing ? "Changes apply to every selected note." : "")));
-
-    auto* facts = new QLabel;
+    box->addWidget(makeLabel(sel.size() == 1 ? QStringLiteral("Note %1").arg(primary + 1) : QStringLiteral("%1 notes selected").arg(sel.size()), 15, QFont::DemiBold));
+    if (sel.size() > 1) box->addWidget(small(QStringLiteral("Showing note %1. %2").arg(primary + 1).arg(editing ? "Changes apply to every selected note." : "").trimmed()));
+    box->addSpacing(2);
+    box->addWidget(new NoteKeys(ev));
+    facts = new QLabel;
     facts->setObjectName("noteFacts");
     facts->setTextFormat(Qt::RichText);
     facts->setWordWrap(true);
-    noteBox->addWidget(facts);
+    box->addWidget(facts);
     auto* actions = new QHBoxLayout;
     actions->setSpacing(4);
     if (roll->playbackShown()) {
@@ -1418,24 +1652,18 @@ void NoteWorkspace::Impl::buildNote() {
         actions->addWidget(loop);
     }
     actions->addStretch();
-    noteBox->addLayout(actions);
+    box->addLayout(actions);
 
     if (!editing) {
-        noteBox->addSpacing(6);
         auto* edit = new Button(sel.size() > 1 ? "Edit these notes" : "Edit this note", "pen", Button::Secondary, true);
         edit->setObjectName("startEditing");
         const QString editKey = AppShortcuts::instance().hint("viewer.edit");
         edit->setToolTip(editKey.isEmpty() ? QStringLiteral("Turn on Edit") : QStringLiteral("Turn on Edit  (%1)").arg(editKey));
         QObject::connect(edit, &QAbstractButton::clicked, q, [this] { q->setEditing(true); });
-        noteBox->addWidget(edit, 0, Qt::AlignLeft);
-        refreshInfo();
+        box->addWidget(edit, 0, Qt::AlignLeft);
         return;
     }
-    noteBox->addSpacing(6);
-    noteBox->addWidget(new Divider);
-    noteBox->addSpacing(6);
-
-    noteBox->addWidget(makeLabel("Notes", 13, QFont::DemiBold));
+    box = block(noteBox, sel.size() > 1 ? QStringLiteral("Edit the notes") : QStringLiteral("Edit the note"));
     if (sel.size() == 1) {
         auto* text = new QLineEdit(doc->state().text.mid(ev.start, ev.length));
         text->setObjectName("noteText");
@@ -1446,7 +1674,7 @@ void NoteWorkspace::Impl::buildNote() {
         line->addWidget(makeLabel("Notation", 12, QFont::Medium, "2"), 1);
         text->setFixedWidth(170);
         line->addWidget(text);
-        noteBox->addLayout(line);
+        box->addLayout(line);
     }
     auto* pitchRow = new QHBoxLayout;
     pitchRow->setSpacing(4);
@@ -1461,7 +1689,7 @@ void NoteWorkspace::Impl::buildNote() {
     addPitch("minus", "Down a semitone  (Down)", -1, "pitchDown");
     addPitch("plus", "Up a semitone  (Up)", 1, "pitchUp");
     addPitch("arrow-up", "Up an octave", 12, "octaveUp");
-    noteBox->addLayout(pitchRow);
+    box->addLayout(pitchRow);
     auto* edits = new QHBoxLayout;
     edits->setSpacing(4);
     auto* ins = new Button("Insert…", "plus", Button::Ghost, true);
@@ -1490,7 +1718,7 @@ void NoteWorkspace::Impl::buildNote() {
         edits->addWidget(paste);
     }
     edits->addStretch();
-    noteBox->addLayout(edits);
+    box->addLayout(edits);
     {
         QString current, currentKind;
         for (const NoteLabel& l : state().labels)
@@ -1509,7 +1737,7 @@ void NoteWorkspace::Impl::buildNote() {
         line->addWidget(makeLabel("Label", 12, QFont::Medium, "2"), 1);
         label->setFixedWidth(170);
         line->addWidget(label);
-        noteBox->addLayout(line);
+        box->addLayout(line);
         QStringList kinds = {"Not a section"};
         kinds << NoteLabel::kinds();
         auto* kind = new Dropdown(kinds, currentKind.isEmpty() ? kinds.first() : currentKind, "tag");
@@ -1522,23 +1750,19 @@ void NoteWorkspace::Impl::buildNote() {
         auto* kline = new QHBoxLayout;
         kline->addWidget(makeLabel("Section", 12, QFont::Medium, "2"), 1);
         kline->addWidget(kind);
-        noteBox->addLayout(kline);
+        box->addLayout(kline);
     }
-    noteBox->addSpacing(6);
-    noteBox->addWidget(new Divider);
-    noteBox->addSpacing(6);
 
     bool fromGroup = false;
     const NoteOverride own = prof.notes.value(n.id);
     prof.effective(n.id, &fromGroup);
     const bool groupMode = !editGroup.isEmpty() && prof.groups.contains(editGroup);
     const NoteOverride shown = groupMode ? prof.groups.value(editGroup).settings : own;
-    noteBox->addWidget(makeLabel(groupMode ? QStringLiteral("Group “%1”").arg(editGroup)
-                                           : QStringLiteral("Timing in %1 playback").arg(modeName()), 13, QFont::DemiBold));
-    if (groupMode) noteBox->addWidget(small("Every note in the group uses these, unless it sets its own."));
-    else noteBox->addWidget(small("● marks what this note sets itself; everything else comes from Note Configuration. "
-                                  "Changes here never touch the configuration profile."));
-    if (!groupMode && fromGroup) noteBox->addWidget(small(QStringLiteral("Also in group “%1”, which sets what this note leaves to inherit.").arg(own.group)));
+    box = block(noteBox, groupMode ? QStringLiteral("Group “%1”").arg(editGroup) : QStringLiteral("Timing in %1 playback").arg(modeName()));
+    if (groupMode) box->addWidget(small("Every note in the group uses these, unless it sets its own."));
+    else box->addWidget(small("● marks what this note sets itself. Everything else comes from Note Configuration, "
+                              "and changes here never touch its profiles."));
+    if (!groupMode && fromGroup) box->addWidget(small(QStringLiteral("Also in group “%1”, which sets what this note leaves to inherit.").arg(own.group)));
 
     auto setter = [this, groupMode](std::function<void(NoteOverride&)> fn, const QString& what) {
         if (groupMode) {
@@ -1548,7 +1772,7 @@ void NoteWorkspace::Impl::buildNote() {
             q->editSelection(fn, what);
         }
     };
-    auto field = [this, setter](const QString& label, QWidget* w, const QString& tip, bool own = false,
+    auto field = [this, setter, box](const QString& label, QWidget* w, const QString& tip, bool own = false,
                                 std::function<void(NoteOverride&)> clear = {}) {
         auto* line = new QHBoxLayout;
         line->setSpacing(4);
@@ -1564,7 +1788,7 @@ void NoteWorkspace::Impl::buildNote() {
             line->addWidget(back);
         }
         line->addWidget(w);
-        noteBox->addLayout(line);
+        box->addLayout(line);
     };
     const bool anyChord = std::any_of(sel.begin(), sel.end(), [&](int i) {
         const auto& e = doc->sheet().events.value(i);
@@ -1581,10 +1805,10 @@ void NoteWorkspace::Impl::buildNote() {
         const bool ownGap = shown.gapMode != NoteOverride::Gap::Inherit;
         auto* head = makeLabel(ownGap ? QStringLiteral("● Delay before the note") : QStringLiteral("Delay before the note"), 12,
                                ownGap ? QFont::DemiBold : QFont::Medium, ownGap ? "1" : "2");
-        noteBox->addWidget(head);
-        noteBox->addWidget(how, 0, Qt::AlignLeft);
+        box->addWidget(head);
+        box->addWidget(how, 0, Qt::AlignLeft);
         field("Milliseconds", gap, "Added to Note Configuration's delay (Add), or the whole delay (Exactly).");
-        noteBox->addWidget(small("Configuration: as the Automatic Configuration decides · Add: its delay plus this · Exactly: this delay."));
+        box->addWidget(small("Configuration: as the Automatic Configuration decides · Add: its delay plus this · Exactly: this delay."));
         QObject::connect(how, &SegmentedControl::changed, q, [setter, gap](int i) {
             gap->setEnabled(i != 0);
             const int v = gap->value();
@@ -1628,7 +1852,7 @@ void NoteWorkspace::Impl::buildNote() {
             curve->setObjectName("speedCurve");
             curve->setToolTip("From one speed to another across the selected notes");
             QObject::connect(curve, &QAbstractButton::clicked, q, [this] { askSpeedCurve(); });
-            noteBox->addWidget(curve, 0, Qt::AlignRight);
+            box->addWidget(curve, 0, Qt::AlignRight);
         }
         auto* strikes = new QSpinBox;
         strikes->setObjectName("strikes");
@@ -1666,7 +1890,7 @@ void NoteWorkspace::Impl::buildNote() {
             vcurve->setObjectName("velocityCurveOpen");
             vcurve->setToolTip("From one velocity to another across the selected notes, or a curve you draw");
             QObject::connect(vcurve, &QAbstractButton::clicked, q, [this] { askVelocityCurve(); });
-            noteBox->addWidget(vcurve, 0, Qt::AlignRight);
+            box->addWidget(vcurve, 0, Qt::AlignRight);
         }
     }
 
@@ -1674,7 +1898,7 @@ void NoteWorkspace::Impl::buildNote() {
     if (level == Preferences::DetailLevel::Basic) {
         auto* more = new Button(moreOpen ? "Fewer settings" : "More settings", moreOpen ? "chevron-down" : "chevron-right", Button::Ghost, true);
         QObject::connect(more, &QAbstractButton::clicked, q, [this] { moreOpen = !moreOpen; rebuildNote.start(); });
-        noteBox->addWidget(more, 0, Qt::AlignLeft);
+        box->addWidget(more, 0, Qt::AlignLeft);
     }
     if (showMore) {
         if (anyChord) {
@@ -1710,7 +1934,7 @@ void NoteWorkspace::Impl::buildNote() {
             groups << "New group…";
             auto* grp = new Dropdown(groups, own.group.isEmpty() ? groups.first() : own.group, "layers");
             grp->setObjectName("group");
-            field("Group", grp, "Notes in a group share its settings; a note's own settings come first");
+            field("Group", grp, "Notes in a group share its settings. A note's own settings come first");
             QObject::connect(grp, &Dropdown::changed, q, [this, grp, groups] {
                 if (grp->currentIndex() == groups.size() - 1) {
                     const auto asked = Library::askText(q, "New group", "Name", "Group", "Create");
@@ -1724,7 +1948,7 @@ void NoteWorkspace::Impl::buildNote() {
             if (!own.group.isEmpty()) {
                 auto* edit = new Button(QStringLiteral("Edit group “%1”").arg(own.group), "layers", Button::Ghost, true);
                 QObject::connect(edit, &QAbstractButton::clicked, q, [this, g = own.group] { editGroup = g; rebuildNote.start(); });
-                noteBox->addWidget(edit, 0, Qt::AlignLeft);
+                box->addWidget(edit, 0, Qt::AlignLeft);
             }
         } else {
             auto* groupTools = new QHBoxLayout;
@@ -1739,20 +1963,20 @@ void NoteWorkspace::Impl::buildNote() {
             });
             auto* ungroup = new Button("Ungroup", "x", Button::Ghost, true);
             ungroup->setObjectName("ungroup");
-            ungroup->setToolTip("Remove the group; its notes keep their own settings");
+            ungroup->setToolTip("Remove the group. Its notes keep their own settings");
             QObject::connect(ungroup, &QAbstractButton::clicked, q, [this] { q->ungroup(editGroup); });
             groupTools->addWidget(back);
             groupTools->addWidget(ren);
             groupTools->addWidget(ungroup);
             groupTools->addStretch();
-            noteBox->addLayout(groupTools);
+            box->addLayout(groupTools);
             int members = 0;
             for (const auto& o : prof.notes) members += o.group == editGroup;
-            noteBox->addWidget(small(QStringLiteral("%1 note%2 in this group").arg(members).arg(members == 1 ? "" : "s")));
+            box->addWidget(small(QStringLiteral("%1 note%2 in this group").arg(members).arg(members == 1 ? "" : "s")));
         }
     }
 
-    noteBox->addSpacing(4);
+    box->addSpacing(4);
     auto* tools = new QHBoxLayout;
     tools->setSpacing(4);
     auto* copy = new Button("Copy", "copy", Button::Ghost, true);
@@ -1770,12 +1994,10 @@ void NoteWorkspace::Impl::buildNote() {
     tools->addWidget(paste);
     tools->addWidget(reset);
     tools->addStretch();
-    noteBox->addLayout(tools);
-    refreshInfo();
+    box->addLayout(tools);
 }
 
 void NoteWorkspace::Impl::refreshInfo() {
-    auto* facts = noteBox ? q->findChild<QLabel*>("noteFacts") : nullptr;
     if (!facts) return;
     const auto& pl = plan();
     const int i = roll->primary();
@@ -1784,10 +2006,11 @@ void NoteWorkspace::Impl::refreshInfo() {
     const auto level = Preferences::instance().detailLevel();
     const Palette& t = Theme::p();
     auto row = [&](const QString& k, const QString& v) {
-        return QStringLiteral("<tr><td style='color:%1;padding:2px 12px 2px 0'>%2</td><td style='color:%3'>%4</td></tr>")
-            .arg(t.text3.name(), k, t.text.name(), v.toHtmlEscaped());
+        return QStringLiteral("<tr><td style='color:%1;padding:4px 12px 4px 0;border-bottom:1px solid %5'>%2</td>"
+                              "<td align=right style='color:%3;padding:4px 0;border-bottom:1px solid %5'>%4</td></tr>")
+            .arg(t.text2.name(), k, t.text.name(), v.toHtmlEscaped(), t.border.name());
     };
-    QString html = QStringLiteral("<table cellspacing=0>");
+    QString html = QStringLiteral("<table width='100%' cellspacing=0 cellpadding=0 style='border-collapse:collapse'>");
     html += row("Plays at", clock(n.startMs));
     html += row(pl.sourceTiming ? "In the MIDI file" : "Before humanizing", clock(n.originalStartMs));
     html += row("Delay before", QStringLiteral("%1 ms").arg(n.gapMs) + (n.baseGapMs != n.gapMs ? QStringLiteral("  (was %1)").arg(n.baseGapMs) : QString()));
@@ -2366,8 +2589,8 @@ QString NoteWorkspace::addBookmark(const QString& name) {
 void NoteWorkspace::Impl::buildMarks() {
     Library::clearLayout(markBox);
     QString why;
-    if (!doc->editable(&why) && !doc->isLive()) { markBox->addWidget(small("Load a sheet to see its sections and bookmarks.")); return; }
-    if (doc->isLive() && Autoplayer::instance().sheetId().isEmpty()) { markBox->addWidget(small("Load a saved sheet to bookmark it.")); return; }
+    if (!doc->editable(&why) && !doc->isLive()) { block(markBox)->addWidget(small("Load a sheet to see its sections and bookmarks.")); return; }
+    if (doc->isLive() && Autoplayer::instance().sheetId().isEmpty()) { block(markBox)->addWidget(small("Load a saved sheet to bookmark it.")); return; }
     const SheetState s = state();
     const QStringList ids = doc->noteIds();
     auto commitState = [this](const std::function<void(SheetState&)>& fn, const QString& what, bool undoable) {
@@ -2378,9 +2601,9 @@ void NoteWorkspace::Impl::buildMarks() {
         commit(st, what, undoable);
     };
 
-    markBox->addWidget(makeLabel("SECTIONS & LABELS", 11, QFont::DemiBold, "3", false, false, 0.6));
+    QVBoxLayout* box = block(markBox, QStringLiteral("Sections and labels"));
     if (s.labels.isEmpty())
-        markBox->addWidget(small(editing ? "None yet. Select notes, then pick a Section (Intro, Verse, Chorus…) or type a Label in the Note tab."
+        box->addWidget(small(editing ? "None yet. Select notes, then pick a Section (Intro, Verse, Chorus…) or type a Label in the Note tab."
                                          : "None yet. Turn on Edit, select notes and mark them as a section (Intro, Verse, Chorus…)."));
     for (int k = 0; k < s.labels.size(); ++k) {
         const NoteLabel l = s.labels[k];
@@ -2392,10 +2615,10 @@ void NoteWorkspace::Impl::buildMarks() {
         auto* line = new QHBoxLayout;
         line->setSpacing(4);
         auto* chip = new QLabel;
-        chip->setFixedSize(10, 10);
-        chip->setStyleSheet(QStringLiteral("background:%1;border-radius:5px").arg(sectionColor(l.kind).name()));
+        chip->setFixedSize(16, 10);
+        chip->setStyleSheet(QStringLiteral("background:%1;border-radius:2px").arg(sectionColor(l.kind).name()));
         line->addWidget(chip);
-        auto* go = new Button(l.text, "tag", Button::Ghost, true);
+        auto* go = new Button(l.text, {}, Button::Ghost, true);
         go->setToolTip(QStringLiteral("Select the labelled notes"));
         QObject::connect(go, &QAbstractButton::clicked, q, [this, first, last] {
             QSet<int> sel;
@@ -2413,20 +2636,16 @@ void NoteWorkspace::Impl::buildMarks() {
             });
             line->addWidget(del);
         }
-        markBox->addLayout(line);
+        box->addLayout(line);
     }
 
-    markBox->addSpacing(10);
-    markBox->addWidget(new Divider);
-    markBox->addSpacing(6);
-    auto* head = new QHBoxLayout;
-    head->addWidget(makeLabel("BOOKMARKS", 11, QFont::DemiBold, "3", false, false, 0.6), 1);
+    QHBoxLayout* extras = nullptr;
+    box = block(markBox, QStringLiteral("Bookmarks"), &extras);
     auto* add = new Button("Add", "flag", Button::Ghost, true);
     add->setToolTip("Bookmark the selected note (or the next one)");
     QObject::connect(add, &QAbstractButton::clicked, q, [this] { q->addBookmark(); });
-    head->addWidget(add);
-    markBox->addLayout(head);
-    if (s.bookmarks.isEmpty()) markBox->addWidget(small("No bookmarks yet. Bookmark notes you want to come back to."));
+    extras->addWidget(add);
+    if (s.bookmarks.isEmpty()) box->addWidget(small("No bookmarks yet. Bookmark notes you want to come back to."));
     for (const Bookmark& b : s.bookmarks) {
         int index = int(ids.indexOf(b.noteId));
         if (index < 0) index = std::min(b.index, int(ids.size()) - 1);
@@ -2454,16 +2673,12 @@ void NoteWorkspace::Impl::buildMarks() {
         });
         line->addWidget(ren);
         line->addWidget(del);
-        markBox->addLayout(line);
+        box->addLayout(line);
     }
 
-    if (!doc->isLive()) return;
+    if (!doc->isLive()) { settle(markBox); return; }
     auto& ap = Autoplayer::instance();
-    markBox->addSpacing(10);
-    markBox->addWidget(new Divider);
-    markBox->addSpacing(6);
-    auto* lhead = new QHBoxLayout;
-    lhead->addWidget(makeLabel("LOOPS", 11, QFont::DemiBold, "3", false, false, 0.6), 1);
+    box = block(markBox, QStringLiteral("Loops"), &extras);
     auto* save = new Button("Save current", "save", Button::Ghost, true);
     save->setEnabled(ap.hasLoop());
     save->setToolTip(ap.hasLoop() ? "Keep this loop to use again" : "Set a loop in the Autoplayer or by right-clicking notes first");
@@ -2474,8 +2689,7 @@ void NoteWorkspace::Impl::buildMarks() {
         commitState([&](SheetState& st) { st.loops << SavedLoop{name->left(60), a.loopFirst(), a.loopLast(), a.loopCount()}; }, "loop", false);
         toast("Loop saved", "repeat");
     });
-    lhead->addWidget(save);
-    markBox->addLayout(lhead);
+    extras->addWidget(save);
     auto* countLine = new QHBoxLayout;
     countLine->addWidget(makeLabel("Play the loop", 12, QFont::Medium, "2"), 1);
     auto* count = new QSpinBox;
@@ -2491,8 +2705,8 @@ void NoteWorkspace::Impl::buildMarks() {
     count->setToolTip("How many times the section plays before playback carries on. Endlessly: until you stop or turn the loop off.");
     QObject::connect(count, &QSpinBox::valueChanged, q, [](int v) { Autoplayer::instance().setLoopCount(v); });
     countLine->addWidget(count);
-    markBox->addLayout(countLine);
-    if (s.loops.isEmpty()) markBox->addWidget(small("No saved loops."));
+    box->addLayout(countLine);
+    if (s.loops.isEmpty()) box->addWidget(small("No saved loops."));
     for (int k = 0; k < s.loops.size(); ++k) {
         const SavedLoop l = s.loops[k];
         auto* line = new QHBoxLayout;
@@ -2512,8 +2726,9 @@ void NoteWorkspace::Impl::buildMarks() {
             commitState([k](SheetState& st) { if (k < st.loops.size()) st.loops.removeAt(k); }, "loop", false);
         });
         line->addWidget(del);
-        markBox->addLayout(line);
+        box->addLayout(line);
     }
+    settle(markBox);
 }
 
 void NoteWorkspace::Impl::buildDiagnostics() {
@@ -2522,21 +2737,18 @@ void NoteWorkspace::Impl::buildDiagnostics() {
     findings.clear();
     const auto& pl = plan();
     const auto& sheet = doc->sheet();
-    if (pl.notes.isEmpty()) { diagBox->addWidget(small("Load a sheet to analyse it.")); return; }
-    auto finding = [this](const QString& title, const QString& detail, int jumpTo = -1) {
+    if (pl.notes.isEmpty()) { block(diagBox)->addWidget(small("Load a sheet to analyse it.")); return; }
+    auto finding = [this](const QString& title, const QString& detail, int jumpTo = -1, QWidget* picture = nullptr) {
         findings << title + ": " + detail;
-        auto* w = new QWidget;
-        auto* v = new QVBoxLayout(w);
-        v->setContentsMargins(0, 2, 0, 6);
-        v->setSpacing(1);
-        v->addWidget(makeLabel(title, 13, QFont::Medium));
-        v->addWidget(small(detail));
+        QHBoxLayout* extras = nullptr;
+        QVBoxLayout* box = block(diagBox, title, &extras);
+        box->setContentsMargins(16, 10, 16, 14);
         if (jumpTo >= 0) {
             auto* show = new Button(QStringLiteral("Show note %1").arg(jumpTo + 1), "arrow-up-right", Button::Ghost, true);
             QObject::connect(show, &QAbstractButton::clicked, q, [this, jumpTo] { roll->setSelection({jumpTo}, jumpTo); });
-            v->addWidget(show, 0, Qt::AlignLeft);
+            extras->addWidget(show);
         }
-        diagBox->addWidget(w);
+        box->addWidget(picture ? picture : small(detail, "2"));
     };
     int chords = 0, runs = 0, keys = 0;
     QVector<int> octaves(6, 0);
@@ -2554,7 +2766,7 @@ void NoteWorkspace::Impl::buildDiagnostics() {
                          .arg(sheet.events.size()).arg(sheet.events.size() - chords - runs).arg(chords).arg(runs).arg(keys));
     QStringList dist;
     for (int o = 0; o < 6; ++o) if (octaves[o]) dist << QStringLiteral("C%1: %2%").arg(o + 2).arg(qRound(100.0 * octaves[o] / std::max(1, keys)));
-    finding("Range", dist.join(QStringLiteral(" · ")));
+    finding("Range", dist.join(QStringLiteral(" · ")), -1, new OctaveBars(octaves));
     QVector<int> gaps;
     for (const auto& n : pl.notes) if (n.index > 0) gaps << n.gapMs;
     if (!gaps.isEmpty()) {
@@ -2565,7 +2777,7 @@ void NoteWorkspace::Impl::buildDiagnostics() {
         for (int i = 1; i < pl.notes.size(); ++i) if (pl.notes[i].gapMs > pl.notes[longest].gapMs) longest = i;
         int odd = 0;
         for (int g : gaps) odd += g > median * 3 || g * 3 < median;
-        finding("Timing", QStringLiteral("Typically %1 ms between notes; the longest wait is %2 ms, before note %3. %4")
+        finding("Timing", QStringLiteral("Typically %1 ms between notes. The longest wait is %2 ms, before note %3. %4")
                               .arg(median).arg(pl.notes[longest].gapMs).arg(longest + 1)
                               .arg(odd ? QStringLiteral("%1 gap%2 are far from the usual.").arg(odd).arg(odd == 1 ? "" : "s")
                                        : QStringLiteral("No unusual gaps.")), longest);
@@ -2581,7 +2793,7 @@ void NoteWorkspace::Impl::buildDiagnostics() {
     const QVector<Timing::Pattern> patterns = Timing::findPatterns(displays);
     if (!patterns.isEmpty()) {
         const Timing::Pattern& top = patterns.first();
-        finding("Repeated phrases", QStringLiteral("%1 found; the most common is “%2”, %3 times").arg(patterns.size()).arg(top.notes.join(' ')).arg(top.starts.size()),
+        finding("Repeated phrases", QStringLiteral("%1 found. The most common is “%2”, %3 times").arg(patterns.size()).arg(top.notes.join(' ')).arg(top.starts.size()),
                 top.starts.first());
     } else {
         finding("Repeated phrases", "No phrase of three or more notes repeats");
@@ -2593,4 +2805,5 @@ void NoteWorkspace::Impl::buildDiagnostics() {
     if (sheet.issues.isEmpty()) finding("Notation", "No problems found");
     else finding("Notation", QStringLiteral("%1 error%2, %3 warning%4 · first: %5").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s")
                                  .arg(sheet.warningCount()).arg(sheet.warningCount() == 1 ? "" : "s").arg(Notation::describe(sheet.issues.first())));
+    settle(diagBox);
 }

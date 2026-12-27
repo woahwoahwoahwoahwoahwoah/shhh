@@ -61,9 +61,9 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        if (isChecked()) roundRect(p, r, 8, controlFill(t.raised, this), t.borderStrong);
-        else roundRect(p, r, 8, withAlpha(t.hover, 0.7 * m_hover));
-        drawFocus(p, r, 8);
+        if (isChecked()) roundRect(p, r, Corner::Row, controlFill(t.raised, this), t.borderStrong);
+        else roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.7 * m_hover));
+        drawFocus(p, r, Corner::Row);
         Icons::draw(p, collectionIcon(m_c), isChecked() ? t.accent : mix(t.text3, t.text, m_hover), 12, (height() - 17) / 2.0, 17);
         const QString count = QString::number(m_c.sheetIds.size());
         p.setFont(uiFont(12, QFont::Medium));
@@ -100,14 +100,14 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        roundRect(p, r, 7, withAlpha(t.hover, 0.7 * m_hover));
-        drawFocus(p, r, 7);
+        roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.7 * m_hover));
+        drawFocus(p, r, Corner::Row);
         const QRectF box(12, (height() - 18) / 2.0, 18, 18);
         if (isChecked()) {
-            roundRect(p, box, 5, t.accent);
+            roundRect(p, box, Corner::Check, t.accent);
             Icons::draw(p, "check", t.onAccent, box.left() + 2, box.top() + 2, 14, 2.2);
         } else {
-            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), 5, t.panel, mix(t.borderStrong, t.borderHover, m_hover));
+            roundRect(p, box.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Check, t.panel, mix(t.borderStrong, t.borderHover, m_hover));
         }
         p.setFont(uiFont(13));
         p.setPen(t.text);
@@ -130,8 +130,8 @@ QStringList pickSheets(QWidget* parent, const Collection& c) {
     auto* v = new QVBoxLayout(&dlg);
     v->setContentsMargins(20, 18, 20, 18);
     v->setSpacing(12);
-    v->addWidget(makeLabel(QStringLiteral("Choose sheets for “%1”. A sheet can be in any number of collections; "
-                                          "nothing is copied.").arg(c.name), 13, QFont::Normal, "2", true));
+    v->addWidget(makeLabel(QStringLiteral("Choose sheets for “%1”. A sheet can be in any number of collections. "
+                                          "Nothing is copied.").arg(c.name), 13, QFont::Normal, "2", true));
     auto* search = new QLineEdit;
     search->setPlaceholderText("Search sheets");
     search->setAccessibleName("Search sheets");
@@ -228,8 +228,8 @@ CollectionsPage::CollectionsPage()
     auto* lv = new QVBoxLayout(left);
     lv->setContentsMargins(0, 0, 0, 0);
     lv->setSpacing(12);
-    lv->addWidget(new SectionLabel("Collections"));
-    auto* listCard = new Card(QMargins(8, 8, 8, 8), false, 2);
+    auto* listCard = new Card(QMargins(6, 6, 6, 6), false, 2);
+    listCard->addHead("Collections");
     m_collectionScroll = fixedList("collectionList", &m_collections);
     listCard->body()->addWidget(m_collectionScroll);
     lv->addWidget(listCard);
@@ -240,8 +240,8 @@ CollectionsPage::CollectionsPage()
     auto* rv = new QVBoxLayout(right);
     rv->setContentsMargins(0, 0, 0, 0);
     rv->setSpacing(12);
-    rv->addWidget(new SectionLabel("Sheets"));
-    auto* card = new Card(QMargins(22, 20, 22, 16), false, 0);
+    auto* card = new Card(QMargins(20, 16, 20, 16), false, 0);
+    card->addHead("Sheets");
     auto* head = new QHBoxLayout;
     head->setSpacing(8);
     auto* titles = new QVBoxLayout;

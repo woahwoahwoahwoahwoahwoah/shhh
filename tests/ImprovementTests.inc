@@ -1,8 +1,10 @@
 #include "ui/Glass.h"
 #include "ui/pages/GlassSection.h"
 #include "ui/pages/ProfilePicker.h"
+#include "ui/shell/CompactView.h"
 #include <QInputDialog>
 #include <QPainter>
+#include <QPushButton>
 #include <QToolTip>
 
 static QByteArray movingGif(int frames) {
@@ -641,23 +643,124 @@ static void testImprovementUi(const QString& tmp) {
 
     {
         CHECK(qApp->styleSheet().contains("QToolTip") && qApp->styleSheet().contains("padding: 2px 6px"));
-        window.raise();
-        window.activateWindow();
-        wait(80);
+        const auto shownTip = []() -> QWidget* {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == "qtooltip_label" && w->isVisible()) return w;
+            return nullptr;
+        };
+        const auto hover = [&](QWidget* w, const QPoint& at) -> QRect {
+            for (int round = 0; round < 3; ++round) {
+                QToolTip::hideText();
+                waitUntil([&] { return !shownTip(); }, 2000);
+                QHelpEvent help(QEvent::ToolTip, at, w->mapToGlobal(at));
+                QApplication::sendEvent(w, &help);
+                wait(30);
+                if (QWidget* tip = shownTip()) return tip->geometry();
+            }
+            return {};
+        };
+        const auto onGlobe = [](QWidget* w, const QRect& part = {}) {
+            const QRect own = part.isValid() ? part : w->visibleRegion().boundingRect();
+            return QRect(w->mapToGlobal(own.topLeft()), own.size());
+        };
+        const auto apart = [](const QRect& a, const QRect& b) {
+            const int dx = std::max({0, b.left() - a.right() - 1, a.left() - b.right() - 1}), dy = std::max({0, b.top() - a.bottom() - 1, a.top() - b.bottom() - 1});
+            return std::max(dx, dy);
+        };
+        const auto beside = [&](const QRect& tip, const QRect& element, const char* what) {
+            const QRect screen = QGuiApplication::screenAt(element.center()) ? QGuiApplication::screenAt(element.center())->availableGeometry() : QRect();
+            const bool good = tip.isValid() && apart(tip, element) <= 8 && !tip.intersects(element) && screen.contains(tip);
+            if (!good) std::printf("  FAILINFO %s: tip %d,%d %dx%d, element %d,%d %dx%d\n", what, tip.x(), tip.y(), tip.width(), tip.height(), element.x(), element.y(), element.width(), element.height());
+            return good;
+        };
+        const QRect screen = window.screen()->availableGeometry();
+        const QRect was = window.geometry();
         const QString longTip = QString("A tooltip that runs on and on ").repeated(12);
-        const QPoint at = window.mapToGlobal(QPoint(window.width() - 30, window.height() - 30));
-        QToolTip::showText(at, longTip, &window);
-        wait(200);
-        QWidget* tip = nullptr;
-        for (QWidget* w : QApplication::topLevelWidgets())
-            if (w->objectName() == "qtooltip_label" && w->isVisible()) tip = w;
-        if (tip) {
-            CHECK(window.frameGeometry().contains(tip->geometry()));
-            if (!window.frameGeometry().contains(tip->geometry()))
-                std::printf("  FAILINFO tip %d,%d %dx%d in window %d,%d %dx%d\n", tip->x(), tip->y(), tip->width(), tip->height(),
-                            window.frameGeometry().x(), window.frameGeometry().y(), window.frameGeometry().width(), window.frameGeometry().height());
-        } else {
-            std::printf("  (no tooltip shown: the window isn't in front, skipped)\n");
+        window.go("autoplayer", false);
+        for (const QPoint& corner : {screen.topLeft() + QPoint(10, 40), QPoint(screen.right() - 900, screen.top() + 40), QPoint(screen.right() - 900, screen.bottom() - 560)}) {
+            window.setGeometry(QRect(corner, QSize(880, 540)));
+            wait(150);
+            int tried = 0, good = 0;
+            for (QWidget* w : window.findChildren<QWidget*>()) {
+                if (w->toolTip().isEmpty() || !w->isVisible() || w->visibleRegion().isEmpty() || w->height() > 64 || w->window() != &window) continue;
+                const QRect seen = w->visibleRegion().boundingRect();
+                if (seen.width() < 8 || seen.height() < 8) continue;
+                const QString text = w->toolTip();
+                for (const QString& t : {text, longTip}) {
+                    w->setToolTip(t);
+                    ++tried;
+                    good += beside(hover(w, seen.center()), onGlobe(w), qPrintable(w->objectName() + " " + text.left(30)));
+                }
+                w->setToolTip(text);
+                if (tried >= 40) break;
+            }
+            CHECK(tried >= 12);
+            CHECK_EQ(good, tried);
+        }
+        window.setGeometry(was);
+        wait(120);
+        {
+            QWidget low;
+            low.setGeometry(screen.right() - 260, screen.bottom() - 80, 250, 70);
+            QPushButton b("Low", &low);
+            b.setGeometry(170, 34, 70, 30);
+            b.setToolTip(longTip);
+            low.show();
+            wait(60);
+            const QRect tip = hover(&b, QPoint(35, 15));
+            CHECK(beside(tip, onGlobe(&b), "at the corner of the screen") && tip.bottom() < onGlobe(&b).top());
+            low.move(screen.left() + 40, screen.top() + 120);
+            wait(60);
+            CHECK(!shownTip() || !shownTip()->isVisible());
+            CHECK(beside(hover(&b, QPoint(35, 15)), onGlobe(&b), "after the window moved"));
+        }
+        {
+            FloaterWindow* f = FloaterManager::instance().open("visual-viewer");
+            f->move(screen.left() + 60, screen.bottom() - 260);
+            wait(400);
+            for (const char* name : {"viewerLayout", "floaterMenu", "floaterClose", "floatingPlay"}) {
+                auto* b = f->findChild<QWidget*>(name);
+                CHECK(b && beside(hover(b, b->rect().center()), onGlobe(b), name));
+            }
+            f->close();
+        }
+        {
+            auto* tabs = new SegmentedControl({"One", "Two", "Three"}, 0, &window);
+            tabs->setOptionTips({"The first", "The second", longTip});
+            tabs->move(260, 200);
+            tabs->show();
+            tabs->raise();
+            wait(30);
+            for (int i = 0; i < 3; ++i) CHECK(beside(hover(tabs, tabs->optionRect(i).center()), onGlobe(tabs, tabs->optionRect(i)), "an option of a switch"));
+            delete tabs;
+            QWidget tall(&window);
+            tall.setGeometry(200, 120, 400, 300);
+            tall.setToolTip("A large surface");
+            tall.show();
+            tall.raise();
+            wait(30);
+            const QPoint at(333, 77);
+            const QRect tip = hover(&tall, at);
+            const QPoint pointer = tall.mapToGlobal(at);
+            CHECK(tip.isValid() && !tip.contains(pointer) && apart(tip, QRect(pointer, QSize(1, 1))) <= 28);
+        }
+        {
+            window.setCompact(true, false);
+            wait(400);
+            CompactWindow* cw = window.compactWindow();
+            CHECK(cw && cw->isVisible());
+            int tried = 0, good = 0;
+            for (QWidget* w : cw->findChildren<QWidget*>()) {
+                if (w->toolTip().isEmpty() || !w->isVisible() || w->visibleRegion().isEmpty() || w->height() > 64 || w->window() != cw) continue;
+                ++tried;
+                good += beside(hover(w, w->visibleRegion().boundingRect().center()), onGlobe(w), qPrintable("compact " + w->objectName() + " " + w->toolTip().left(30)));
+                if (tried >= 25) break;
+            }
+            CHECK(tried >= 6);
+            CHECK_EQ(good, tried);
+            QToolTip::hideText();
+            window.setCompact(false, false);
+            wait(300);
         }
         QToolTip::hideText();
     }

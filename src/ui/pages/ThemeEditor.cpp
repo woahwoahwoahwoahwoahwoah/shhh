@@ -110,7 +110,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        if (m_glow > 0.01) roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(t.accent, 0.10 * m_glow));
+        if (m_glow > 0.01) roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Row, withAlpha(t.accent, 0.10 * m_glow));
         if (m_modified) {
             p.setPen(Qt::NoPen);
             p.setBrush(t.accent);
@@ -168,14 +168,14 @@ protected:
         Logo::draw(p, QRectF(r.left() + 12, r.top() + 9, 16, 16), m.accent);
         text(QRectF(r.left() + 34, r.top() + 7, 80, 20), "shhh", m.text, 12, QFont::DemiBold);
         const QRectF search(r.center().x() - 70, r.top() + 7, 140, 20);
-        box(search, 6, as(m.panel, Layer::Control), m.border);
+        box(search, Corner::Field, as(m.panel, Layer::Control), m.border);
         text(search.adjusted(10, 0, 0, 0), "Search", m.text3, 10);
         const QRectF side(r.left() + 8, r.top() + 36, std::clamp(r.width() * 0.24, 78.0, 118.0), r.height() - 44);
         const char* items[] = {"Dashboard", "Autoplayer", "Note Configuration", "Sheets", "Settings"};
         for (int i = 0; i < 5; ++i) {
             const QRectF it(side.left(), side.top() + i * 26, side.width(), 22);
-            if (i == 1) box(it, 6, as(m.raised, Layer::Control), m.border);
-            else if (i == 3) box(it, 6, m.hover);
+            if (i == 1) box(it, Corner::Row, as(m.raised, Layer::Control), m.border);
+            else if (i == 3) box(it, Corner::Row, m.hover);
             p.setPen(Qt::NoPen);
             p.setBrush(i == 1 ? m.accent : m.text3);
             p.drawEllipse(QPointF(it.left() + 11, it.center().y()), 3, 3);
@@ -183,12 +183,12 @@ protected:
                  i == 1 ? m.text : m.text2, 10, QFont::Medium);
         }
         const QRectF sheet(side.right() + 8, r.top() + 36, r.right() - side.right() - 16, r.height() - 44);
-        box(sheet, 10, as(m.sheet, Layer::Workspace), m.border);
+        box(sheet, 8, as(m.sheet, Layer::Workspace), m.border);
         text(QRectF(sheet.left() + 14, sheet.top() + 8, sheet.width() - 28, 22), "Autoplayer", m.text, 15, QFont::DemiBold);
         text(QRectF(sheet.left() + 14, sheet.top() + 28, sheet.width() - 28, 16), "Secondary text explains the page", m.text2, 10);
         const QRectF card = sheet.adjusted(12, 52, -12, -12);
-        box(card, 10, as(m.panel, Layer::Card), m.border);
-        edge(card, 10);
+        box(card, Corner::Card, as(m.panel, Layer::Card), m.border);
+        edge(card, Corner::Card);
         p.save();
         p.setClipRect(card.adjusted(1, 1, -1, -1));
         double tx = card.left() + 12;
@@ -200,7 +200,7 @@ protected:
         }
         p.fillRect(QRectF(card.left() + 10, card.top() + 30.5, card.width() - 20, 1), m.border);
         const QRectF field(card.left() + 12, card.top() + 42, std::min(200.0, card.width() * 0.55), 26);
-        box(field, 7, as(m.raised, Layer::Control), withAlpha(m.accent, 0.55));
+        box(field, Corner::Field, as(m.raised, Layer::Control), withAlpha(m.accent, 0.55));
         const QFontMetricsF fm(uiFont(11));
         const double sx = field.left() + 10 + fm.horizontalAdvance("Ode to ");
         p.fillRect(QRectF(sx - 1, field.top() + 5, fm.horizontalAdvance("Joy") + 2, field.height() - 10), m.selection);
@@ -256,7 +256,7 @@ protected:
         if (m_saved) {
             const QRectF badge(r.right() - 74, r.top() + 8, 64, 18);
             box(badge, 6, withAlpha(m.panel, 0.95), m.borderStrong);
-            text(badge, "SAVED", m.text2, 9, QFont::DemiBold, Qt::AlignCenter);
+            text(badge, "Saved", m.text2, 10, QFont::Medium, Qt::AlignCenter);
         }
     }
 private:
@@ -272,7 +272,7 @@ using namespace ThemeEditorParts;
 namespace {
 QString noteKey(int role) { return QStringLiteral("note:%1").arg(role); }
 bool sameColor(const QColor& a, const QColor& b) { return a.rgb() == b.rgb(); }
-QLabel* caption(const QString& text) { return makeLabel(text.toUpper(), 11, QFont::DemiBold, "3", false, false, 0.6); }
+QLabel* caption(const QString& text) { return makeLabel(text, 12, QFont::DemiBold, "2"); }
 }
 
 ThemeEditor::ThemeEditor(QWidget* parent) : QWidget(parent) {
@@ -339,7 +339,7 @@ void ThemeEditor::build() {
     m_name->setMaxLength(40);
     m_name->setFont(uiFont(17, QFont::DemiBold));
     m_name->setMinimumWidth(100);
-    m_name->setToolTip("The theme's name; every theme has its own");
+    m_name->setToolTip("The theme's name. Every theme has its own");
     connect(m_name, &QLineEdit::textEdited, this, [this](const QString& n) { m_draft.name = n; changed("name"); });
     top->addWidget(m_name, 1);
     m_status = new Tag("Saved", Tag::Neutral, true);
@@ -410,7 +410,7 @@ void ThemeEditor::build() {
     actions->add(m_discard);
     auto* saveAsButton = new Button("Save as…", "copy", Button::Secondary, true);
     saveAsButton->setObjectName("saveThemeAs");
-    saveAsButton->setToolTip("Keep these colors as a new theme of your own; the theme you opened stays as it was");
+    saveAsButton->setToolTip("Keep these colors as a new theme of your own. The theme you opened stays as it was");
     connect(saveAsButton, &QAbstractButton::clicked, this, [this] {
         const auto name = askSaveAsName ? askSaveAsName(Theme::instance().uniqueName(m_draft.name.simplified().isEmpty()
                                                                                       ? QStringLiteral("My theme") : m_draft.name + QStringLiteral(" copy")))
@@ -522,7 +522,7 @@ void ThemeEditor::build() {
         connect(m_dark, &SegmentedControl::changed, this, [this](int i) { setDark(i == 0); });
         m_revertDark = new IconButton("undo", "Back to the saved mode", 28, 14);
         connect(m_revertDark, &QAbstractButton::clicked, this, [this] { revert("dark"); });
-        settingRow(modeCard->body(), "Dark or light", "Sets the window caption and the default note colors; your colors stay as you chose them.",
+        settingRow(modeCard->body(), "Dark or light", "Sets the window caption and the default note colors. Your colors stay as you chose them.",
                    m_dark, m_revertDark);
         pv->addWidget(modeCard);
 
@@ -542,7 +542,7 @@ void ThemeEditor::build() {
         m_edge->setObjectName("themeEdge");
         nameControl(m_edge, "Card edge highlight");
         m_edge->setSpecialValueText("None");
-        m_edge->setToolTip("A faint light line along the top edge of cards and panels, for depth. 45 is shhh's dark default; light themes use none.");
+        m_edge->setToolTip("A faint light line along the top edge of cards and panels, for depth. 45 is shhh's dark default. Light themes use none.");
         connect(m_edge, &ValueControl::valueChanged, this, [this](int v) { setEdgeLight(v / 1000.0); });
         m_revertEdge = new IconButton("undo", "Back to the saved highlight", 28, 14);
         connect(m_revertEdge, &QAbstractButton::clicked, this, [this] { revert("edgeLight"); });
@@ -820,8 +820,8 @@ void ThemeEditor::sync() {
     m_status->setTone(isDirty ? Tag::Warning : isNew() ? Tag::Info : Tag::Success);
     say(m_subtitle, isNew() ? QStringLiteral("A new theme of your own, starting from %1. The original isn't changed.")
                                   .arg(m_basedOn.isEmpty() ? QStringLiteral("the theme in use") : QStringLiteral("“%1”").arg(m_basedOn))
-                            : QStringLiteral("Your theme. Changes are kept here until you save them%1.")
-                                  .arg(Theme::instance().currentId() == m_editingId ? QStringLiteral("; it's the theme in use") : QString()));
+                            : QStringLiteral("Your theme. Changes are kept here until you save them.%1")
+                                  .arg(Theme::instance().currentId() == m_editingId ? QStringLiteral(" It's the theme in use.") : QString()));
     m_discard->setEnabled(isDirty);
     m_saveButton->setEnabled(isDirty || isNew());
     say(m_saveButton, isNew() ? QStringLiteral("Save theme") : QStringLiteral("Save"));

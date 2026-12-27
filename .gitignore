@@ -1,4 +1,5 @@
 build/
+website/dist/
 
 ShhhAudioEngine/*.dll
 ShhhAudioEngine/*.exe

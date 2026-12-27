@@ -15,6 +15,8 @@
 #include "core/Configurations.h"
 #include "core/WorkspaceStore.h"
 #include "ui/shell/MainWindow.h"
+#include "ui/shell/UpdateDialog.h"
+#include "core/update/Updater.h"
 #include "ui/AppShortcuts.h"
 #include "ui/SheetEditor.h"
 #include "core/Bus.h"
@@ -205,14 +207,9 @@ protected:
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         const bool on = isChecked();
-        if (on) roundRect(p, r, 8, controlFill(t.raised, this), t.dark ? withAlpha(Qt::white, 0.05) : t.border);
-        else roundRect(p, r, 8, withAlpha(t.hover, 0.75 * m_hover));
-        if (on) {
-            p.setPen(Qt::NoPen);
-            p.setBrush(t.accent);
-            p.drawRoundedRect(QRectF(0, 10, 3, height() - 20), 1.5, 1.5);
-        }
-        drawFocus(p, r, 8);
+        if (on) roundRect(p, r, Corner::Row, controlFill(t.raised, this), t.dark ? withAlpha(Qt::white, 0.05) : t.border);
+        else roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.75 * m_hover));
+        drawFocus(p, r, Corner::Row);
         Icons::draw(p, m_icon, on ? t.accent : mix(t.text3, t.text, m_hover), 12, (height() - 17) / 2.0, 17);
         if (m_compact) return;
         p.setFont(uiFont(13, on ? QFont::DemiBold : QFont::Medium));
@@ -267,7 +264,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        Glass::instance().paint(p, this, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, t.panel, t.border, Glass::Layer::Card);
+        Glass::instance().paint(p, this, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, t.panel, t.border, Glass::Layer::Card);
     }
 private:
     QVBoxLayout* m_box;
@@ -279,9 +276,9 @@ QWidget* group(const QString& title, QWidget** cardBody = nullptr, QMargins padd
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(12);
-    v->addWidget(new SectionLabel(title));
+    v->setSpacing(0);
     auto* card = new Card(padding, false, 0);
+    card->addHead(title);
     v->addWidget(card);
     if (cardBody) *cardBody = card;
     return w;
@@ -296,7 +293,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
 
     struct Cat { const char* key; const char* title; const char* icon; const char* text; };
     static const Cat cats[] = {
-        {"application", "Application", "gear", "Windows and the tray, backups, extensions and about."},
+        {"application", "Application", "gear", "Windows and the tray, updates, backups, extensions and about."},
         {"playhistory", "History", "history", "Whether your playing sessions are recorded, and how long they're kept."},
         {"workspace", "Workspace", "layout", "Where shhh opens, bringing back the last session, and window layouts."},
         {"configs", "Configurations", "layers", "Presets and their categories, and settings per sheet."},
@@ -453,8 +450,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         });
         group->add(new SettingRow("Desktop notifications",
             "While shhh's window isn't in front (minimized, in the tray, or behind your game), its notices (paused, stopped, "
-            "finished, the queue moving on, …) show in the corner of the screen instead. They never take the focus from your game; "
-            "a click closes one. The compact window always uses them. Off: notices show in the full window only, and the compact window stays quiet.", on));
+            "finished, the queue moving on, …) show in the corner of the screen instead. They never take the focus from your game. "
+            "A click closes one. The compact window always uses them. Off: notices show in the full window only, and the compact window stays quiet.", on));
         auto* stream = new Toggle(dn.streamable());
         stream->setObjectName("notificationsStreamable");
         stream->setEnabled(DesktopNotices::captureHidingSupported());
@@ -487,6 +484,53 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         place("application", group);
     }
 
+    {
+        auto* group = new SettingsGroup("Updates");
+        auto& u = Updater::instance();
+        auto* go = new Button(UpdateDialog::action(), "refresh", Button::Secondary);
+        go->setObjectName("updateNow");
+        connect(go, &QAbstractButton::clicked, this, [this] {
+            if (Updater::instance().state() == Updater::State::None) Updater::instance().look(Updates::Ask::Now);
+            else UpdateDialog::showFor(this);
+        });
+        auto* status = new SettingRow("This version", UpdateDialog::summary(), go);
+        status->setObjectName("updateStatus");
+        group->add(status);
+        auto* check = new Toggle(prefs.checkUpdates());
+        check->setObjectName("checkUpdates");
+        connect(check, &QAbstractButton::toggled, this, [](bool on) {
+            Preferences::instance().setCheckUpdates(on);
+            toast(on ? "shhh looks for a newer release by itself" : "shhh no longer looks for updates by itself", "refresh");
+        });
+        group->add(new SettingRow("Check for updates",
+                                  "Asks GitHub for a newer release when shhh starts, and again every few hours while it runs. shhh tells you when there is one.", check));
+        auto* install = new Toggle(prefs.installUpdates());
+        install->setObjectName("installUpdates");
+        connect(install, &QAbstractButton::toggled, this, [](bool on) {
+            Preferences::instance().setInstallUpdates(on);
+            if (on && Updater::instance().state() == Updater::State::Available) Updater::instance().begin();
+        });
+        auto* installRow = new SettingRow("Install updates by itself",
+                                          "On: a newer release is downloaded and checked in the background, and installed the next time shhh starts. Off: shhh asks you first.", install);
+        group->add(installRow);
+        const auto sync = [status, go, check, install] {
+            const auto& p = Preferences::instance();
+            const Updater& now = Updater::instance();
+            status->descriptionLabel()->setText(UpdateDialog::summary());
+            go->setText(UpdateDialog::action());
+            go->setIconName(now.state() == Updater::State::None ? "refresh" : "download");
+            go->setEnabled(!now.looking());
+            check->setCheckedSilently(p.checkUpdates());
+            install->setCheckedSilently(p.installUpdates());
+            install->setEnabled(p.checkUpdates());
+        };
+        connect(&prefs, &Preferences::changed, group, sync);
+        connect(&u, &Updater::changed, group, sync);
+        sync();
+        m_anchors.insert("updates", group);
+        place("application", group);
+    }
+
     auto* start = new SettingsGroup("Startup");
     m_anchors.insert("startup", start);
     const QStringList pageKeys = {"dashboard", "autoplayer", "sheets", "last"};
@@ -502,16 +546,6 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     reopen->setObjectName("reopenLastSheet");
     connect(reopen, &QAbstractButton::toggled, this, [](bool on) { Preferences::instance().setReopenLastSheet(on); });
     start->add(new SettingRow("Reopen the last sheet", "Load the sheet you used last into the Autoplayer when shhh starts.", reopen));
-    auto* updates = new Toggle(prefs.checkUpdates());
-    updates->setObjectName("checkUpdates");
-    connect(updates, &QAbstractButton::toggled, this, [](bool on) {
-        Preferences::instance().setCheckUpdates(on);
-        toast(on ? "shhh checks for a newer release when it starts" : "shhh no longer checks for updates by itself", "refresh");
-    });
-    connect(&prefs, &Preferences::changed, updates, [updates] { updates->setCheckedSilently(Preferences::instance().checkUpdates()); });
-    start->add(new SettingRow("Check for updates",
-                              "When shhh starts, it asks GitHub whether a newer version has been released and tells you if so. It only "
-                              "asks: nothing is downloaded or installed.", updates));
     place("workspace", start);
 
     auto* keys = new SettingsGroup("Keys");
@@ -522,7 +556,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     startRow->setObjectName("startKeyRow");
     keys->add(startRow);
     m_triggerRow = new SettingRow("Trigger key",
-        "Each press plays the next note, chord or run; holding it down plays only one. Any bound key works.",
+        "Each press plays the next note, chord or run. Holding it down plays only one. Any bound key works.",
         new BindingEditor(Preferences::Action::Trigger));
     keys->add(m_triggerRow);
     m_restartRow = new SettingRow("Restart key", "Jumps back to the first note of the sheet (or of the loop). Optional.",
@@ -593,7 +627,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* rkLayout = new QHBoxLayout(m_repeaterKeys);
     rkLayout->setContentsMargins(0, 0, 0, 0);
     rkLayout->setSpacing(4);
-    auto* keysRow = new SettingRow("Trigger keys that repeat", "Only these keys repeat when held; the others always play once.", m_repeaterKeys);
+    auto* keysRow = new SettingRow("Trigger keys that repeat", "Only these keys repeat when held. The others always play once.", m_repeaterKeys);
     repeater->add(keysRow);
     auto* bracket = new Toggle(kr.bracket);
     bracket->setObjectName("repeaterBracket");
@@ -656,13 +690,13 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     holding->add(new SettingRow("Holding a trigger key holds the note",
                                 "Manual playback: the note's keys stay down for as long as you hold the trigger key, and come up "
                                 "when you let go, like a real key, the last note of the sheet too. On by default. It comes before "
-                                "Note Configuration's note length; a trigger key the Key Repeater makes repeat when held repeats instead.", holdNote));
+                                "Note Configuration's note length. A trigger key the Key Repeater makes repeat when held repeats instead.", holdNote));
     auto* keepLength = new Toggle(prefs.holdNoteKeepsLength());
     keepLength->setObjectName("holdNoteKeepsLength");
     connect(keepLength, &QAbstractButton::toggled, this, [](bool on) { Preferences::instance().setHoldNoteKeepsLength(on); });
     auto* keepRow = new SettingRow("Never shorter than the note's own length",
                                    "A quick tap still holds the note for its length (the Manual Configuration's, or the playback "
-                                   "profile's key hold); holding longer keeps it down longer.", keepLength);
+                                   "profile's key hold). Holding longer keeps it down longer.", keepLength);
     holding->add(keepRow);
     auto* chordKeys = new Toggle(prefs.chordKeyLengths());
     chordKeys->setObjectName("chordKeyLengths");
@@ -833,8 +867,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         const auto k = AnyKeyInput::KeySet(std::clamp(anySet->currentIndex(), 0, 2));
         changeAny([k](AnyKeyInput& a) { a.keys = k; });
     });
-    auto* anySetRow = new SettingRow("Keys it listens to", "Keys bound to an action (trigger, restart, pause…) keep their action; "
-                                     "shortcuts with Ctrl, Alt or Windows are never taken.", anySet);
+    auto* anySetRow = new SettingRow("Keys it listens to", "Keys bound to an action (trigger, restart, pause…) keep their action. "
+                                     "Shortcuts with Ctrl, Alt or Windows are never taken.", anySet);
     anyKeys->add(anySetRow);
     auto* anyCustom = new QLineEdit(prefs.anyKeys().custom);
     anyCustom->setObjectName("anyKeysCustom");
@@ -861,14 +895,14 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(anyWindow, &QSpinBox::valueChanged, this, [changeAny](int v) { changeAny([v](AnyKeyInput& a) { a.chordWindowMs = v; }); });
     auto* anyWindowRow = new SettingRow("Keys pressed together",
                                         "Keys pressed within this long of the first one are one press. A press with as many keys as the "
-                                        "next note has plays at once; fewer wait this long for the rest. Later keys are the next note.", anyWindow);
+                                        "next note has plays at once. Fewer wait this long for the rest. Later keys are the next note.", anyWindow);
     anyKeys->add(anyWindowRow);
     auto* anyAll = new Toggle(prefs.anyKeys().needAll);
     anyAll->setObjectName("anyKeysNeedAll");
     connect(anyAll, &QAbstractButton::toggled, this, [changeAny](bool on) { changeAny([on](AnyKeyInput& a) { a.needAll = on; }); });
     auto* anyAllRow = new SettingRow("A chord needs as many keys",
                                      "Off (the default): any press plays the next note, chord or run. On: a chord plays only when at least "
-                                     "as many keys as it has are pressed together; fewer are ignored, and shhh says so.", anyAll);
+                                     "as many keys as it has are pressed together. Fewer are ignored, and shhh says so.", anyAll);
     anyKeys->add(anyAllRow);
     auto syncAny = [anyOn, anySet, anyCustom, anyWindow, anyAll, anySetRow, anyCustomRow, anyWindowRow, anyAllRow] {
         const AnyKeyInput& a = Preferences::instance().anyKeys();
@@ -923,7 +957,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     level->setObjectName("settingsDetailLevel");
     connect(level, &SegmentedControl::changed, this, [](int i) { Preferences::instance().setDetailLevel(Preferences::DetailLevel(i)); });
     connect(&prefs, &Preferences::changed, level, [level] { level->setIndex(int(Preferences::instance().detailLevel()), false); });
-    detail->add(new SettingRow("Settings shown", "Basic keeps things simple; Advanced and Expert show more of Note Configuration and the "
+    detail->add(new SettingRow("Settings shown", "Basic keeps things simple. Advanced and Expert show more of Note Configuration and the "
                                "Visual Viewer. Switching only changes what you see: every setting keeps its value, and pages "
                                "change at once.", level));
     place("humanizer", detail);
@@ -998,7 +1032,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* viewDensity = new SegmentedControl(ViewerStyle::densityNames(), int(vs.density));
     viewDensity->setObjectName("viewerDensity");
     connect(viewDensity, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.density = ViewerStyle::Density(i); }); });
-    look->add(new SettingRow("Density", "Roomy leaves space between notes; Compact fills each row.", viewDensity));
+    look->add(new SettingRow("Density", "Roomy leaves space between notes. Compact fills each row.", viewDensity));
     auto* trail = new Toggle(vs.trail);
     trail->setObjectName("viewerTrail");
     connect(trail, &QAbstractButton::toggled, this, [changeStyle](bool on) { changeStyle([on](ViewerStyle& v) { v.trail = on; }); });
@@ -1039,7 +1073,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     openPiano->setObjectName("openPianoFloater");
     connect(openPiano, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("piano")); });
     keysGroup->add(new SettingRow("Piano floater", "Notes falling onto a keyboard of all 61 keys, in a window of its own over your game. "
-                                  "Open as many as you like; they're also in the command palette, under Floaters.", openPiano));
+                                  "Open as many as you like. They're also in the command palette, under Floaters.", openPiano));
     auto* openVisualizer = new Button("Open the Piano Visualizer", "piano", Button::Secondary, true);
     openVisualizer->setObjectName("openPianoVisualizer");
     connect(openVisualizer, &QAbstractButton::clicked, this, [] { navigateTo("piano"); });
@@ -1048,7 +1082,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* keySize = new ValueControl(24, 140, vs.keyboardSize, 56, " px", 24, 140, 2);
     keySize->setObjectName("keyboardSize");
     connect(keySize, &ValueControl::valueChanged, this, [changeStyle](int v) { changeStyle([v](ViewerStyle& s) { s.keyboardSize = v; }); });
-    keysGroup->add(new SettingRow("Piano floater keys", "How tall its keys are at most (they take up to 45% of the window); the falling notes get the rest.", keySize));
+    keysGroup->add(new SettingRow("Piano floater keys", "How tall its keys are at most (they take up to 45% of the window). The falling notes get the rest.", keySize));
     auto* motion = new SegmentedControl(ViewerStyle::pianoMotionNames(), int(vs.pianoMotion));
     motion->setObjectName("pianoMotion");
     connect(motion, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.pianoMotion = ViewerStyle::PianoMotion(i); }); });
@@ -1107,7 +1141,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         sync();
         return w;
     };
-    keysGroup->add(new SettingRow("Key light", "The light on a sounding key, on both pianos. Theme: the theme's own (each theme has one; "
+    keysGroup->add(new SettingRow("Key light", "The light on a sounding key, on both pianos. Theme: the theme's own (each theme has one, and "
                                   "the Theme editor changes it). It's kept visible on white and black keys alike.",
                                   keyLightEditor("viewerKeyLight", &ViewerStyle::keyLight, [] { return ViewerStyle::current().keyLightFor(false); })));
     {
@@ -1160,7 +1194,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         changeFloating([&](FloatingSettings& f) { f.layout = FloatingSettings::Layout(std::max(0, layout->currentIndex())); });
     });
     floating->add(new SettingRow("Layout", "Playback bar: one line · Mini sheet: the notes around the current one · Expanded: the note view. "
-                                 "New Visual Viewer floaters open like this; each can still be changed from its own grid button.", layout));
+                                 "New Visual Viewer floaters open like this. Each can still be changed from its own grid button.", layout));
     auto* density = new SegmentedControl({"Roomy", "Normal", "Dense"}, fs.density);
     connect(density, &SegmentedControl::changed, this, [changeFloating](int i) { changeFloating([i](FloatingSettings& f) { f.density = i; }); });
     floating->add(new SettingRow("Note size", "Dense fits more notes.", density));
@@ -1174,7 +1208,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     floatToggle("Show previous notes", "", &FloatingSettings::showPrevious, "floatPrevious");
     floatToggle("Show upcoming notes", "", &FloatingSettings::showUpcoming, "floatUpcoming");
     floatToggle("Show controls", "Play, pause, previous, next, restart, stop and the playback mode.", &FloatingSettings::showControls, "floatControls");
-    floatToggle("Show the mini timeline", "The whole sheet as a small waveform; click or drag it to move through the sheet.",
+    floatToggle("Show the mini timeline", "The whole sheet as a small waveform. Click or drag it to move through the sheet.",
                 &FloatingSettings::showTimeline, "floatTimeline");
     floatToggle("Lock position", "Can't be dragged or resized by accident.", &FloatingSettings::locked, "floatLocked");
     auto* through = floatToggle("Let clicks pass through", "Clicks go to the window underneath. Turn it off here or from the tray menu.",
@@ -1203,8 +1237,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     auto* captureRow = new SettingRow("Hide from screen recordings",
                                       CaptureExclusion::supported()
                                           ? QStringLiteral("Every floating viewer (open ones and new ones) stays on your screen but out of "
-                                                           "screenshots, recordings and streams. Each can still be changed on its own (⋯ menu); "
-                                                           "a shield shows on the ones hidden, and if Windows refuses for one, it says so.")
+                                                           "screenshots, recordings and streams. Each can still be changed on its own (⋯ menu). "
+                                                           "A shield shows on the ones hidden, and if Windows refuses for one, it says so.")
                                           : CaptureExclusion::unsupportedReason(), hideNew);
     floaters->add(captureRow);
     m_anchors.insert("floatersCapture", captureRow);
@@ -1306,7 +1340,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         toast(i == 0 ? "Automatic backups off" : QStringLiteral("Backing up %1").arg(freq->current().toLower()), "archive");
     });
     auto* freqRow = new SettingRow("Automatic backups",
-        QStringLiteral("Made when shhh is running and one is due. The newest %1 automatic backups are kept; yours are never removed.")
+        QStringLiteral("Made when shhh is running and one is due. The newest %1 automatic backups are kept. Yours are never removed.")
             .arg(Backups::kKeepAutomatic), freq);
     bc->body()->addWidget(freqRow);
     bc->body()->addWidget(new Divider(false, 20));
@@ -1427,8 +1461,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         bl->addWidget(guide);
         bl->addWidget(open);
         about->add(new SettingRow("About, the guide and what's new",
-                                  "Credits and what shhh is built with, How to Use (the full guide, searchable), What's New, and checking "
-                                  "for a newer release.", buttons));
+                                  "Credits and what shhh is built with, How to Use (the full guide, searchable) and What's New.", buttons));
     }
     place("application", about);
 
@@ -1499,7 +1532,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         mv->setSpacing(6);
         mv->addWidget(makeLabel("MIDI devices", 13, QFont::Medium, "1"));
         mv->addWidget(makeLabel("A MIDI output gets every note shhh plays, and no keys are pressed while one is connected. With Bridge MIDI "
-                                "to QWERTY, a MIDI keyboard presses QWERTY keys. The same devices as the Autoplayer's Session box › MIDI; a "
+                                "to QWERTY, a MIDI keyboard presses QWERTY keys. The same devices as the Autoplayer's Session box › MIDI. A "
                                 "change here shows there at once, and the other way around.", 12, QFont::Normal, "3", true));
         mv->addSpacing(6);
         mv->addWidget(new MidiPanel("settings"));
@@ -1533,11 +1566,11 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     record->setObjectName("historyEnabled");
     connect(record, &QAbstractButton::toggled, this, [](bool on) {
         Preferences::instance().setHistoryEnabled(on);
-        toast(on ? "New sessions are recorded again" : "New sessions won't be recorded; your history is kept", "history");
+        toast(on ? "New sessions are recorded again" : "New sessions won't be recorded. Your history is kept", "history");
     });
     historyGroup->add(new SettingRow("Record playing sessions",
                                      "Each time you play, the session (sheet, time, notes, settings) is added to Playback History, which "
-                                     "the Dashboard and Statistics use. Off: nothing new is recorded; sessions already there stay "
+                                     "the Dashboard and Statistics use. Off: nothing new is recorded. Sessions already there stay "
                                      "until you delete them.", record));
     QStringList keepNames;
     for (int d : Preferences::historyRetentionChoices())
@@ -1844,11 +1877,11 @@ void SettingsPage::rebuildPresets() {
             file->setObjectName("presetFolder-" + p.id);
             connect(file, &QAbstractButton::clicked, this, [this, file, id = p.id, current = p.category] {
                 Menu m(this);
-                m.add("No category", current.isEmpty() ? "check" : QString(), {}, [id] { PresetStore::instance().setCategory(id, {}); });
+                m.add("No category", current.isEmpty() ? "check" : QString(), {}, [id] { PresetStore::instance().setCategory(id, {}); }, false, true);
                 const QStringList cats = PresetStore::instance().categories();
                 if (!cats.isEmpty()) m.addSeparator();
                 for (const QString& c : cats)
-                    m.add(c, c == current ? "check" : "folder", {}, [id, c] { PresetStore::instance().setCategory(id, c); });
+                    m.add(c, c == current ? "check" : QString(), {}, [id, c] { PresetStore::instance().setCategory(id, c); }, false, true);
                 m.addSeparator();
                 m.add("New category…", "plus", {}, [this, id] {
                     const auto name = Library::askText(this, "New category", "Name", "My category", "Create");
@@ -2135,7 +2168,7 @@ void SettingsPage::rebuildExtensions() {
                 for (const auto& s : e->sheets) names << "• " + s.name;
                 if (!Library::confirm(this, "Add sheets", QStringLiteral("Add %1 sheet%2 from “%3”?").arg(e->sheets.size())
                                           .arg(e->sheets.size() == 1 ? "" : "s", e->name),
-                                      names.join('\n') + "\n\nExisting sheets aren't changed; names are made unique.", "Add", false))
+                                      names.join('\n') + "\n\nExisting sheets aren't changed. Names are made unique.", "Add", false))
                     return;
                 int added = 0;
                 for (const auto& s : e->sheets)

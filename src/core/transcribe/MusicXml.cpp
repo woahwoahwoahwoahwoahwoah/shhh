@@ -1,4 +1,4 @@
-#include "MusicXml.h"
+#include "RawScore.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -55,61 +55,37 @@ double tempoFromWords(const QString& words) {
 }
 
 namespace {
-int accidentalFrom(const QString& text) {
-    const QString t = text.trimmed();
-    if (t == QLatin1String("sharp")) return 1;
-    if (t == QLatin1String("flat")) return -1;
-    if (t == QLatin1String("natural")) return 0;
-    if (t == QLatin1String("double-sharp") || t == QLatin1String("sharp-sharp")) return 2;
-    if (t == QLatin1String("flat-flat") || t == QLatin1String("double-flat")) return -2;
-    if (t == QLatin1String("natural-sharp")) return 1;
-    if (t == QLatin1String("natural-flat")) return -1;
-    return kNoAccidental;
-}
-
-int velocityOf(const QString& dyn) {
-    static const QHash<QString, int> v = {{"pppp", 10}, {"ppp", 20}, {"pp", 33}, {"p", 49}, {"mp", 64}, {"mf", 80}, {"f", 96},
-                                          {"ff", 112}, {"fff", 120}, {"ffff", 127}, {"sf", 100}, {"sfz", 104}, {"sffz", 112},
-                                          {"fz", 100}, {"rf", 96}, {"rfz", 100}, {"fp", 96}, {"sfp", 100}};
-    return v.value(dyn, -1);
-}
-
-struct RawNote {
-    int part = 0, measure = 0;
-    Frac offset, duration;
-    bool rest = false, chord = false, grace = false, cue = false, invisible = false, measureRest = false, unpitched = false;
-    QChar step = QLatin1Char('C');
-    int alter = 0, octave = 4, accidental = kNoAccidental;
-    bool tieStart = false, tieStop = false, tiedStart = false, tiedStop = false, hasTie = false;
-    int staff = 1, voice = 1, dots = 0, velocity = 80;
-    QString type;
+struct NoteExtra {
+    bool slash = false, afterward = false, pairStart = false, pairStop = false, trillOpens = false, trillCloses = false;
+    Figure figure = Figure::None;
+    int above = kNoAccidental, below = kNoAccidental;
+    int strokes = 0, roll = 0;
+    double gate = 1, hold = 0;
 };
 
-struct MeasureInfo {
-    Measure m;
-    bool lengthSet = false;
-};
+int keyShiftOf(int semitones) { return ((semitones * 7 % 12 + 18) % 12) - 6; }
 
-struct Parser {
+struct Parser : RawScore {
+    struct Turn { int measure = 0; bool toSegno = false; QString until; };
+
     QXmlStreamReader x;
-    ReadOptions opt;
-    QVector<MeasureInfo> measures;
-    QVector<RawNote> raw;
-    QVector<Tempo> tempos;
-    QVector<Marking> markings;
-    QHash<int, QChar> clefOf;
-    int partCount = 0, totalStaves = 0;
-    int page = 0, system = 0;
+    int partCount = 0;
     QList<int> openEnding;
-    QString workTitle, movementTitle, creditTitle, wordsTitle;
-    double wordsTitleSize = 0;
-    QString error;
+    int endingFrom = -1;
+    QHash<QString, ScorePart> listed;
+    QHash<int, int> lastGroup, waitingPair;
+    QHash<int, QVector<int>> graces;
+    QHash<int, RawRange> openTrills;
+    int lastChord = -1, shift = 0;
+    QVector<Turn> turns;
+    QList<int> codaSigns;
+    QVector<QPair<int, RoadMark>> marks;
 
     QString text() { return x.readElementText(QXmlStreamReader::IncludeChildElements).trimmed(); }
 
-    MeasureInfo& measureAt(int i, int fifths, int beats, int beatType) {
+    RawMeasure& measureAt(int i, int fifths, int beats, int beatType) {
         while (measures.size() <= i) {
-            MeasureInfo mi;
+            RawMeasure mi;
             mi.m.fifths = fifths;
             mi.m.beats = beats;
             mi.m.beatType = beatType;
@@ -126,15 +102,229 @@ struct Parser {
             x.readNext();
             if (!x.isStartElement()) continue;
             const auto n = x.name();
-            if (n == QLatin1String("score-timewise")) { error = QStringLiteral("This MusicXML is time-wise; only part-wise MusicXML is read"); return false; }
+            if (n == QLatin1String("score-timewise")) { error = QStringLiteral("This MusicXML is time-wise. Only part-wise MusicXML is read."); return false; }
             if (n == QLatin1String("work-title")) workTitle = text();
             else if (n == QLatin1String("movement-title")) movementTitle = text();
+            else if (n == QLatin1String("creator") && x.attributes().value(QLatin1String("type")) == QLatin1String("composer")) composer = text().simplified();
+            else if (n == QLatin1String("score-part")) parseScorePart();
             else if (n == QLatin1String("credit")) parseCredit();
             else if (n == QLatin1String("part") && x.attributes().hasAttribute(QLatin1String("id"))) parsePart();
         }
         if (x.hasError()) { error = QStringLiteral("The MusicXML couldn't be read: %1 (line %2)").arg(x.errorString()).arg(x.lineNumber()); return false; }
         if (partCount == 0) { error = QStringLiteral("The MusicXML has no parts"); return false; }
+        if (opt.asPlayed) {
+            finishRoad();
+            spreadWedges();
+            applyLoudness(this);
+        }
         return true;
+    }
+
+    void parseScorePart() {
+        ScorePart p;
+        const QString id = x.attributes().value(QLatin1String("id")).toString();
+        while (x.readNextStartElement()) {
+            const auto n = x.name();
+            if (n == QLatin1String("part-name")) p.name = text().simplified();
+            else if (n == QLatin1String("score-instrument")) {
+                while (x.readNextStartElement()) {
+                    if (x.name() == QLatin1String("instrument-sound")) p.instrument = text();
+                    else x.skipCurrentElement();
+                }
+            } else if (n == QLatin1String("midi-instrument")) {
+                while (x.readNextStartElement()) {
+                    if (x.name() == QLatin1String("midi-program") && p.program < 0) p.program = text().toInt() - 1;
+                    else if (x.name() == QLatin1String("midi-channel")) p.drums = text().toInt() == 10;
+                    else x.skipCurrentElement();
+                }
+            } else x.skipCurrentElement();
+        }
+        listed.insert(id, p);
+    }
+
+    void finishRoad() {
+        const int n = int(measures.size());
+        road.measures.resize(n);
+        for (int i = 0; i < n; ++i) {
+            road.measures[i].repeatStart = measures[i].m.repeatStart;
+            road.measures[i].repeatEnd = measures[i].m.repeatEnd;
+        }
+        auto firstAt = [&](const char* label) {
+            for (const auto& m : std::as_const(marks)) if (m.second.label == QLatin1String(label)) return m.first;
+            return -1;
+        };
+        if (firstAt("coda") < 0 && codaSigns.size() > 1) marks << qMakePair(codaSigns.takeFirst(), RoadMark{QStringLiteral("coda"), true});
+        for (int m : std::as_const(codaSigns)) if (firstAt("codab") < 0) marks << qMakePair(m, RoadMark{QStringLiteral("codab"), false});
+        const int away = firstAt("coda"), coda = firstAt("codab");
+        for (const auto& m : std::as_const(marks)) if (m.first >= 0 && m.first < n) road.measures[m.first].marks << m.second;
+        for (const Turn& t : std::as_const(turns)) {
+            RoadJump jump{t.toSegno ? QStringLiteral("segno") : QStringLiteral("start"), t.until, {}, false};
+            if (jump.until.isEmpty()) jump.until = away >= 0 && coda > away ? QStringLiteral("coda") : firstAt("fine") >= 0 ? QStringLiteral("fine") : QStringLiteral("end");
+            if (jump.until == QLatin1String("coda")) {
+                if (away >= 0) jump.then = QStringLiteral("codab");
+                else jump.until = QStringLiteral("end");
+            }
+            if (t.toSegno && firstAt("segno") < 0) continue;
+            road.measures[t.measure].jumps << jump;
+        }
+    }
+
+    void spreadWedges() {
+        const QVector<Frac> begins = starts();
+        struct Pair { Marking from, to; Frac start, end; };
+        QHash<int, QVector<Pair>> pairs;
+        QHash<int, Marking> open;
+        QVector<Marking> all;
+        for (const Marking& m : std::as_const(markings)) if (m.kind == QLatin1String("wedge")) all << m;
+        auto at = [&](const Marking& m) { return begins.value(m.measure) + m.offset; };
+        std::stable_sort(all.begin(), all.end(), [&](const Marking& a, const Marking& b) { return at(a) < at(b); });
+        for (const Marking& m : std::as_const(all)) {
+            if (m.text != QLatin1String("stop")) { open.insert(m.staff, m); continue; }
+            if (!open.contains(m.staff)) continue;
+            const Marking from = open.take(m.staff);
+            pairs[m.staff] << Pair{from, m, at(from), at(m)};
+        }
+        const QHash<int, QVector<Pair>> own = pairs;
+        for (auto it = own.begin(); it != own.end(); ++it)
+            for (const Pair& p : it.value())
+                for (int s : stavesWith(it.key())) {
+                    const QVector<Pair> there = own.value(s);
+                    if (s == it.key() || std::any_of(there.begin(), there.end(), [&](const Pair& o) { return o.start < p.end && p.start < o.end; })) continue;
+                    Marking from = p.from, to = p.to;
+                    from.staff = to.staff = s;
+                    markings << from << to;
+                }
+    }
+
+    void giveGraces(int voice, int measure) {
+        const QVector<int> waiting = graces.take(voice);
+        const int main = lastGroup.value(voice, -1);
+        if (main < 0 || groups[main].measure != measure) return;
+        for (int g : waiting) {
+            groups[g].grace = Grace::After;
+            groups[g].main = main;
+        }
+    }
+
+    int groupFor(const RawNote& n, const NoteExtra& e) {
+        const bool fresh = !n.chord || lastChord < 0 || (groups[lastChord].grace != Grace::None) != n.grace;
+        if (fresh) {
+            RawGroup g;
+            g.staff = n.staff;
+            g.voice = n.voice;
+            g.measure = n.measure;
+            g.offset = n.offset;
+            g.duration = n.duration;
+            g.written = durationOf(n.type, n.dots);
+            static const QStringList flags = {"eighth", "16th", "32nd", "64th", "128th", "256th"};
+            g.hooks = int(flags.indexOf(n.type)) + 1;
+            lastChord = int(groups.size());
+            if (n.grace) {
+                g.grace = e.slash ? Grace::Short : e.afterward ? Grace::After : Grace::Long;
+                if (g.grace == Grace::After) g.main = lastGroup.value(n.voice, -1);
+                else graces[n.voice] << lastChord;
+            } else {
+                for (int k : graces.take(n.voice)) groups[k].main = lastChord;
+                lastGroup.insert(n.voice, lastChord);
+            }
+            groups << g;
+        }
+        RawGroup& g = groups[lastChord];
+        if (e.figure != Figure::None) g.figure = e.figure;
+        if (e.above != kNoAccidental) g.above = e.above;
+        if (e.below != kNoAccidental) g.below = e.below;
+        if (e.roll) g.roll = e.roll;
+        g.gate = std::min(g.gate, e.gate);
+        if (e.pairStop && waitingPair.contains(n.voice)) groups[waitingPair.take(n.voice)].partner = lastChord;
+        else if (e.strokes > 0 && !e.pairStop) {
+            g.strokes = e.strokes;
+            if (e.pairStart && !waitingPair.contains(n.voice)) {
+                g.written = g.written * Frac(1, 2);
+                waitingPair.insert(n.voice, lastChord);
+            }
+        }
+        return lastChord;
+    }
+
+    void keepHold(const RawNote& n, const NoteExtra& e) {
+        if (e.hold <= 0) return;
+        RawRange r;
+        r.fromMeasure = n.measure;
+        r.from = n.offset;
+        r.factor = e.hold;
+        holds << r;
+    }
+
+    void spanTrill(const RawNote& n, const NoteExtra& e) {
+        const int key = n.staff * 64 + n.voice;
+        if (e.trillCloses && openTrills.contains(key)) {
+            RawRange r = openTrills.take(key);
+            r.toMeasure = n.measure;
+            r.to = n.offset + n.duration;
+            trills << r;
+        }
+        if (!e.trillOpens || e.trillCloses) return;
+        RawRange r;
+        r.staff = n.staff;
+        r.voice = n.voice;
+        r.fromMeasure = n.measure;
+        r.from = n.offset;
+        r.figure = Figure::Trill;
+        r.above = e.above;
+        openTrills.insert(key, r);
+    }
+
+    double parseSound(int part, int measure, const Frac& at, bool* said) {
+        const auto a = x.attributes();
+        const double tempo = a.value(QLatin1String("tempo")).toDouble();
+        if (part == 0 && opt.asPlayed) {
+            auto mark = [&](const char* name, const char* label, bool atEnd) {
+                if (!a.hasAttribute(QLatin1String(name)) || a.value(QLatin1String(name)) == QLatin1String("no")) return;
+                marks << qMakePair(measure, RoadMark{QString::fromLatin1(label), atEnd});
+                if (said) *said = true;
+            };
+            mark("segno", "segno", false);
+            mark("coda", "codab", false);
+            mark("tocoda", "coda", true);
+            mark("fine", "fine", true);
+            const bool capo = a.value(QLatin1String("dacapo")) == QLatin1String("yes"), segno = a.hasAttribute(QLatin1String("dalsegno"));
+            if (capo || segno) {
+                turns << Turn{measure, segno, {}};
+                if (said) *said = true;
+            }
+        }
+        while (x.readNextStartElement()) {
+            if (x.name() != QLatin1String("swing") || part != 0) { x.skipCurrentElement(); continue; }
+            int first = 1, second = 1;
+            QString type = QStringLiteral("eighth");
+            while (x.readNextStartElement()) {
+                if (x.name() == QLatin1String("first")) first = std::clamp(text().toInt(), 1, 99);
+                else if (x.name() == QLatin1String("second")) second = std::clamp(text().toInt(), 1, 99);
+                else if (x.name() == QLatin1String("swing-type")) type = text();
+                else x.skipCurrentElement();
+            }
+            swings << RawSwing{measure, at, first * 100 / (first + second), type == QLatin1String("16th") ? Frac(1, 4) : Frac(1, 2)};
+        }
+        return tempo;
+    }
+
+    void readTurns(int measure, const QString& words, bool segno, bool coda, bool said) {
+        static const QRegularExpression capo(QStringLiteral("(^|\\W)(d\\.\\s*c\\.?|da\\s+capo)(\\W|$)"), QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression dal(QStringLiteral("(^|\\W)(d\\.\\s*s\\.?|dal\\s+segno)(\\W|$)"), QRegularExpression::CaseInsensitiveOption);
+        const bool back = words.contains(capo), sign = words.contains(dal);
+        const QString until = words.contains(QLatin1String("fine"), Qt::CaseInsensitive) ? QStringLiteral("fine")
+                              : words.contains(QLatin1String("coda"), Qt::CaseInsensitive) ? QStringLiteral("coda") : QString();
+        if (back || sign) {
+            if (!said) turns << Turn{measure, sign, until};
+            else if (!turns.isEmpty() && turns.last().measure == measure && turns.last().until.isEmpty()) turns.last().until = until;
+            return;
+        }
+        if (said) return;
+        const QString plain = words.toLower().simplified().remove(QLatin1Char('.'));
+        if (segno) marks << qMakePair(measure, RoadMark{QStringLiteral("segno"), false});
+        if (plain == QLatin1String("fine")) marks << qMakePair(measure, RoadMark{QStringLiteral("fine"), true});
+        else if (plain.startsWith(QLatin1String("to coda"))) marks << qMakePair(measure, RoadMark{QStringLiteral("coda"), true});
+        else if (coda || plain == QLatin1String("coda")) codaSigns << measure;
     }
 
     void parseCredit() {
@@ -151,14 +341,22 @@ struct Parser {
     void parsePart() {
         const int part = partCount++;
         const int staffBase = totalStaves;
+        ScorePart facts = listed.value(x.attributes().value(QLatin1String("id")).toString());
+        lastGroup.clear();
+        waitingPair.clear();
+        graces.clear();
+        openTrills.clear();
+        lastChord = -1;
+        shift = 0;
         int staves = 1;
         qint64 divisions = 1;
         int fifths = 0, beats = 4, beatType = 4;
+        auto concert = [&] { return shift ? std::clamp(fifths + keyShiftOf(shift), -7, 7) : fifths; };
         int index = 0;
         QHash<int, int> velocity;
         while (x.readNextStartElement()) {
             if (x.name() != QLatin1String("measure")) { x.skipCurrentElement(); continue; }
-            MeasureInfo& mi = measureAt(index, fifths, beats, beatType);
+            RawMeasure& mi = measureAt(index, concert(), beats, beatType);
             if (part == 0) {
                 const QString num = x.attributes().value(QLatin1String("number")).toString();
                 if (!num.isEmpty()) mi.m.number = num;
@@ -205,11 +403,19 @@ struct Parser {
                                 else x.skipCurrentElement();
                             }
                             if (!clefOf.contains(staffBase + num)) clefOf.insert(staffBase + num, sign);
+                        } else if (an == QLatin1String("transpose") && opt.asPlayed) {
+                            int semitones = 0;
+                            while (x.readNextStartElement()) {
+                                if (x.name() == QLatin1String("chromatic")) semitones += int(std::lround(text().toDouble()));
+                                else if (x.name() == QLatin1String("octave-change")) semitones += 12 * text().toInt();
+                                else x.skipCurrentElement();
+                            }
+                            shift = std::clamp(semitones, -48, 48);
                         } else x.skipCurrentElement();
                     }
-                    if (part == 0 && pos == 0) { mi.m.fifths = fifths; mi.m.beats = beats; mi.m.beatType = beatType; }
+                    if (part == 0 && pos == 0) { mi.m.fifths = concert(); mi.m.beats = beats; mi.m.beatType = beatType; }
                 } else if (n == QLatin1String("note")) {
-                    parseNote(part, index, staffBase, divisions, &pos, &lastOnset, velocity);
+                    parseNote(part, index, staffBase, divisions, &pos, &lastOnset, velocity, mi.m.fifths);
                 } else if (n == QLatin1String("backup") || n == QLatin1String("forward")) {
                     const bool back = n == QLatin1String("backup");
                     qint64 d = 0;
@@ -221,11 +427,10 @@ struct Parser {
                 } else if (n == QLatin1String("direction")) {
                     parseDirection(part, index, staffBase, divisions, pos, velocity);
                 } else if (n == QLatin1String("barline")) {
-                    parseBarline(part, mi);
+                    parseBarline(part, mi, index);
                 } else if (n == QLatin1String("sound")) {
-                    const double t = x.attributes().value(QLatin1String("tempo")).toDouble();
+                    const double t = parseSound(part, index, Frac(pos, divisions), nullptr);
                     if (t > 0 && part == 0) tempos << Tempo{index, Frac(pos, divisions), t, QStringLiteral("score")};
-                    x.skipCurrentElement();
                 } else {
                     x.skipCurrentElement();
                 }
@@ -234,13 +439,20 @@ struct Parser {
             const Frac len(maxPos, divisions);
             if (!mi.lengthSet || mi.m.length < len) { mi.m.length = len; mi.lengthSet = true; }
             if (part == 0 && !openEnding.isEmpty() && mi.m.endings.isEmpty()) mi.m.endings = openEnding;
+            for (int v : graces.keys()) giveGraces(v, index);
             ++index;
         }
         totalStaves = staffBase + staves;
+        facts.staves = staves;
+        facts.keyboard = isKeyboard(facts);
+        if (facts.name.isEmpty()) facts.name = facts.keyboard ? QStringLiteral("Piano") : QStringLiteral("Part %1").arg(part + 1);
+        parts << facts;
+        for (int s = 0; s < staves; ++s) partOfStaff << part;
     }
 
-    void parseNote(int part, int measure, int staffBase, qint64 divisions, qint64* pos, qint64* lastOnset, QHash<int, int>& velocity) {
+    void parseNote(int part, int measure, int staffBase, qint64 divisions, qint64* pos, qint64* lastOnset, QHash<int, int>& velocity, int fifths) {
         RawNote n;
+        NoteExtra extra;
         n.part = part;
         n.measure = measure;
         n.invisible = x.attributes().value(QLatin1String("print-object")) == QLatin1String("no");
@@ -249,7 +461,12 @@ struct Parser {
         while (x.readNextStartElement()) {
             const auto e = x.name();
             if (e == QLatin1String("chord")) { n.chord = true; x.skipCurrentElement(); }
-            else if (e == QLatin1String("grace")) { n.grace = true; x.skipCurrentElement(); }
+            else if (e == QLatin1String("grace")) {
+                n.grace = true;
+                extra.slash = x.attributes().value(QLatin1String("slash")) == QLatin1String("yes");
+                extra.afterward = x.attributes().hasAttribute(QLatin1String("steal-time-previous"));
+                x.skipCurrentElement();
+            }
             else if (e == QLatin1String("cue")) { n.cue = true; x.skipCurrentElement(); }
             else if (e == QLatin1String("pitch")) {
                 while (x.readNextStartElement()) {
@@ -274,7 +491,7 @@ struct Parser {
             else if (e == QLatin1String("dot")) { ++n.dots; x.skipCurrentElement(); }
             else if (e == QLatin1String("accidental")) n.accidental = accidentalFrom(text());
             else if (e == QLatin1String("staff")) localStaff = std::max(1, text().toInt());
-            else if (e == QLatin1String("notations")) parseNotations(&n, measure);
+            else if (e == QLatin1String("notations")) parseNotations(&n, measure, &extra);
             else x.skipCurrentElement();
         }
         n.staff = staffBase + localStaff;
@@ -288,14 +505,41 @@ struct Parser {
         for (Marking& k : pendingArticulations) { k.offset = n.offset; k.staff = n.staff; markings << k; }
         pendingArticulations.clear();
         if (n.cue || n.unpitched) return;
-        if (n.grace && !opt.keepGrace) return;
+        if (opt.asPlayed) {
+            if (n.rest) {
+                giveGraces(n.voice, measure);
+                keepHold(n, extra);
+            } else {
+                if (n.grace) n.duration = std::max(Frac(1, 16), durationOf(n.type, n.dots));
+                n.group = groupFor(n, extra);
+                spanTrill(n, extra);
+                keepHold(n, extra);
+                if (shift) spell(midiOf(n.step, n.alter, n.octave) + shift, fifths, &n.step, &n.alter, &n.octave);
+            }
+        } else if (n.grace && !opt.keepGrace) return;
         if (n.rest && n.invisible) return;
         raw << n;
     }
 
     QVector<Marking> pendingArticulations;
 
-    void parseNotations(RawNote* n, int measure) {
+    void readOrnament(QStringView name, NoteExtra* e) {
+        const auto a = x.attributes();
+        if (name == QLatin1String("trill-mark")) e->figure = Figure::Trill;
+        else if (name == QLatin1String("shake")) e->figure = Figure::LongMordent;
+        else if (name == QLatin1String("mordent")) e->figure = a.value(QLatin1String("long")) == QLatin1String("yes") ? Figure::LongMordent : Figure::LowerMordent;
+        else if (name == QLatin1String("inverted-mordent")) e->figure = a.value(QLatin1String("long")) == QLatin1String("yes") ? Figure::LongMordent : Figure::UpperMordent;
+        else if (name == QLatin1String("turn") || name == QLatin1String("delayed-turn") || name == QLatin1String("vertical-turn")) e->figure = Figure::Turn;
+        else if (name == QLatin1String("inverted-turn") || name == QLatin1String("delayed-inverted-turn")) e->figure = Figure::InvertedTurn;
+        else if (name == QLatin1String("wavy-line")) {
+            e->trillOpens |= a.value(QLatin1String("type")) == QLatin1String("start");
+            e->trillCloses |= a.value(QLatin1String("type")) == QLatin1String("stop");
+        } else if (name == QLatin1String("staccato") || name == QLatin1String("staccatissimo") || name == QLatin1String("spiccato"))
+            e->gate = std::min(e->gate, name == QLatin1String("staccato") ? 0.5 : 0.33);
+        else if (name == QLatin1String("detached-legato") || name == QLatin1String("strong-accent")) e->gate = std::min(e->gate, 0.67);
+    }
+
+    void parseNotations(RawNote* n, int measure, NoteExtra* extra) {
         while (x.readNextStartElement()) {
             const auto e = x.name();
             if (e == QLatin1String("tied")) {
@@ -304,12 +548,28 @@ struct Parser {
                 x.skipCurrentElement();
             } else if (e == QLatin1String("articulations") || e == QLatin1String("ornaments")) {
                 while (x.readNextStartElement()) {
-                    pendingArticulations << Marking{measure, Frac(), 1, QStringLiteral("articulation"), x.name().toString()};
-                    x.skipCurrentElement();
+                    const QString name = x.name().toString();
+                    pendingArticulations << Marking{measure, Frac(), 1, QStringLiteral("articulation"), name};
+                    readOrnament(name, extra);
+                    if (name == QLatin1String("tremolo")) {
+                        const auto type = x.attributes().value(QLatin1String("type"));
+                        extra->pairStart |= type == QLatin1String("start");
+                        extra->pairStop |= type == QLatin1String("stop");
+                        extra->strokes = std::clamp(text().toInt(), 0, 8);
+                    } else if (name == QLatin1String("accidental-mark")) {
+                        const bool under = x.attributes().value(QLatin1String("placement")) == QLatin1String("below");
+                        (under ? extra->below : extra->above) = accidentalFrom(text());
+                    } else x.skipCurrentElement();
                 }
             } else if (e == QLatin1String("fermata") || e == QLatin1String("arpeggiate")) {
                 pendingArticulations << Marking{measure, Frac(), 1, QStringLiteral("articulation"), e.toString()};
-                x.skipCurrentElement();
+                if (e == QLatin1String("arpeggiate")) {
+                    extra->roll = x.attributes().value(QLatin1String("direction")) == QLatin1String("down") ? -1 : 1;
+                    x.skipCurrentElement();
+                } else {
+                    const QString shape = text();
+                    extra->hold = shape.contains(QLatin1String("angled")) ? 1.5 : shape.contains(QLatin1String("square")) ? 3 : 2;
+                }
             } else x.skipCurrentElement();
         }
     }
@@ -319,6 +579,7 @@ struct Parser {
         double perMinute = 0, soundTempo = 0, wordsSize = 0;
         int beatDots = 0, localStaff = 0;
         qint64 offset = 0;
+        bool segno = false, coda = false, said = false;
         while (x.readNextStartElement()) {
             const auto e = x.name();
             if (e == QLatin1String("direction-type")) {
@@ -347,18 +608,21 @@ struct Parser {
                     } else if (t == QLatin1String("wedge")) {
                         wedge = x.attributes().value(QLatin1String("type")).toString();
                         x.skipCurrentElement();
-                    } else x.skipCurrentElement();
+                    } else {
+                        segno |= t == QLatin1String("segno");
+                        coda |= t == QLatin1String("coda");
+                        x.skipCurrentElement();
+                    }
                 }
             } else if (e == QLatin1String("staff")) localStaff = text().toInt();
             else if (e == QLatin1String("offset")) offset = text().toLongLong();
-            else if (e == QLatin1String("sound")) {
-                soundTempo = x.attributes().value(QLatin1String("tempo")).toDouble();
-                x.skipCurrentElement();
-            } else x.skipCurrentElement();
+            else if (e == QLatin1String("sound")) soundTempo = parseSound(part, measure, Frac(pos, divisions), &said);
+            else x.skipCurrentElement();
         }
         const Frac at(std::max<qint64>(0, pos + offset), divisions);
         const int staff = localStaff > 0 ? staffBase + localStaff : staffBase + 1;
         words = words.simplified();
+        if (opt.asPlayed && part == 0) readTurns(measure, words, segno, coda, said);
         double bpm = 0;
         QString source = QStringLiteral("score");
         if (soundTempo > 0) bpm = soundTempo;
@@ -369,7 +633,18 @@ struct Parser {
             else if ((bpm = tempoFromWords(words)) > 0) source = QStringLiteral("words");
         }
         if (bpm >= 10 && bpm <= 400 && part == 0) tempos << Tempo{measure, at, bpm, source};
-        if (!dynamics.isEmpty()) {
+        if (opt.asPlayed && !dynamics.isEmpty()) {
+            if (const int v = velocityOf(dynamics); v > 0) {
+                RawLoud l;
+                l.measure = measure;
+                l.staff = staff;
+                l.velocity = v;
+                l.at = at;
+                l.once = isAccentOnly(dynamics);
+                l.name = dynamics;
+                loud << l;
+            }
+        } else if (!dynamics.isEmpty()) {
             markings << Marking{measure, at, staff, QStringLiteral("dynamics"), dynamics};
             const int v = velocityOf(dynamics);
             if (v > 0) {
@@ -388,7 +663,7 @@ struct Parser {
         }
     }
 
-    void parseBarline(int part, MeasureInfo& mi) {
+    void parseBarline(int part, RawMeasure& mi, int index) {
         while (x.readNextStartElement()) {
             const auto e = x.name();
             if (e == QLatin1String("repeat") && part == 0) {
@@ -404,202 +679,18 @@ struct Parser {
                 QList<int> numbers;
                 for (const QString& s : x.attributes().value(QLatin1String("number")).toString().split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts))
                     if (s.toInt() > 0) numbers << s.toInt();
-                if (type == QLatin1String("start")) { openEnding = numbers; mi.m.endings = numbers; }
-                else { if (mi.m.endings.isEmpty()) mi.m.endings = openEnding.isEmpty() ? numbers : openEnding; openEnding.clear(); }
+                if (type == QLatin1String("start")) { openEnding = numbers; mi.m.endings = numbers; endingFrom = index; }
+                else {
+                    if (mi.m.endings.isEmpty()) mi.m.endings = openEnding.isEmpty() ? numbers : openEnding;
+                    if (!mi.m.endings.isEmpty()) road.endings << RoadEnding{endingFrom < 0 ? index : endingFrom, index, mi.m.endings, type == QLatin1String("stop")};
+                    endingFrom = -1;
+                    openEnding.clear();
+                }
                 x.skipCurrentElement();
             } else x.skipCurrentElement();
         }
     }
 };
-
-Hand handOf(int staff, int midi, const ReadOptions& o, int totalStaves, const QHash<int, QChar>& clefs) {
-    if (!o.grandStaff) return Hand::Unknown;
-    if (o.handsBySplit) return midi >= o.splitMidi ? Hand::Right : Hand::Left;
-    if (totalStaves == 2) return staff == 1 ? Hand::Right : Hand::Left;
-    const QChar c = clefs.value(staff, QLatin1Char('G'));
-    if (c == QLatin1Char('F')) return Hand::Left;
-    if (c == QLatin1Char('G')) return Hand::Right;
-    return midi >= o.splitMidi ? Hand::Right : Hand::Left;
-}
-
-void shapeDynamics(Score* s, const QVector<Frac>& starts) {
-    auto at = [&](int measure, const Frac& offset) { return (starts.value(measure) + offset).value(); };
-    QHash<QString, int> boost;
-    struct Mark { double t; int staff; bool wedge; QString text; };
-    QVector<Mark> marks;
-    for (const Marking& m : s->markings) {
-        if (m.kind == QLatin1String("articulation")) {
-            const int extra = m.text == QLatin1String("strong-accent") ? 20 : m.text == QLatin1String("accent") ? 12 : 0;
-            if (extra) {
-                const QString key = QStringLiteral("%1|%2|%3").arg(m.measure).arg(m.offset.toString()).arg(m.staff);
-                boost[key] = std::max(boost.value(key), extra);
-            }
-        } else if (m.kind == QLatin1String("wedge") || m.kind == QLatin1String("dynamics")) {
-            marks.push_back({at(m.measure, m.offset), m.staff, m.kind == QLatin1String("wedge"), m.text});
-        }
-    }
-    std::stable_sort(marks.begin(), marks.end(), [](const Mark& a, const Mark& b) { return a.t < b.t; });
-    QVector<double> onset(s->notes.size());
-    for (int i = 0; i < s->notes.size(); ++i) onset[i] = at(s->notes[i].measure, s->notes[i].offset);
-    for (int w = 0; w < marks.size(); ++w) {
-        const Mark& start = marks[w];
-        const bool up = start.text == QLatin1String("crescendo");
-        if (!start.wedge || (!up && start.text != QLatin1String("diminuendo"))) continue;
-        double t1 = start.t + 4.0;
-        for (int j = w + 1; j < marks.size(); ++j)
-            if (marks[j].wedge && marks[j].staff == start.staff && marks[j].text == QLatin1String("stop")) { t1 = marks[j].t; break; }
-        if (t1 <= start.t) continue;
-        int target = -1;
-        double nextDynamic = 1e18;
-        for (int j = w + 1; j < marks.size(); ++j) {
-            if (marks[j].wedge || marks[j].staff != start.staff) continue;
-            if (marks[j].t >= t1 - 1e-6 && marks[j].t <= t1 + 4.0 && target < 0) target = velocityOf(marks[j].text);
-            if (marks[j].t >= t1 - 1e-6) { nextDynamic = marks[j].t; break; }
-        }
-        int base = -1;
-        for (int i = 0; i < s->notes.size(); ++i)
-            if (s->notes[i].staff == start.staff && onset[i] >= start.t - 1e-6 && (base < 0 || onset[i] < onset[base])) base = i;
-        if (base < 0) continue;
-        const int from = s->notes[base].velocity;
-        const int delta = target > 0 ? target - from : (up ? 22 : -22);
-        if ((up && delta <= 0) || (!up && delta >= 0)) continue;
-        for (int i = 0; i < s->notes.size(); ++i) {
-            Note& n = s->notes[i];
-            if (n.staff != start.staff || onset[i] < start.t - 1e-6) continue;
-            if (onset[i] < t1) n.velocity = std::clamp(int(std::lround(n.velocity + delta * (onset[i] - start.t) / (t1 - start.t))), 1, 127);
-            else if (target < 0 && onset[i] < nextDynamic) n.velocity = std::clamp(n.velocity + delta, 1, 127);
-        }
-    }
-    for (Note& n : s->notes) {
-        const int extra = boost.value(QStringLiteral("%1|%2|%3").arg(n.measure).arg(n.offset.toString()).arg(n.staff));
-        if (extra) n.velocity = std::clamp(n.velocity + extra, 1, 127);
-    }
-}
-
-bool finish(Parser& p, Score* out) {
-    Score s;
-    const ReadOptions& o = p.opt;
-    for (MeasureInfo& mi : p.measures) {
-        Measure m = mi.m;
-        m.expected = o.useTimeSignatures ? Frac(qint64(m.beats) * 4, std::max(1, m.beatType)) : Frac(4);
-        if (m.length.num <= 0) m.length = m.expected;
-        s.measures << m;
-    }
-    QVector<Frac> starts(s.measures.size() + 1);
-    for (int i = 0; i < s.measures.size(); ++i) starts[i + 1] = starts[i] + s.measures[i].length;
-    QVector<RawNote> notes;
-    for (const RawNote& r : p.raw) {
-        if (r.rest) {
-            Rest rest;
-            rest.measure = r.measure;
-            rest.offset = r.offset;
-            rest.duration = r.measureRest ? s.measures.value(r.measure).length : r.duration;
-            rest.staff = r.staff;
-            s.rests << rest;
-            continue;
-        }
-        notes << r;
-    }
-    auto absStart = [&](const RawNote& n) { return starts.value(n.measure) + n.offset; };
-    std::stable_sort(notes.begin(), notes.end(), [&](const RawNote& a, const RawNote& b) {
-        const Frac sa = absStart(a), sb = absStart(b);
-        if (sa != sb) return sa < sb;
-        return a.staff < b.staff;
-    });
-    struct Built { RawNote first; Frac start, end; int parts = 1; bool open = false; bool orphanTie = false; };
-    QVector<Built> built;
-    for (const RawNote& n : notes) {
-        const int midi = midiOf(n.step, n.alter, n.octave);
-        const bool stop = n.hasTie ? n.tieStop : n.tiedStop;
-        const bool start = n.hasTie ? n.tieStart : n.tiedStart;
-        const Frac st = absStart(n);
-        int into = -1;
-        if (stop) {
-            for (int pass = 0; pass < 2 && into < 0; ++pass)
-                for (int i = int(built.size()) - 1; i >= 0; --i) {
-                    const Built& b = built[i];
-                    if (!b.open || midiOf(b.first.step, b.first.alter, b.first.octave) != midi) continue;
-                    if (pass == 0 && (b.first.staff != n.staff || b.end != st)) continue;
-                    into = i;
-                    break;
-                }
-        }
-        if (into >= 0) {
-            Built& b = built[into];
-            b.end = std::max(b.end, st + n.duration);
-            ++b.parts;
-            b.open = start;
-            continue;
-        }
-        Built b;
-        b.first = n;
-        b.start = st;
-        b.end = st + n.duration;
-        b.open = start;
-        b.orphanTie = stop;
-        built << b;
-    }
-    for (const Built& b : built) {
-        Note n;
-        n.id = s.nextId++;
-        n.step = b.first.step;
-        n.octave = b.first.octave;
-        n.alter = b.first.alter;
-        n.accidental = b.first.accidental;
-        n.midi = midiOf(n.step, n.alter, n.octave);
-        n.measure = b.first.measure;
-        n.offset = b.first.offset;
-        n.duration = b.end - b.start;
-        n.type = b.first.type;
-        n.dots = b.first.dots;
-        n.tieParts = b.parts;
-        n.grace = b.first.grace;
-        n.staff = b.first.staff;
-        n.voice = b.first.voice;
-        n.velocity = b.first.velocity;
-        n.hand = handOf(n.staff, n.midi, o, p.totalStaves, p.clefOf);
-        if (b.orphanTie) n.readDoubts << QStringLiteral("A tie ends on this note, but no note before it starts one");
-        if (b.open) n.readDoubts << QStringLiteral("A tie starts on this note, but no note after it continues it");
-        s.notes << n;
-    }
-    if (o.topNoteOnly) {
-        QHash<QString, int> top;
-        for (int i = 0; i < s.notes.size(); ++i) {
-            const Note& n = s.notes[i];
-            const QString key = QStringLiteral("%1|%2|%3|%4").arg(n.measure).arg(n.offset.toString()).arg(n.staff).arg(n.grace);
-            if (!top.contains(key) || s.notes[top.value(key)].midi < n.midi) top.insert(key, i);
-        }
-        QVector<Note> kept;
-        for (int i = 0; i < s.notes.size(); ++i) {
-            const Note& n = s.notes[i];
-            if (top.value(QStringLiteral("%1|%2|%3|%4").arg(n.measure).arg(n.offset.toString()).arg(n.staff).arg(n.grace)) == i) kept << n;
-        }
-        s.notes = kept;
-    }
-    if (!o.accidentalsLastMeasure)
-        for (int m = 0; m < s.measures.size(); ++m)
-            for (int st = 1; st <= std::max(1, p.totalStaves); ++st) resolveAccidentals(&s, m, st, false);
-    s.sort();
-    QVector<Tempo> tempos = o.useScoreTempo ? p.tempos : QVector<Tempo>();
-    std::stable_sort(tempos.begin(), tempos.end(), [&](const Tempo& a, const Tempo& b) {
-        return starts.value(a.measure) + a.offset < starts.value(b.measure) + b.offset;
-    });
-    if (tempos.isEmpty() || tempos.first().measure != 0 || tempos.first().offset.num != 0)
-        tempos.prepend(Tempo{0, Frac(), std::clamp(o.defaultBpm, 10.0, 400.0), QStringLiteral("setting")});
-    QVector<Tempo> clean;
-    for (const Tempo& t : tempos) {
-        if (!clean.isEmpty() && clean.last().measure == t.measure && clean.last().offset == t.offset) clean.last() = t;
-        else clean << t;
-    }
-    s.tempos = clean;
-    s.markings = p.markings;
-    shapeDynamics(&s, starts);
-    s.title = !p.workTitle.isEmpty() ? p.workTitle : !p.movementTitle.isEmpty() ? p.movementTitle
-            : !p.creditTitle.isEmpty() ? p.creditTitle : p.wordsTitle;
-    s.pages = p.page + 1;
-    *out = s;
-    return true;
-}
 
 QByteArray mxlRoot(const QString& path, QString* error) {
     QZipReader zip(path);
@@ -629,12 +720,14 @@ QByteArray mxlRoot(const QString& path, QString* error) {
 }
 }
 
-bool readMusicXml(const QByteArray& xml, const ReadOptions& options, Score* out, QString* error) {
+bool readMusicXml(const QByteArray& xml, const ReadOptions& options, Score* out, QString* error, ScoreFacts* facts) {
     Parser p;
     p.opt = options;
     p.x.addData(xml);
     if (!p.parse()) { if (error) *error = p.error; return false; }
-    return finish(p, out);
+    const bool ok = assemble(p, out);
+    if (facts) *facts = ScoreFacts{p.composer, QStringLiteral("MusicXML"), p.parts};
+    return ok;
 }
 
 bool readMusicXmlFile(const QString& path, const ReadOptions& options, Score* out, QString* error) {

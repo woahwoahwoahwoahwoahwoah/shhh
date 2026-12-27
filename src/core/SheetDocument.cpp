@@ -295,7 +295,7 @@ DocState SheetDocument::remapped(const DocState& from, const NoteEdit::Result& r
 
 bool SheetDocument::applyEdit(const NoteEdit::Result& r, QString* error) {
     if (!r.ok) { if (error) *error = r.error.isEmpty() ? QStringLiteral("Nothing to change") : r.error; return false; }
-    if (state().text != r.oldText) { if (error) *error = QStringLiteral("The sheet changed meanwhile; try again"); return false; }
+    if (state().text != r.oldText) { if (error) *error = QStringLiteral("The sheet changed meanwhile. Try again"); return false; }
     auto& ap = Autoplayer::instance();
     const int position = m_live ? ap.position() : -1;
     if (!commit(remapped(state(), r), error)) return false;

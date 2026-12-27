@@ -1,8 +1,10 @@
 #include "AboutDialog.h"
 #include "HelpContent.h"
+#include "ReadingPane.h"
+#include "UpdateDialog.h"
 #include "core/Bus.h"
 #include "core/Preferences.h"
-#include "ui/Glass.h"
+#include "core/update/Updater.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -13,69 +15,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QLocale>
-#include <QPainter>
-#include <QPointer>
 #include <QStackedWidget>
 #include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
-
-namespace {
-Updates::Result g_last;
-bool g_checked = false;
-
-QString css() {
-    const Palette& t = Theme::p();
-    return QStringLiteral("body { color: %1; font-size: 13px; } h2 { font-size: 17px; margin: 18px 0 4px 0; color: %2; } "
-                          "h3 { font-size: 14px; margin: 14px 0 2px 0; color: %2; } p { margin: 4px 0 8px 0; } "
-                          "li { margin: 2px 0; } .muted { color: %3; } .cat { color: %4; font-size: 11px; font-weight: 600; }")
-        .arg(t.text2.name(), t.text.name(), t.text3.name(), t.accent.name());
-}
-
-QTextBrowser* textView(const char* name) {
-    auto* v = new QTextBrowser;
-    v->setObjectName(QString::fromLatin1(name));
-    v->setFrameShape(QFrame::NoFrame);
-    v->setOpenExternalLinks(true);
-    v->setAttribute(Qt::WA_TranslucentBackground);
-    v->viewport()->setAutoFillBackground(false);
-    v->setStyleSheet(QStringLiteral("QTextBrowser { background: transparent; }"));
-    v->document()->setDefaultStyleSheet(css());
-    v->document()->setDocumentMargin(4);
-    showFocus(v);
-    return v;
-}
-
-class Pane : public QWidget {
-public:
-    explicit Pane(QWidget* parent = nullptr) : QWidget(parent) {}
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const Palette& t = Theme::p();
-        Glass::instance().paint(p, this, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, t.panel, t.border, Glass::Layer::Card);
-    }
-};
-
-QWidget* inPane(QWidget* content, QMargins m = QMargins(18, 16, 18, 16)) {
-    auto* pane = new Pane;
-    auto* v = new QVBoxLayout(pane);
-    v->setContentsMargins(m);
-    v->addWidget(content);
-    return pane;
-}
-
-QString releaseDate(const QDateTime& d) {
-    return d.isValid() ? QLocale(QLocale::English, QLocale::UnitedStates).toString(d.toLocalTime().date(), QStringLiteral("MMMM d, yyyy")) : QString();
-}
-}
-
-void AboutDialog::remember(const Updates::Result& r) {
-    g_last = r;
-    g_checked = true;
-}
 
 void AboutDialog::showFor(QWidget* parent, Section open) {
     AboutDialog d(open, parent ? parent->window() : nullptr);
@@ -137,7 +80,7 @@ void AboutDialog::showSection(Section s) {
 }
 
 QWidget* AboutDialog::aboutPage() {
-    auto* text = textView("aboutText");
+    auto* text = readingView("aboutText");
     QString html;
     html += QStringLiteral("<p>shhh plays piano sheets in piano games for you: it presses the keys a song needs, in time, as if you played "
                            "them. It plays a whole sheet by itself (Automatic), a note each time you press a key (Manual), or follows "
@@ -149,9 +92,9 @@ QWidget* AboutDialog::aboutPage() {
                 .arg(Updates::projectPage());
     html += QStringLiteral("<h3>Developer</h3><p>Made by <a href=\"https://github.com/woahwoahwoahwoahwoahwoah\">woahwoahwoahwoahwoahwoah</a>.</p>");
     html += QStringLiteral("<h3>Engines</h3><ul>"
-                           "<li><b>Shhh Audio Engine</b>: the Audio Reader's piano transcription, compiled into shhh; built on Yujia "
+                           "<li><b>Shhh Audio Engine</b>: the Audio Reader's piano transcription, compiled into shhh, built on Yujia "
                            "Yan's transcription model (MIT).</li>"
-                           "<li><b>Shhh Video Engine</b>: the Synthesia Video Reader's key reading, compiled into shhh; based on "
+                           "<li><b>Shhh Video Engine</b>: the Synthesia Video Reader's key reading, compiled into shhh, based on "
                            "video2midi by svsd_val.</li></ul>");
     html += QStringLiteral("<h3>Built with</h3><ul>"
                            "<li><b>Qt 6</b> (%1): the interface · LGPL-3.0, linked dynamically</li>"
@@ -160,7 +103,7 @@ QWidget* AboutDialog::aboutPage() {
                            "<li><b>ONNX Runtime</b> (Microsoft): runs the Legacy engine's network · MIT</li>"
                            "<li><b>Windows</b>' own media decoders, text recognition, web client and MIDI</li>"
                            "<li><b>loopMIDI</b>'s virtual MIDI driver (Tobias Erichsen): for virtual MIDI outputs, only when you've "
-                           "installed it yourself; not part of shhh</li></ul>")
+                           "installed it yourself. It isn't part of shhh</li></ul>")
                 .arg(QString::fromLatin1(qVersion()));
     html += QStringLiteral("<p class=\"muted\">Their license files come with the release, beside the parts they cover.</p>");
     text->setHtml(html);
@@ -172,21 +115,15 @@ QWidget* AboutDialog::aboutPage() {
     updates->setSpacing(10);
     m_update = makeLabel({}, 12, QFont::Medium, "2", true);
     m_update->setObjectName(QStringLiteral("aboutUpdate"));
-    m_update->setTextFormat(Qt::RichText);
-    m_update->setOpenExternalLinks(true);
+    m_update->setTextFormat(Qt::PlainText);
     updates->addWidget(m_update, 1);
     m_check = new Button(QStringLiteral("Check for updates"), "refresh", Button::Secondary, true);
     m_check->setObjectName(QStringLiteral("aboutCheck"));
-    m_check->setToolTip(QStringLiteral("Asks GitHub for the latest release. It only asks: nothing is downloaded"));
     connect(m_check, &QAbstractButton::clicked, this, [this] {
-        m_check->setEnabled(false);
-        m_update->setText(QStringLiteral("Asking GitHub…"));
-        Updates::check(this, [this](const Updates::Result& r) {
-            remember(r);
-            m_check->setEnabled(true);
-            showUpdate();
-        });
+        if (Updater::instance().state() == Updater::State::None) Updater::instance().look(Updates::Ask::Now);
+        else UpdateDialog::showFor(this);
     });
+    connect(&Updater::instance(), &Updater::changed, this, &AboutDialog::showUpdate);
     updates->addWidget(m_check, 0, Qt::AlignTop);
     auto* github = new Button(QStringLiteral("GitHub"), "arrow-up-right", Button::Ghost, true);
     github->setObjectName(QStringLiteral("aboutGitHub"));
@@ -194,32 +131,18 @@ QWidget* AboutDialog::aboutPage() {
     connect(github, &QAbstractButton::clicked, this, [] { QDesktopServices::openUrl(QUrl(Updates::projectPage())); });
     updates->addWidget(github, 0, Qt::AlignTop);
     v->addLayout(updates);
-    v->addWidget(inPane(text), 1);
+    v->addWidget(readingPane(text), 1);
     showUpdate();
     return page;
 }
 
 void AboutDialog::showUpdate() {
-    if (!g_checked) {
-        m_update->setText(QStringLiteral("shhh %1: not checked for a newer release yet.").arg(QStringLiteral(SHHH_VERSION)));
-        return;
-    }
-    const Updates::Result& r = g_last;
-    switch (r.kind) {
-    case Updates::Result::Newer:
-        m_update->setText(QStringLiteral("<b>shhh %1 is out</b> (you have %2): <a href=\"%3\">see the release</a>. Nothing is downloaded by itself.")
-                              .arg(r.release.version.toHtmlEscaped(), QStringLiteral(SHHH_VERSION), r.release.url.toHtmlEscaped()));
-        break;
-    case Updates::Result::Current:
-        m_update->setText(QStringLiteral("shhh %1 is the latest release.").arg(QStringLiteral(SHHH_VERSION)));
-        break;
-    case Updates::Result::NoRelease:
-        m_update->setText(QStringLiteral("No release has been published on GitHub yet."));
-        break;
-    case Updates::Result::Failed:
-        m_update->setText(QStringLiteral("Couldn't check for updates: %1.").arg(r.error.toHtmlEscaped()));
-        break;
-    }
+    const Updater& u = Updater::instance();
+    m_update->setText(UpdateDialog::summary());
+    m_check->setEnabled(!u.looking());
+    m_check->setText(UpdateDialog::action());
+    m_check->setIconName(u.state() == Updater::State::None ? "refresh" : "download");
+    m_check->setToolTip(u.state() == Updater::State::None ? QStringLiteral("Asks GitHub for the latest release now") : QStringLiteral("What is new in it, and the way to install it"));
 }
 
 QWidget* AboutDialog::guidePage() {
@@ -243,9 +166,9 @@ QWidget* AboutDialog::guidePage() {
     m_categories->addItems(Guide::categories());
     m_categories->setCurrentRow(0);
     m_categories->setFocusPolicy(Qt::StrongFocus);
-    row->addWidget(inPane(m_categories, QMargins(8, 8, 8, 8)));
-    m_guide = textView("helpText");
-    row->addWidget(inPane(m_guide), 1);
+    row->addWidget(readingPane(m_categories, QMargins(8, 8, 8, 8)));
+    m_guide = readingView("helpText");
+    row->addWidget(readingPane(m_guide), 1);
     v->addLayout(row, 1);
     connect(m_categories, &QListWidget::currentRowChanged, this, [this] {
         if (!m_search->text().trimmed().isEmpty()) m_search->clear();
@@ -271,13 +194,13 @@ void AboutDialog::showTopics() {
                          query.toHtmlEscaped());
         if (found.isEmpty()) html += QStringLiteral("<p class=\"muted\">Try other words, or choose a category on the left.</p>");
         for (const Guide::Topic& t : found)
-            html += QStringLiteral("<p class=\"cat\">%1</p><h3>%2</h3>%3").arg(t.category.toUpper().toHtmlEscaped(), t.title.toHtmlEscaped(), t.body);
+            html += QStringLiteral("<p class=\"cat\">%1</p><h3>%2</h3>%3").arg(t.category.toHtmlEscaped(), t.title.toHtmlEscaped(), t.body);
     }
     m_guide->setHtml(html);
 }
 
 QWidget* AboutDialog::newsPage() {
-    auto* text = textView("whatsNewText");
+    auto* text = readingView("whatsNewText");
     QString html;
     for (const Guide::Release& r : Guide::changelog()) {
         const bool running = r.version == QStringLiteral(SHHH_VERSION);
@@ -296,68 +219,5 @@ QWidget* AboutDialog::newsPage() {
         list(QStringLiteral("Performance and Stability"), r.stability);
     }
     text->setHtml(html);
-    return inPane(text);
-}
-
-void UpdateDialog::showFor(QWidget* parent, const Updates::Release& r) {
-    static QPointer<UpdateDialog> open;
-    if (open) open->close();
-    auto* d = new UpdateDialog(r, parent ? parent->window() : nullptr);
-    d->setAttribute(Qt::WA_DeleteOnClose);
-    open = d;
-    d->show();
-}
-
-UpdateDialog::UpdateDialog(const Updates::Release& r, QWidget* parent) : QDialog(parent) {
-    setWindowTitle(QStringLiteral("A newer shhh is out"));
-    setObjectName(QStringLiteral("updateDialog"));
-    applyNativeTitleBar(this);
-    resize(520, 420);
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(22, 20, 22, 18);
-    v->setSpacing(10);
-    auto* head = new QHBoxLayout;
-    head->setSpacing(12);
-    head->addWidget(new LogoMark(32), 0, Qt::AlignVCenter);
-    auto* names = new QVBoxLayout;
-    names->setSpacing(0);
-    auto* title = makeLabel(QStringLiteral("shhh %1 is out").arg(r.version), 18, QFont::DemiBold, "1", false, true);
-    title->setObjectName(QStringLiteral("updateTitle"));
-    names->addWidget(title);
-    const QString date = releaseDate(r.published);
-    names->addWidget(makeLabel(QStringLiteral("You have %1%2").arg(QStringLiteral(SHHH_VERSION), date.isEmpty() ? QString() : QStringLiteral(" · released %1").arg(date)),
-                               12, QFont::Normal, "3"));
-    head->addLayout(names, 1);
-    v->addLayout(head);
-    auto* notes = textView("updateNotes");
-    notes->setMarkdown(r.notes.isEmpty() ? QStringLiteral("*%1 says nothing more about itself.*").arg(r.name) : r.notes);
-    notes->document()->setDefaultStyleSheet(css());
-    v->addWidget(inPane(notes), 1);
-    v->addWidget(makeLabel(QStringLiteral("Nothing is downloaded or installed by itself: the release's page opens in your browser, and the rest is up to you."),
-                           12, QFont::Normal, "3", true));
-    auto* foot = new QHBoxLayout;
-    foot->setSpacing(8);
-    auto* skip = new Button(QStringLiteral("Skip this version"), {}, Button::Ghost);
-    skip->setObjectName(QStringLiteral("updateSkip"));
-    skip->setToolTip(QStringLiteral("Not reminded of %1 again (a later release is still shown)").arg(r.version));
-    const QString version = r.version;
-    connect(skip, &QAbstractButton::clicked, this, [this, version] {
-        Preferences::instance().setSkippedUpdate(version);
-        close();
-    });
-    foot->addWidget(skip);
-    foot->addStretch();
-    auto* later = new Button(QStringLiteral("Later"), {}, Button::Secondary);
-    later->setObjectName(QStringLiteral("updateLater"));
-    connect(later, &QAbstractButton::clicked, this, &QWidget::close);
-    foot->addWidget(later);
-    auto* view = new Button(QStringLiteral("View the release"), "arrow-up-right", Button::Primary);
-    view->setObjectName(QStringLiteral("updateView"));
-    const QString url = r.url;
-    connect(view, &QAbstractButton::clicked, this, [this, url] {
-        QDesktopServices::openUrl(QUrl(url));
-        close();
-    });
-    foot->addWidget(view);
-    v->addLayout(foot);
+    return readingPane(text);
 }

@@ -61,9 +61,8 @@ QLabel* coloredSample(const QString& code) {
 
 class Reference : public Card {
 public:
-    Reference() : Card(QMargins(22, 20, 22, 20), false, 0) {
-        body()->addWidget(new SectionLabel("Notation"));
-        body()->addSpacing(12);
+    Reference() : Card(QMargins(20, 14, 20, 18), false, 0) {
+        addHead("Notation");
         m_rows = new QVBoxLayout;
         m_rows->setSpacing(0);
         body()->addLayout(m_rows);
@@ -184,9 +183,9 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        if (isChecked()) roundRect(p, r, 8, controlFill(t.raised, this), t.borderStrong);
-        else roundRect(p, r, 8, withAlpha(t.hover, 0.7 * m_hover));
-        drawFocus(p, r, 8);
+        if (isChecked()) roundRect(p, r, Corner::Row, controlFill(t.raised, this), t.borderStrong);
+        else roundRect(p, r, Corner::Row, withAlpha(t.hover, 0.7 * m_hover));
+        drawFocus(p, r, Corner::Row);
         Icons::draw(p, "history", isChecked() ? t.text : t.text3, 12, (height() - 16) / 2.0, 16);
         p.setFont(uiFont(13, QFont::Medium));
         p.setPen(t.text);
@@ -252,15 +251,13 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     m_dropHint->hide();
     body()->addWidget(m_dropHint);
 
-    m_importCard = new Card(QMargins(18, 14, 12, 14), false, 6);
+    m_importCard = new Card(QMargins(18, 10, 12, 12), false, 6);
     {
-        auto* h = new QHBoxLayout;
-        h->addWidget(new SectionLabel("Import results"));
+        QHBoxLayout* h = m_importCard->addHead("Import results");
         h->addStretch();
         auto* close = new IconButton("x", "Dismiss", 28, 15);
         connect(close, &QAbstractButton::clicked, m_importCard, &QWidget::hide);
         h->addWidget(close);
-        m_importCard->body()->addLayout(h);
         m_importRows = new QVBoxLayout;
         m_importRows->setSpacing(4);
         m_importCard->body()->addLayout(m_importRows);
@@ -388,8 +385,8 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     auto* ew = new QVBoxLayout(edWrap);
     ew->setContentsMargins(0, 0, 0, 0);
     ew->setSpacing(12);
-    ew->addWidget(new SectionLabel("Sheet"));
-    auto* detail = new Card(QMargins(22, 20, 22, 18), false, 0);
+    auto* detail = new Card(QMargins(20, 16, 20, 18), false, 0);
+    detail->addHead("Sheet");
     auto* nameRow = new QHBoxLayout;
     nameRow->setSpacing(8);
     m_name = new QLineEdit;
@@ -544,7 +541,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     connect(cancel, &QAbstractButton::clicked, this, &SheetsPage::cancelEdit);
     auto* saveAs = new Button("Save as…", "copy", Button::Secondary);
     saveAs->setObjectName("saveAsNew");
-    saveAs->setToolTip("Keep these edits as a new sheet; the sheet you opened isn't changed by it");
+    saveAs->setToolTip("Keep these edits as a new sheet. The sheet you opened isn't changed by it");
     connect(saveAs, &QAbstractButton::clicked, this, [this] {
         SheetMeta m;
         m.name = SheetStore::instance().uniqueName(QStringLiteral("%1 (edited)").arg(m_name->text().simplified().isEmpty() ? QStringLiteral("Sheet")
@@ -729,14 +726,14 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     auto* panes = new QHBoxLayout;
     panes->setSpacing(10);
     auto* oldBox = new QVBoxLayout;
-    oldBox->addWidget(makeLabel("SELECTED VERSION", 11, QFont::DemiBold, "3", false, false, 0.6));
+    oldBox->addWidget(makeLabel("Selected version", 12, QFont::DemiBold, "2"));
     m_compareOld = new SheetEditor;
     m_compareOld->setAccessibleName("Selected version");
     m_compareOld->setViewer(true);
     m_compareOld->setMinimumHeight(220);
     oldBox->addWidget(m_compareOld);
     auto* newBox = new QVBoxLayout;
-    newBox->addWidget(makeLabel("CURRENT", 11, QFont::DemiBold, "3", false, false, 0.6));
+    newBox->addWidget(makeLabel("Current", 12, QFont::DemiBold, "2"));
     m_compareNew = new SheetEditor;
     m_compareNew->setAccessibleName("Current version");
     m_compareNew->setViewer(true);
@@ -1824,7 +1821,7 @@ QVector<SheetsPage::NoteAction> SheetsPage::buildNoteActions(int textPos) {
         return true;
     });
     add("Speed…", "activity", "timing", [this] {
-        const auto v = askValue("Speed", "Speed in % (100 = as the rest; 200 = twice as fast)", "100");
+        const auto v = askValue("Speed", "Speed in % (100 = as the rest, 200 = twice as fast)", "100");
         if (!v) return false;
         bool ok = false;
         const int pct = v->trimmed().remove('%').toInt(&ok);
@@ -1877,9 +1874,8 @@ void SheetsPage::showNoteMenu(int textPos, const QPoint& globalPos) {
     const QList<int> notes = notesForAction(textPos);
     Menu m(this);
     const auto& plan = m_doc->plan();
-    QAction* title = m.add(notes.size() == 1 ? QStringLiteral("Note %1 · %2").arg(notes.first() + 1).arg(plan.notes.value(notes.first()).display)
-                                             : QStringLiteral("%1 selected notes").arg(notes.size()), {}, {}, {});
-    title->setEnabled(false);
+    m.addCaption(notes.size() == 1 ? QStringLiteral("Note %1 · %2").arg(notes.first() + 1).arg(plan.notes.value(notes.first()).display)
+                                   : QStringLiteral("%1 selected notes").arg(notes.size()));
     m.addSeparator();
     Menu* timing = new Menu(&m);
     timing->setTitle("Timing");
@@ -1966,8 +1962,8 @@ NotationGuideDialog::NotationGuideDialog(QWidget* parent) : QDialog(parent) {
     v->addWidget(makeLabel("How a sheet is written: every character is a piano key, brackets group keys, and dashes and bar lines "
                            "shape the timing. The same notation works everywhere in shhh.", 13, QFont::Normal, "2", true));
     v->addWidget(new Reference);
-    auto* example = new Card(QMargins(22, 18, 22, 18), false, 8);
-    example->body()->addWidget(new SectionLabel("Example"));
+    auto* example = new Card(QMargins(20, 14, 20, 18), false, 8);
+    example->addHead("Example");
     auto* sample = new SheetEditor;
     sample->setObjectName("guideExample");
     sample->setAccessibleName("Example sheet");

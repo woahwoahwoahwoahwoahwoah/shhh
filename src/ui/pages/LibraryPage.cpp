@@ -4,6 +4,7 @@
 #include "core/SheetCatalog.h"
 #include "core/SheetStore.h"
 #include "core/library/LibrarySources.h"
+#include "core/library/ScoreCatalog.h"
 #include "core/library/SheetLibrary.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
@@ -16,6 +17,7 @@
 #include "ui/library/LibraryWidgets.h"
 #include "ui/library/MidiImportDialog.h"
 #include "ui/library/PreviewChoice.h"
+#include "ui/library/ScoreSearch.h"
 #include "ui/transcribe/TranscribeWidgets.h"
 #include "ui/viewer/RollView.h"
 #include "core/Midi.h"
@@ -232,20 +234,20 @@ private:
 }
 
 LibraryPage::LibraryPage()
-    : Page("library", "Sheet Library", "Sheets from the virtual piano community's public Trello boards.", 1240) {
+    : Page("library", "Sheet Library", "Sheets from the virtual piano community, and MuseScore scores to turn into sheets.", 1240) {
     m_refresh = new Button("Refresh", "refresh", Button::Secondary);
     m_refresh->setObjectName("libraryRefresh");
     m_refresh->setToolTip("Check the Trello boards for new and changed sheets");
     connect(m_refresh, &QAbstractButton::clicked, this, [this] { refreshNow(); });
     header()->add(m_refresh);
-    auto* addSourceButton = new Button("Add source…", "plus", Button::Ghost);
-    addSourceButton->setObjectName("addSource");
-    addSourceButton->setToolTip("Add a public Trello board of virtual piano sheets to the library");
-    connect(addSourceButton, &QAbstractButton::clicked, this, [this] {
+    m_addSource = new Button("Add source…", "plus", Button::Ghost);
+    m_addSource->setObjectName("addSource");
+    m_addSource->setToolTip("Add a public Trello board of virtual piano sheets to the library");
+    connect(m_addSource, &QAbstractButton::clicked, this, [this] {
         const auto link = Library::askText(this, "Add a source", "The link of a public Trello board", {}, "Add");
         if (link) addSource(*link);
     });
-    header()->add(addSourceButton);
+    header()->add(m_addSource);
     m_packsButton = new Button("Packs", "layers", Button::Ghost);
     m_packsButton->setObjectName("packs");
     m_packsButton->setToolTip("Library packs you added before Add source replaced them");
@@ -255,6 +257,8 @@ LibraryPage::LibraryPage()
     folder->setObjectName("openSheetsFolder");
     connect(folder, &QAbstractButton::clicked, this, [] { Library::openSheetsFolder(); });
     header()->add(folder);
+    buildParts();
+    auto* page = static_cast<QVBoxLayout*>(m_community->layout());
 
     m_status = new Card(QMargins(18, 14, 18, 14), false, 8);
     m_status->setObjectName("libraryStatus");
@@ -284,7 +288,7 @@ LibraryPage::LibraryPage()
     sb->addWidget(m_statusGet, 0, Qt::AlignVCenter);
     m_statusCancel = new Button("Cancel", "x", Button::Ghost, true);
     m_statusCancel->setObjectName("libraryCancel");
-    m_statusCancel->setToolTip("Stop reading the boards; what's read so far is kept");
+    m_statusCancel->setToolTip("Stop reading the boards. What's read so far is kept");
     connect(m_statusCancel, &QAbstractButton::clicked, this, [] { SheetLibrary::instance().cancel(); });
     sb->addWidget(m_statusCancel, 0, Qt::AlignVCenter);
     statusLine->addSide(statusButtons, 0, Qt::AlignVCenter, 50);
@@ -293,7 +297,7 @@ LibraryPage::LibraryPage()
     bar->setObjectName("libraryProgress");
     m_statusBar = bar;
     m_status->body()->addWidget(bar);
-    body()->addWidget(m_status);
+    page->addWidget(m_status);
 
     m_search = new QLineEdit;
     m_search->setObjectName("librarySearch");
@@ -313,7 +317,7 @@ LibraryPage::LibraryPage()
         m_typing.stop();
         filtersChanged();
     });
-    body()->addWidget(m_search);
+    page->addWidget(m_search);
 
     m_tabs = new SegmentedControl({"All sheets", "Favorites", "Recently loaded", "In my Sheets", "Sources"}, AllTab);
     m_tabs->setObjectName("libraryTabs");
@@ -324,7 +328,7 @@ LibraryPage::LibraryPage()
                            "Library sheets you've added to your Sheets", "The Trello boards and packs the library reads"});
     connect(m_tabs, &SegmentedControl::changed, this, [this](int) { filtersChanged(); });
     m_tabs->setStretch(true);
-    body()->addWidget(m_tabs);
+    page->addWidget(m_tabs);
 
     auto* chips = new CategoryTabs;
     m_chips = chips;
@@ -338,7 +342,7 @@ LibraryPage::LibraryPage()
         m_chipButtons << chip;
         chips->add(chip);
     }
-    body()->addWidget(m_chips);
+    page->addWidget(m_chips);
 
     auto* filterRow = new ResponsiveRow(500, 8);
     m_filterRow = filterRow;
@@ -386,21 +390,21 @@ LibraryPage::LibraryPage()
     connect(m_viewToggle, &SegmentedControl::changed, this, [this](int i) { setGridView(i == 0); });
     fe->addWidget(m_viewToggle);
     filterRow->addSide(filterEnd);
-    body()->addWidget(m_filterRow);
+    page->addWidget(m_filterRow);
 
     m_gridHost = new ResponsiveGrid(250, 4, 12);
-    body()->addWidget(m_gridHost);
+    page->addWidget(m_gridHost);
     auto* listWrap = new QWidget;
     m_list = new QVBoxLayout(listWrap);
     m_list->setContentsMargins(0, 0, 0, 0);
     m_list->setSpacing(6);
     m_listHost = listWrap;
-    body()->addWidget(listWrap);
+    page->addWidget(listWrap);
     m_sourcesHost = new QWidget;
     m_sourcesList = new QVBoxLayout(m_sourcesHost);
     m_sourcesList->setContentsMargins(0, 0, 0, 0);
     m_sourcesList->setSpacing(6);
-    body()->addWidget(m_sourcesHost);
+    page->addWidget(m_sourcesHost);
     if (!Paths::settings().contains(kPageSizeKey)) Paths::settings().setValue(kPageSizeKey, 20);
     m_pager = new Pager(kPageSizeKey);
     m_pager->setObjectName("libraryPager");
@@ -409,7 +413,7 @@ LibraryPage::LibraryPage()
         rebuild();
         ensureWidgetVisible(m_count, 0, 60);
     });
-    body()->addWidget(m_pager);
+    page->addWidget(m_pager);
     m_empty = new Card(QMargins(24, 22, 24, 22), false, 6);
     m_empty->setObjectName("libraryEmpty");
     m_emptyTitle = makeLabel("", 15, QFont::DemiBold);
@@ -419,16 +423,24 @@ LibraryPage::LibraryPage()
     m_empty->body()->addWidget(m_emptyTitle);
     m_empty->body()->addWidget(m_emptyText);
     auto* emptyRow = new QHBoxLayout;
+    emptyRow->setSpacing(8);
+    m_emptyScores = new Button("", "clef", Button::Secondary);
+    m_emptyScores->setObjectName("libraryEmptyScores");
+    connect(m_emptyScores, &QAbstractButton::clicked, this, [this] {
+        const QString words = m_query;
+        setPart(Scores);
+        m_scores->setQuery(words);
+    });
+    emptyRow->addWidget(m_emptyScores);
     emptyRow->addWidget(m_emptyAction);
     emptyRow->addStretch();
     m_empty->body()->addLayout(emptyRow);
-    body()->addWidget(m_empty);
+    page->addWidget(m_empty);
     m_footer = makeLabel("Every sheet belongs to its arranger, and links back to its card on Trello. shhh only reads public boards and never "
                          "changes them. Sheets you add are copied into your Sheets, where they're yours to edit.",
                          12, QFont::Normal, "3", true);
     m_footer->setObjectName("librarySources");
-    body()->addWidget(m_footer);
-    body()->addStretch(1);
+    page->addWidget(m_footer);
     finish();
 
     m_rebuild.setSingleShot(true);
@@ -466,10 +478,88 @@ LibraryPage::LibraryPage()
         m_soft = false;
         if (!m_rebuild.isActive()) m_rebuild.start(100);
     });
+    connect(&Bus::instance(), &Bus::searchScores, this, [this](const QString& words) {
+        navigateTo("library");
+        setPart(Scores);
+        if (!words.isEmpty()) m_scores->setQuery(words);
+        m_scores->focusSearch();
+    });
     updateStatus();
 }
 
+void LibraryPage::buildParts() {
+    m_parts = new TabBar({"Community sheets", "MuseScore scores"}, Community);
+    m_parts->setObjectName("libraryParts");
+    m_parts->setAccessibleName("Kind of sheet");
+    m_parts->setTips({"Sheets already written for shhh, from public Trello boards", "Find a score by title or composer and turn it into a sheet"});
+    connect(m_parts, &TabBar::changed, this, &LibraryPage::showPart);
+    body()->addWidget(m_parts);
+    m_community = new QWidget;
+    auto* v = new QVBoxLayout(m_community);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(body()->spacing());
+    body()->addWidget(m_community);
+}
+
+ScoreSearch* LibraryPage::scores() {
+    if (m_scores) return m_scores;
+    m_scores = new ScoreSearch;
+    m_scores->setObjectName("scoreSearchPart");
+    m_scores->hide();
+    body()->insertWidget(body()->indexOf(m_community) + 1, m_scores);
+    m_scores->communityMatches = [](const QString& words) {
+        SheetLibrary::Query q;
+        q.text = words;
+        return int(SheetLibrary::instance().query(q).size());
+    };
+    connect(m_scores, &ScoreSearch::communityWanted, this, [this](const QString& words) {
+        setPart(Community);
+        setTab(AllTab);
+        setCategory(-1);
+        setQuery(words);
+    });
+    return m_scores;
+}
+
+int LibraryPage::part() const { return m_parts->index(); }
+
+void LibraryPage::setPart(int part) {
+    m_parts->setIndex(part, false);
+    showPart();
+}
+
+void LibraryPage::showPart() {
+    const bool found = m_parts->index() == Scores;
+    if (found) scores();
+    m_community->setVisible(!found);
+    if (m_scores) m_scores->setVisible(found);
+    m_refresh->setVisible(!found);
+    m_addSource->setVisible(!found);
+    activated();
+}
+
+void LibraryPage::offerScores() {
+    const auto& catalog = ScoreCatalog::instance();
+    int n = 0;
+    if (!m_query.isEmpty() && !catalog.scores().isEmpty()) {
+        ScoreCatalog::Query q;
+        q.text = m_query;
+        n = int(catalog.query(q).size());
+        m_emptyScores->setText(QStringLiteral("See %1").arg(plural(n, "MuseScore score", "MuseScore scores")));
+    } else {
+        m_emptyScores->setText("Search MuseScore scores");
+    }
+    m_emptyScores->setVisible(m_tabs->index() != SourcesTab && !m_query.isEmpty() && (n > 0 || catalog.scores().isEmpty()));
+}
+
 void LibraryPage::activated() {
+    if (part() == Scores) {
+        SheetLibrary::instance().load();
+        updateStatus();
+        m_scores->activated();
+        return;
+    }
+    ScoreCatalog::instance().open(false);
     auto& lib = SheetLibrary::instance();
     lib.load();
     lib.maybeRefresh();
@@ -646,7 +736,7 @@ void LibraryPage::updateStatus() {
     m_status->setVisible(busy || never);
     bool userPacks = false;
     for (const CatalogPack& p : SheetCatalog::instance().packs()) userPacks |= !p.builtin;
-    m_packsButton->setVisible(userPacks);
+    m_packsButton->setVisible(userPacks && part() == Community);
     if (busy) {
         m_statusTitle->setText(progress.stage.isEmpty() ? QStringLiteral("Reading the Trello boards") : progress.stage);
         const QString count = progress.total ? QStringLiteral("%1 of %2").arg(num(progress.done), num(progress.total)) : QString();
@@ -658,7 +748,7 @@ void LibraryPage::updateStatus() {
         m_statusTitle->setText(summary.offline ? QStringLiteral("Trello couldn't be reached") : QStringLiteral("Get the community's sheets"));
         m_statusText->setText(summary.offline
                                   ? QStringLiteral("%1. Check the internet connection and try again.").arg(summary.error)
-                                  : QStringLiteral("shhh reads %1 public Trello boards of virtual piano sheets. The first time takes a few minutes; after "
+                                  : QStringLiteral("shhh reads %1 public Trello boards of virtual piano sheets. The first time takes a few minutes. After "
                                                    "that, only boards that changed are read again, and everything works offline.")
                                         .arg(trello));
     } else {
@@ -884,6 +974,7 @@ void LibraryPage::rebuild() {
     m_count->setText(m_pager->pageCount() > 1 ? QStringLiteral("%1 · %2 to %3 shown").arg(plural(total, noun, noun + "s"), num(m_pager->first() + 1), num(m_pager->end()))
                                               : plural(total, noun, noun + "s"));
     if (total == 0) {
+        offerScores();
         m_emptyAction->hide();
         disconnect(m_emptyAction, &QAbstractButton::clicked, nullptr, nullptr);
         const int t = m_tabs->index();
@@ -936,10 +1027,9 @@ void LibraryPage::packsMenu() {
         auto* sub = new Menu(&m);
         sub->setTitle(QStringLiteral("%1: %2 sheet%3%4").arg(p.name).arg(p.sheets).arg(p.sheets == 1 ? "" : "s").arg(p.builtin ? " (built in)" : ""));
         sub->setIcon(Icons::icon("layers", Theme::p().text2));
-        QAction* info = sub->add(p.author.isEmpty() ? QStringLiteral("No author given") : QStringLiteral("By %1").arg(p.author), {}, {}, {});
-        info->setEnabled(false);
-        for (const QString& problem : p.problems.mid(0, 8)) sub->add(QStringLiteral("Left out: %1").arg(problem), "x", {}, {})->setEnabled(false);
-        if (p.problems.size() > 8) sub->add(QStringLiteral("…and %1 more left out").arg(p.problems.size() - 8), {}, {}, {})->setEnabled(false);
+        sub->addCaption(p.author.isEmpty() ? QStringLiteral("No author given") : QStringLiteral("By %1").arg(p.author));
+        for (const QString& problem : p.problems.mid(0, 8)) sub->addCaption(QStringLiteral("Left out: %1").arg(problem));
+        if (p.problems.size() > 8) sub->addCaption(QStringLiteral("…and %1 more left out").arg(p.problems.size() - 8));
         sub->addSeparator();
         sub->add("Browse its sheets", "grid", {}, [this, id = p.id] {
             const int s = SheetLibrary::instance().sourceIndex(QStringLiteral("pack:") + id);
@@ -1175,7 +1265,7 @@ void LibraryPage::preview(const QString& id) {
     if (c.format == Format::Problem)
         notes << QStringLiteral("This sheet has bracket mistakes, so it can't be played as it is (%1). Add it to your Sheets to fix them.")
                      .arg(c.extracted.firstError);
-    if (c.extracted.parentheses) notes << QStringLiteral("Chords were written in ( ) on Trello; shhh shows them in [ ].");
+    if (c.extracted.parentheses) notes << QStringLiteral("Chords were written in ( ) on Trello. shhh shows them in [ ].");
     if (c.format == Format::Image && c.midi.isEmpty())
         notes << QStringLiteral("This card holds a picture of a sheet rather than text, so it can't be played.");
     if (c.format == Format::Info && c.midi.isEmpty()) notes << QStringLiteral("This card has no sheet shhh can read: only notes or links. It's kept here so you can find it.");

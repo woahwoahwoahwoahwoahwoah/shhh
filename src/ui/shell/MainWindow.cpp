@@ -10,9 +10,11 @@
 #include "ui/Glass.h"
 #include "TopBar.h"
 #include "Tray.h"
+#include "UpdateDialog.h"
 #include "ui/AppShortcuts.h"
 #include "ui/viewer/FloatingViewer.h"
 #include "ui/viewer/Floaters.h"
+#include "ui/viewer/ListeningFloater.h"
 #include "ui/viewer/SessionFloaters.h"
 #include "core/Autoplayer.h"
 #include "core/Presets.h"
@@ -21,9 +23,11 @@
 #include "core/Backups.h"
 #include "core/Configurations.h"
 #include "core/WorkspaceStore.h"
+#include "core/update/Updater.h"
 #include "ui/viewer/RollView.h"
 #include "ui/transcribe/TranscribePage.h"
 #include "ui/components/DesktopNotice.h"
+#include "ui/transcribe/LibreScorePage.h"
 #include "ui/transcribe/MidiImporterPage.h"
 #include "ui/audio/AudioReaderPage.h"
 #include "ui/video/VideoReaderPage.h"
@@ -41,6 +45,7 @@
 #include "ui/Theme.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
+#include "ui/components/FocusKeeper.h"
 #include "ui/library/LibraryWidgets.h"
 #include "ui/pages/Pages.h"
 #include "ui/pages/ThemeEditor.h"
@@ -60,6 +65,7 @@
 #include <QStandardPaths>
 #include <iterator>
 #include "core/Humanizer.h"
+#include "core/Input.h"
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QHBoxLayout>
@@ -101,6 +107,7 @@ static QStringList digitOrder() {
     order.removeAll(QStringLiteral("video"));
     order.removeAll(QStringLiteral("piano"));
     order.removeAll(QStringLiteral("midi"));
+    order.removeAll(QStringLiteral("librescore"));
     return order;
 }
 
@@ -119,6 +126,8 @@ MainWindow::MainWindow() {
         const QWidget* f = QApplication::focusWidget();
         return f && !f->property("readOnly").toBool() && (f->inherits("QPlainTextEdit") || f->inherits("QTextEdit") || f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox"));
     };
+    Autoplayer::instance().stepAside = [] { return FocusKeeper::stepAside(); };
+    Windows::watchFront();
     connect(&Recorder::instance(), &Recorder::stateChanged, this, [](Recorder::State s) {
         static Recorder::State before = Recorder::State::Idle;
         const bool started = s == Recorder::State::Recording && before == Recorder::State::Idle;
@@ -170,6 +179,7 @@ MainWindow::MainWindow() {
     addPage(new HistoryPage);
     addPage(new StatisticsPage);
     addPage(new MidiImporterPage);
+    addPage(new LibreScorePage);
     addPage(new TranscribePage);
     addPage(new AudioReaderPage);
     addPage(new VideoReaderPage);
@@ -254,10 +264,7 @@ MainWindow::MainWindow() {
             if (!chosen.isEmpty()) s->importFiles({chosen});
         }
     });
-    connect(&Bus::instance(), &Bus::requestRestart, this, [this] {
-        QProcess::startDetached(QCoreApplication::applicationFilePath(), {"--no-splash"});
-        exitApplication(false);
-    });
+    connect(&Bus::instance(), &Bus::requestRestart, this, &MainWindow::restart);
 
     m_tray = new Tray(this);
     connect(m_tray, &Tray::openWindow, this, &MainWindow::showFromTray);
@@ -266,17 +273,15 @@ MainWindow::MainWindow() {
     if (m_tray->available()) m_tray->show();
     connect(&Bus::instance(), &Bus::requestExit, this, [this] { exitApplication(true); });
     quit = [] { QApplication::quit(); };
+    launch = [](const QStringList& arguments) { QProcess::startDetached(QCoreApplication::applicationFilePath(), arguments); };
+    confirmRestart = [this] {
+        return Library::confirm(isVisible() ? this : nullptr, "Restart shhh", QStringLiteral("Restart shhh and install %1 now?").arg(Updater::instance().release().version),
+                                QStringLiteral("shhh closes and opens again.") + whatIsLost(), "Restart");
+    };
     confirmExit = [this] {
         QMessageBox box(QMessageBox::Question, "Exit shhh",
                         "Exit shhh completely?", QMessageBox::NoButton, isVisible() ? this : nullptr);
-        QString detail = "The window, the tray icon and the autoplayer all close.";
-        if (Autoplayer::instance().inSession()) detail += " Listening stops now.";
-        if (hasUnsavedEdits()) {
-            auto* themes = findChild<ThemesPage*>();
-            detail += themes && themes->editorDirty() ? " Unsaved edits (a theme you're editing included) will be lost."
-                                                      : " Unsaved sheet edits will be lost.";
-        }
-        box.setInformativeText(detail);
+        box.setInformativeText(QStringLiteral("The window, the tray icon and the autoplayer all close.") + whatIsLost());
         QPushButton* exitButton = box.addButton("Exit", QMessageBox::DestructiveRole);
         box.addButton("Cancel", QMessageBox::RejectRole);
         box.setDefaultButton(exitButton);
@@ -292,8 +297,8 @@ MainWindow::MainWindow() {
         QMessageBox box(QMessageBox::Question, "Recover unsaved edits",
                         QStringLiteral("shhh closed unexpectedly while “%1” had unsaved edits.").arg(d.name.isEmpty() ? "a sheet" : d.name),
                         QMessageBox::NoButton, this);
-        box.setInformativeText(QStringLiteral("They were being made in %1 at %2. Restoring opens them as unsaved edits; "
-                                              "your saved sheet isn't changed until you save.")
+        box.setInformativeText(QStringLiteral("They were being made in %1 at %2. Restoring opens them as unsaved edits. "
+                                              "Your saved sheet isn't changed until you save.")
                                    .arg(d.source, d.savedAt.toString("HH:mm, d MMM")));
         QPushButton* restore = box.addButton("Restore", QMessageBox::AcceptRole);
         QPushButton* discard = box.addButton("Discard", QMessageBox::DestructiveRole);
@@ -597,10 +602,11 @@ QVector<Command> MainWindow::commands() {
         {"piano", "Piano Visualizer", "piano", "piano visualizer keys keyboard glow light falling notes style neon glass preview tempo"},
         {"humanizer", "Note Configuration", "settings", "humanizer humanization natural timing delay manual automatic brackets profiles rules"},
         {"midi", "MIDI Importer", "midi", "midi importer import mid midi file tracks chords convert sheet transcribe"},
+        {"librescore", "LibreScore", "clef", "librescore musescore mscz mscx musicxml mxl score sheet music notation convert import transcribe"},
         {"transcribe", "PDF Transcriber", "transcribe", "transcribe transcriber piano sheet music pdf scan omr recognize score notation convert"},
         {"audio", "Audio Reader", "waveform", "audio reader recording record mp3 wav flac m4a ogg video mp4 sound listen hear transcribe notes midi pitch"},
         {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 transcribe midi watch see"},
-        {"library", "Sheet Library", "library", "catalog browse discover trello boards community classical video game anime pop movies tv traditional packs favorites"},
+        {"library", "Sheet Library", "library", "catalog browse discover trello boards community musescore scores classical video game anime pop movies tv traditional packs favorites"},
         {"sheets", "Sheets", "sheets", "my sheets editor import export notation"},
         {"collections", "Collections", "layers", "groups favorites playlists"},
         {"history", "Playback History", "history", "sessions recent played"},
@@ -617,7 +623,7 @@ QVector<Command> MainWindow::commands() {
     struct ModeCommand { Autoplayer::Mode mode; const char* key; const char* icon; const char* what; };
     for (const ModeCommand& m : {ModeCommand{Autoplayer::Mode::Manual, "action:mode", "keyboard", "Play with the trigger key"},
                                  ModeCommand{Autoplayer::Mode::Automatic, "action:mode-automatic", "play", "shhh plays the whole sheet"},
-                                 ModeCommand{Autoplayer::Mode::Natural, "action:mode-natural", "piano", "You play the sheet; shhh follows along"}}) {
+                                 ModeCommand{Autoplayer::Mode::Natural, "action:mode-natural", "piano", "You play the sheet and shhh follows along"}}) {
         if (ap.mode() == m.mode) continue;
         const Autoplayer::Mode mode = m.mode;
         out << Command{QString::fromLatin1(m.key), "Actions", QString::fromLatin1(m.icon),
@@ -692,6 +698,17 @@ QVector<Command> MainWindow::commands() {
         if (m_focus) setFocusMode(false);
         go("midi");
         if (auto* page = qobject_cast<MidiImporterPage*>(m_pages.value("midi"))) page->chooseFile();
+    }};
+    out << Command{"action:search-scores", "Actions", "search", "Search MuseScore scores", "Sheet Library: free scores to turn into sheets",
+                   "musescore score search find library composer classical openscore librescore download", {}, [this] {
+        if (m_focus) setFocusMode(false);
+        emit Bus::instance().searchScores({});
+    }};
+    out << Command{"action:open-score", "Actions", "clef", "Open a MuseScore file", "LibreScore: a .mscz or MusicXML score into a shhh sheet",
+                   "librescore musescore mscz mscx musicxml mxl score convert sheet notation", {}, [this] {
+        if (m_focus) setFocusMode(false);
+        go("librescore");
+        if (auto* page = qobject_cast<LibreScorePage*>(m_pages.value("librescore"))) page->chooseFile();
     }};
     out << Command{"action:read-recording", "Actions", "waveform", "Read a recording", "Audio Reader: an audio file or a video, into notes",
                    "audio reader recording mp3 wav flac video transcribe listen notes", {}, [this] {
@@ -918,6 +935,16 @@ QVector<Command> MainWindow::commands() {
                    [this] { AboutDialog::showFor(this, AboutDialog::HowToUse); }};
     out << Command{"action:whats-new", "Actions", "sparkle", "What's New", "The changes of this version", "changelog new features release notes", {},
                    [this] { AboutDialog::showFor(this, AboutDialog::WhatsNew); }};
+    {
+        const bool waiting = Updater::instance().state() != Updater::State::None;
+        out << Command{"action:update", "Actions", waiting ? "download" : "refresh", waiting ? QStringLiteral("Update to shhh %1").arg(Updater::instance().release().version) : QStringLiteral("Check for updates"),
+                       UpdateDialog::summary(), "update upgrade version release github install newer", {}, [this, waiting] {
+                           if (waiting) { UpdateDialog::showFor(this); return; }
+                           Updater::instance().look(Updates::Ask::Now);
+                           navigateTo("settings");
+                           emit Bus::instance().revealSetting("updates");
+                       }};
+    }
 
     for (const SheetEntry& e : SheetStore::instance().all()) {
         const QString id = e.id;
@@ -938,6 +965,7 @@ QVector<Command> MainWindow::commands() {
         {"restart", "settings", "Restart key", "keyboard", "binding hotkey reset"},
         {"profiles", "settings", "Playback profiles", "activity", "speed hold repeat run spacing slow fast normal"},
         {"startup", "settings", "Startup page", "dashboard", "open on launch reopen last sheet"},
+        {"updates", "settings", "Updates", "download", "update version release install automatic github check"},
         {"pause", "settings", "Pause key", "keyboard", "binding hotkey pause resume"},
         {"workspace", "settings", "Workspace and layouts", "layout", "session restore layout panels window"},
         {"playbackHistory", "settings", "Playback History: recording and keeping", "history", "history record sessions delete retention keep days disable privacy"},
@@ -1088,7 +1116,10 @@ QJsonObject MainWindow::captureLayout() const {
     if (auto* dash = qobject_cast<DashboardPage*>(m_pages.value("dashboard")))
         o["dashboard"] = QJsonObject{{"order", QJsonArray::fromStringList(dash->order())}, {"hidden", QJsonArray::fromStringList(dash->hidden())},
                                      {"half", QJsonArray::fromStringList(dash->halfWidths())}};
-    if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) o["autoplayerFull"] = player->fullView();
+    if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) {
+        o["autoplayerFull"] = player->fullView();
+        if (!player->focusMode()) o["autoplayerFullHeight"] = player->fullHeight();
+    }
     if (auto* viewer = qobject_cast<ViewerPage*>(m_pages.value("viewer"))) o["viewerTab"] = viewer->workspace()->currentTab();
     o["activityTimeline"] = ViewerStyle::current().waveform;
     if (auto* h = qobject_cast<HumanizerPage*>(m_pages.value("humanizer"))) {
@@ -1129,7 +1160,10 @@ void MainWindow::applyLayout(const QJsonObject& o) {
         if (auto* dash = qobject_cast<DashboardPage*>(m_pages.value("dashboard"))) dash->setArrangement(list("order"), list("hidden"), list("half"));
     }
     if (o.contains("autoplayerFull"))
-        if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) player->setFullView(o.value("autoplayerFull").toBool());
+        if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) {
+            if (const int tall = o.value("autoplayerFullHeight").toInt()) player->setFullHeight(tall);
+            player->setFullView(o.value("autoplayerFull").toBool());
+        }
     if (o.contains("viewerTab"))
         if (auto* viewer = qobject_cast<ViewerPage*>(m_pages.value("viewer"))) viewer->workspace()->showTab(o.value("viewerTab").toInt());
     if (o.contains("activityTimeline") && o.value("activityTimeline").toBool() != ViewerStyle::current().waveform) {
@@ -1234,13 +1268,39 @@ bool MainWindow::hasUnsavedEdits() const {
         || (viewer && viewer->workspace()->hasUnsavedChanges()) || (themes && themes->editorDirty()) || sheetFloatersHaveUnsavedEdits();
 }
 
+bool MainWindow::busyNow() const { return Autoplayer::instance().inSession() || hasUnsavedEdits() || listeningFloatersHaveUnsavedNotes(); }
+
+QString MainWindow::whatIsLost() const {
+    QString text;
+    if (Autoplayer::instance().inSession()) text += QStringLiteral(" Listening stops now.");
+    if (hasUnsavedEdits()) {
+        const auto* themes = findChild<ThemesPage*>();
+        text += themes && themes->editorDirty() ? QStringLiteral(" Unsaved edits (a theme you're editing included) will be lost.") : QStringLiteral(" Unsaved sheet edits will be lost.");
+    }
+    if (listeningFloatersHaveUnsavedNotes()) text += QStringLiteral(" The notes in the Listening floater aren't saved yet and will be lost.");
+    return text;
+}
+
+void MainWindow::restart(bool ask) {
+    if (auto* sheets = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) sheets->flushAutoSave();
+    if (ask && busyNow() && confirmRestart && !confirmRestart()) return;
+    exitApplication(false);
+    QStringList arguments{QStringLiteral("--after"), QString::number(QCoreApplication::applicationPid())};
+    if (Updater::instance().state() != Updater::State::Ready) arguments << QStringLiteral("--no-splash");
+    if (launch) launch(arguments);
+}
+
 bool MainWindow::exitApplication(bool askFirst) {
     if (m_exiting) return true;
     if (auto* sheets = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) sheets->flushAutoSave();
-    const bool pending = Autoplayer::instance().inSession() || hasUnsavedEdits();
-    if (askFirst && (Preferences::instance().confirmExit() || pending) && confirmExit && !confirmExit()) return false;
+    if (askFirst && (Preferences::instance().confirmExit() || busyNow()) && confirmExit && !confirmExit()) return false;
     m_exiting = true;
     saveSession();
+    if (Updater::instance().state() == Updater::State::Ready) {
+        const QString reason = QStringLiteral("Before updating to %1").arg(Updater::instance().release().version);
+        const QVector<BackupInfo> kept = Backups::instance().list();
+        if (std::none_of(kept.begin(), kept.end(), [&](const BackupInfo& b) { return b.reason == reason; })) Backups::instance().create(reason);
+    }
     Configurations::instance().flush();
     Autoplayer::instance().stop();
     Recovery::instance().dropAll();

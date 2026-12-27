@@ -541,7 +541,7 @@ static bool renameIn(QVector<P>& custom, const QVector<P>& all, const QString& i
             return false;
         }
     for (P& p : custom) if (p.id == id) { p.name = clean; return true; }
-    if (error) *error = QStringLiteral("Built-in profiles keep their names; duplicate one to rename it");
+    if (error) *error = QStringLiteral("Built-in profiles keep their names. Duplicate one to rename it");
     return false;
 }
 
@@ -641,7 +641,7 @@ static bool readProfileFile(const QString& path, const char* mode, QJsonObject* 
     }
     if (o.value("version").toInt() > HumanizerStore::kVersion) { if (error) *error = QStringLiteral("Made by a newer shhh"); return false; }
     if (o.value("mode").toString() != QLatin1String(mode)) {
-        if (error) *error = QStringLiteral("This is a %1 configuration profile; import it on the %1 side")
+        if (error) *error = QStringLiteral("This is a %1 configuration profile. Import it on the %1 side")
                                 .arg(o.value("mode").toString() == "manual" ? "Manual" : "Automatic");
         return false;
     }

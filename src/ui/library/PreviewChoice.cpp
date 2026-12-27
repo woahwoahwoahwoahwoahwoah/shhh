@@ -17,7 +17,7 @@ void PreviewChoice::paintEvent(QPaintEvent*) {
     begin(p);
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    const double radius = 8 * t.radius;
+    const double radius = Corner::Row * t.radius;
     const QColor fill = m_current ? withAlpha(t.accent, t.dark ? 0.16 : 0.1) : mix(t.panel, t.hover, m_hover);
     const QColor edge = m_current ? t.accent : mix(t.border, t.borderStrong, m_hover);
     p.setPen(QPen(edge, m_current ? 1.5 : 1.0));
@@ -53,5 +53,5 @@ void PreviewChoice::paintEvent(QPaintEvent*) {
     const QString bottom = m_current ? tag : m_detail;
     p.drawText(QRectF(inner.left(), inner.bottom() - dm.height(), inner.width(), dm.height()), Qt::AlignLeft | Qt::AlignBottom,
                dm.elidedText(bottom, Qt::ElideRight, inner.width()));
-    drawFocus(p, r, 8);
+    drawFocus(p, r, Corner::Row);
 }

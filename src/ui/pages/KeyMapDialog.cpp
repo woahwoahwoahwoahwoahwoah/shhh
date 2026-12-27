@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
+#include "ui/components/Feedback.h"
 
 #include <QEvent>
 #include <QGridLayout>
@@ -41,7 +42,7 @@ protected:
                 QString tip = QStringLiteral("%1  →  %2").arg(Notation::keyAt(pitch)).arg(Notation::noteName(pitch));
                 if (Notation::isSharp(pitch)) tip += QStringLiteral("  (sharp, sent with Shift)");
                 if (pitch == 24) tip += QStringLiteral("  (middle C)");
-                QToolTip::showText(static_cast<QHelpEvent*>(e)->globalPos(), tip, this);
+                showTip(this, static_cast<QHelpEvent*>(e)->globalPos(), tip);
             } else {
                 QToolTip::hideText();
             }
@@ -59,7 +60,7 @@ protected:
             const int pitch = m_base + i;
             if (Notation::isSharp(pitch)) continue;
             const QRectF r(wi * W + 0.5, 0.5, W - 1, H);
-            roundRect(p, r, 6, kNatural, t.dark ? QColor(0x3A, 0x3D, 0x44) : t.borderHover);
+            roundRect(p, r, 3, kNatural, t.dark ? QColor(0x3A, 0x3D, 0x44) : t.borderHover);
             p.setPen(kNaturalText);
             p.setFont(mono(17));
             p.drawText(QRectF(r.left(), r.bottom() - 46, r.width(), 24), Qt::AlignCenter, QString(Notation::keyAt(pitch)));
@@ -78,7 +79,7 @@ protected:
             const int pitch = m_base + i;
             if (!Notation::isSharp(pitch)) { ++wi; continue; }
             const QRectF r(wi * W - BW / 2.0, 0.5, BW, BH);
-            roundRect(p, r, 5, kSharp, QColor(0, 0, 0));
+            roundRect(p, r, 3, kSharp, QColor(0, 0, 0));
             p.setPen(kSharpText);
             p.setFont(mono(14));
             p.drawText(QRectF(r.left(), r.bottom() - 40, r.width(), 20), Qt::AlignCenter, QString(Notation::keyAt(pitch)));
@@ -122,7 +123,7 @@ QWidget* legendChip(const QColor& fill, const QColor& text, const QString& sampl
     swatch->setFont(mono(13));
     swatch->setAlignment(Qt::AlignCenter);
     swatch->setFixedSize(30, 24);
-    swatch->setStyleSheet(QStringLiteral("background:%1; color:%2; border:1px solid #3A3D44; border-radius:5px;")
+    swatch->setStyleSheet(QStringLiteral("background:%1; color:%2; border:1px solid #3A3D44; border-radius:3px;")
                               .arg(fill.name(), text.name()));
     h->addWidget(swatch);
     h->addWidget(makeLabel(label, 12, QFont::Normal, "2"));
@@ -181,8 +182,8 @@ KeyMapDialog::KeyMapDialog(QWidget* parent) : QDialog(parent) {
     }
     v->addLayout(grid);
     v->addSpacing(18);
-    v->addWidget(makeLabel("Hover a key for its full name. Transpose and Octave shift these notes before they're sent; "
-                           "anything pushed past C2 or C7 is skipped.", 12, QFont::Normal, "3", true));
+    v->addWidget(makeLabel("Hover a key for its full name. Transpose and Octave shift these notes before they're sent. "
+                           "Anything pushed past C2 or C7 is skipped.", 12, QFont::Normal, "3", true));
     v->addSpacing(18);
     auto* foot = new QHBoxLayout;
     foot->addStretch();

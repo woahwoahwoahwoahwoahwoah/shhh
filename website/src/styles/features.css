@@ -1,0 +1,33 @@
+.head { padding-block: clamp(3rem, 7vw, 6.5rem) clamp(2.5rem, 5vw, 4.5rem); align-items: end; }
+.head h1 { grid-column: 2 / 18; }
+.head .lead { grid-column: 20 / 35; }
+.index { grid-column: 2 / 8; position: sticky; top: 3.75rem; align-self: start; display: flex; flex-direction: column; padding-block: 1.4rem; max-height: calc(100vh - 3.75rem); overflow-y: auto; }
+.index a { padding: 0.36rem 0; color: var(--text-3); font-size: 0.9688rem; text-decoration: none; transition: color 160ms; }
+.index a:hover, .index a.on { color: var(--text); }
+.groups { grid-column: 9 / 37; min-width: 0; }
+.groups section { padding: 1.4rem 0 clamp(4rem, 7vw, 7rem); border-top: 1px solid var(--line-strong); scroll-margin-top: 3.75rem; }
+.groups section > h2 { font-size: clamp(1.7rem, 1.2rem + 1.5vw, 2.5rem); }
+.groups section > .lead { margin-top: 0.8rem; max-width: 58ch; }
+.groups dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(100% / 28); margin: 2.2rem calc(100% / 28) 0 0; }
+.groups dl div { padding: 1rem 0 1.15rem; border-top: 1px solid var(--line); }
+.groups dt { font-weight: 640; }
+.groups dd { margin: 0.2rem 0 0; font-size: 1rem; line-height: 1.55; max-width: 52ch; }
+.wide { margin-top: 3rem; }
+.wide img { width: 100%; border: 1px solid var(--line-strong); border-right: 0; border-radius: 10px 0 0 10px; }
+.lineup { display: flex; align-items: flex-start; gap: 1.25rem; margin-top: 3rem; overflow-x: auto; scrollbar-width: thin; padding-bottom: 1rem; }
+.lineup img { flex: none; }
+.after { display: flex; flex-wrap: wrap; align-items: center; gap: 1.6rem; max-width: none; padding-top: 1.6rem; border-top: 1px solid var(--line-strong); }
+@media (max-width: 1100px) {
+  .head h1, .head .lead { grid-column: 2 / 36; }
+  .head .lead { margin-top: 1.2rem; }
+  .index { display: none; }
+  .groups { grid-column: 2 / 37; }
+}
+@media (max-width: 860px) {
+  .head, .all { padding-inline: 1.15rem; }
+  .head > *, .all > * { grid-column: 1 / -1 !important; }
+  .groups dl { grid-template-columns: 1fr; margin-right: 0; }
+  .wide { margin-right: -1.15rem; overflow: hidden; }
+  .wide img { width: 170%; max-width: none; }
+  .lineup { margin-right: -1.15rem; }
+}

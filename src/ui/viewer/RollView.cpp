@@ -15,6 +15,7 @@
 #include "ui/SyntaxColors.h"
 #include "ui/Theme.h"
 #include "ui/components/Controls.h"
+#include "ui/components/Feedback.h"
 
 #include <QCursor>
 #include <QFontMetricsF>
@@ -31,16 +32,29 @@
 #include <cmath>
 
 namespace {
-constexpr double kGutter = 38;
-constexpr double kRuler = 22;
-constexpr double kHeat = 8;
-constexpr double kLabels = 18;
+constexpr double kGutter = 46;
+constexpr double kRuler = 26;
+constexpr double kWaits = 22;
+constexpr double kLabels = 20;
 constexpr double kEdge = 6;
 constexpr int kTrail = 6;
 }
 
-QColor sectionColor(const QString& kind) {
+static bool monochrome() { return Theme::p().info.hsvSaturationF() < 0.15; }
+
+QColor selectionColor() { return monochrome() ? Theme::p().pianoKeys : Theme::p().info; }
+
+QColor sectionColor(const QString& kind, bool plain) {
     const Palette& t = Theme::p();
+    if (!plain && monochrome()) {
+        const auto tone = [&t](int hue) { return QColor::fromHsv(hue, t.dark ? 95 : 170, t.dark ? 214 : 150); };
+        if (kind == "Intro") return tone(212);
+        if (kind == "Verse") return tone(146);
+        if (kind == "Chorus") return tone(38);
+        if (kind == "Bridge") return tone(268);
+        if (kind == "Outro") return tone(350);
+        return t.accent;
+    }
     if (kind == "Intro") return t.info;
     if (kind == "Verse") return t.success;
     if (kind == "Chorus") return t.warning;
@@ -154,8 +168,10 @@ void RollView::updateCursor(const QPointF& at) {
     if (cursor().shape() == Qt::BitmapCursor) setCursor(Qt::ArrowCursor);
 }
 
+double RollView::waitsHeight() const { return height() < 300 ? kWaits / 2 : kWaits; }
+
 QRectF RollView::plotRect() const {
-    const double bottom = height() - (m_scroll->isVisible() ? m_scroll->height() + 2 : 0) - (m_showDelays && !m_compact ? kHeat + 4 : 0);
+    const double bottom = height() - (m_scroll->isVisible() ? m_scroll->height() + 2 : 0) - (m_showDelays && !m_compact ? waitsHeight() + 7 : 0);
     const double left = m_keyboard && keysLeft() ? keyboardWidth() + 4 : m_compact ? 4 : kGutter;
     const double right = m_keyboard && !keysLeft() ? keyboardWidth() + 6 : 6;
     const double top = m_compact ? 4 : kRuler + (m_labels.isEmpty() ? 0 : kLabels);
@@ -474,36 +490,225 @@ bool RollView::spotUnderCursor(int* after, int* pitch) const {
     return spotAt(mapFromGlobal(QCursor::pos()), after, pitch);
 }
 
-void RollView::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
+double RollView::timeStep(double* minor) const {
+    const double step = m_pxPerSec >= 200 ? 1 : m_pxPerSec >= 60 ? 5 : m_pxPerSec >= 20 ? 15 : 60;
+    if (minor) *minor = step == 1 ? (m_pxPerSec >= 600 ? 0.1 : 0.25) : step / 5.0;
+    return step;
+}
+
+void RollView::paintGround(QPainter& p, const QRectF& plot, double rowH) const {
+    const Palette& t = Theme::p();
+    const ViewerStyle& style = ViewerStyle::current();
+    const QColor white = style.background.isValid() ? style.background : t.dark ? mix(t.bg, t.text, 0.062) : t.sheet;
+    const QColor black = t.dark ? mix(white, Qt::black, 0.42) : mix(white, t.text, 0.045);
+    p.fillRect(plot, white);
+    for (int pitch = m_minPitch; pitch <= m_maxPitch; ++pitch) {
+        const double y = yForPitch(pitch);
+        if (Notation::isSharp(pitch)) p.fillRect(QRectF(plot.left(), y, plot.width(), rowH), black);
+        else if (pitch % 12 == 0) p.fillRect(QRectF(plot.left(), y + rowH - 0.5, plot.width(), 1), withAlpha(t.text, t.dark ? 0.15 : 0.20));
+        else if (pitch % 12 == 5) p.fillRect(QRectF(plot.left(), y + rowH - 0.5, plot.width(), 1), withAlpha(t.text, t.dark ? 0.045 : 0.07));
+    }
+    if (m_hoverPitch >= m_minPitch && m_hoverPitch <= m_maxPitch)
+        p.fillRect(QRectF(plot.left(), yForPitch(m_hoverPitch), plot.width(), rowH), withAlpha(t.text, t.dark ? 0.045 : 0.05));
+    double minor = 1;
+    const double step = timeStep(&minor), until = m_scrollMs + plot.width() * 1000.0 / m_pxPerSec;
+    const auto lines = [&](double every, double alpha) {
+        for (double s = std::floor(m_scrollMs / 1000 / every) * every; s * 1000 <= until; s += every)
+            if (const double x = xForMs(s * 1000); x >= plot.left()) p.fillRect(QRectF(std::round(x), plot.top(), 1, plot.height()), withAlpha(t.text, alpha));
+    };
+    if (minor * m_pxPerSec >= 14) lines(minor, 0.028);
+    lines(step, 0.075);
+}
+
+void RollView::paintGutter(QPainter& p, const QRectF& plot, double rowH) const {
+    const Palette& t = Theme::p();
+    if (m_keyboard) return;
+    const double keys = 9, x = plot.left() - keys - 1;
+    const QColor white = t.dark ? mix(t.bg, t.text, 0.62) : QColor(Qt::white), black = t.dark ? mix(t.bg, t.text, 0.12) : mix(t.text, t.sheet, 0.25);
+    p.fillRect(QRectF(x, plot.top(), keys, plot.height()), white);
+    for (int pitch = m_minPitch; pitch <= m_maxPitch; ++pitch) {
+        const double y = yForPitch(pitch);
+        if (Notation::isSharp(pitch)) p.fillRect(QRectF(x, y + 0.4, keys * 0.64, rowH - 0.8), black);
+        else if (pitch % 12 == 0 || pitch % 12 == 5) p.fillRect(QRectF(x, y + rowH - 0.5, keys, 0.8), withAlpha(black, 0.8));
+        if (pitch == m_hoverPitch) p.fillRect(QRectF(x, y, keys, rowH), withAlpha(ViewerStyle::current().highlightOr(t.accent), 0.75));
+    }
+    const QFont small = uiFont(10, QFont::Medium);
+    p.setFont(small);
+    const double tall = QFontMetricsF(small).height();
+    const auto name = [&](int pitch, const QColor& ink) {
+        const double y = std::clamp(yForPitch(pitch) + rowH / 2, plot.top() + tall / 2, plot.bottom() - tall / 2);
+        p.setPen(ink);
+        p.drawText(QRectF(0, y - tall / 2, x - 6, tall), Qt::AlignVCenter | Qt::AlignRight, Notation::noteName(pitch));
+    };
+    const bool pointed = m_hoverPitch >= m_minPitch && m_hoverPitch <= m_maxPitch;
+    for (int pitch = m_minPitch; pitch <= m_maxPitch; ++pitch)
+        if (pitch % 12 == 0 && (!pointed || std::abs(pitch - m_hoverPitch) * rowH >= tall)) name(pitch, t.text3);
+    if (pointed) name(m_hoverPitch, t.text);
+}
+
+void RollView::paintRuler(QPainter& p, const QRectF& plot, double playhead) const {
+    const Palette& t = Theme::p();
+    const auto& ap = Autoplayer::instance();
+    const auto& plan = m_doc->plan();
+    const QColor highlight = ViewerStyle::current().highlightOr(t.accent);
+    p.fillRect(QRectF(0, 0, width(), kRuler), withAlpha(t.text, t.dark ? 0.025 : 0.03));
+    p.fillRect(QRectF(0, kRuler - 1, width(), 1), t.border);
+    double minor = 1;
+    const double step = timeStep(&minor), until = m_scrollMs + plot.width() * 1000.0 / m_pxPerSec;
+    if (minor * m_pxPerSec >= 6)
+        for (double s = std::floor(m_scrollMs / 1000 / minor) * minor; s * 1000 <= until; s += minor)
+            if (const double x = xForMs(s * 1000); x >= plot.left()) p.fillRect(QRectF(std::round(x), kRuler - 5, 1, 4), withAlpha(t.text, 0.16));
+    p.setFont(uiFont(11, QFont::Medium));
+    for (double s = std::floor(m_scrollMs / 1000 / step) * step; s * 1000 <= until; s += step) {
+        const double x = xForMs(s * 1000);
+        if (x < plot.left() - 0.5) continue;
+        p.fillRect(QRectF(std::round(x), kRuler - 10, 1, 9), withAlpha(t.text, 0.34));
+        const int sec = int(s);
+        const double clear = std::abs(playhead - x) < 14 ? playhead + 11 : x + 5;
+        p.setPen(t.text2);
+        p.drawText(QRectF(clear, 0, 60, kRuler - 3), Qt::AlignVCenter, QStringLiteral("%1:%2").arg(sec / 60).arg(sec % 60, 2, 10, QLatin1Char('0')));
+    }
+    if (playbackShown() && ap.hasLoop() && ap.loopLast() < plan.notes.size()) {
+        const double x0 = std::max(plot.left(), xForMs(plan.notes[ap.loopFirst()].startMs));
+        const double x1 = std::min(plot.right(), xForMs(plan.notes[ap.loopLast()].startMs + noteDurationMs(ap.loopLast())));
+        const QColor c = ap.loopEnabled() ? selectionColor() : t.text3;
+        if (x1 > x0) {
+            p.fillRect(QRectF(x0, kRuler - 4, x1 - x0, 3), c);
+            p.fillRect(QRectF(x0, kRuler - 10, 2, 9), c);
+            p.fillRect(QRectF(x1 - 2, kRuler - 10, 2, 9), c);
+        }
+    }
+    p.setPen(Qt::NoPen);
+    for (const Bookmark& b : m_doc->state().state.bookmarks) {
+        if (b.index < 0 || b.index >= plan.notes.size()) continue;
+        const double x = xForMs(plan.notes[b.index].startMs);
+        if (x < plot.left() - 1 || x > plot.right()) continue;
+        p.fillRect(QRectF(x, 3, 1.5, kRuler - 4), t.warning);
+        p.setBrush(t.warning);
+        p.drawPolygon(QPolygonF{QPointF(x + 1, 3), QPointF(x + 11, 3), QPointF(x + 8, 7), QPointF(x + 11, 11), QPointF(x + 1, 11)});
+        p.fillRect(QRectF(x, plot.top(), 1, plot.height()), withAlpha(t.warning, 0.30));
+    }
+    if (playhead >= plot.left() - 1 && playhead <= plot.right() + 1) {
+        p.setBrush(highlight);
+        const double w = m_scrubbing ? 7 : 6, y = kRuler - 15;
+        p.drawPolygon(QPolygonF{QPointF(playhead - w, y), QPointF(playhead + w, y), QPointF(playhead + w, y + 7), QPointF(playhead, kRuler), QPointF(playhead - w, y + 7)});
+    }
+}
+
+void RollView::paintLabels(QPainter& p, const QRectF& plot) const {
+    m_labelHits.clear();
+    if (m_labels.isEmpty()) return;
+    const Palette& t = Theme::p();
+    const auto& plan = m_doc->plan();
+    const double top = kRuler + 1, tall = kLabels - 3;
+    p.setFont(uiFont(11, QFont::Medium));
+    const QFontMetricsF fm(p.font());
+    p.save();
+    p.setClipRect(QRectF(plot.left(), kRuler, plot.width(), kLabels + plot.height()));
+    for (int k = 0; k < m_labels.size(); ++k) {
+        const Label& l = m_labels[k];
+        if (l.first >= plan.notes.size()) continue;
+        const QColor color = sectionColor(l.kind);
+        const bool area = l.last > l.first && l.last < plan.notes.size();
+        const double x0 = xForMs(plan.notes[l.first].startMs), x1 = area ? xForMs(plan.notes[l.last].startMs + noteDurationMs(l.last)) : x0;
+        if (std::max(x1, x0 + 120) < plot.left() || x0 > plot.right()) continue;
+        double room = plot.right() - x0;
+        if (k + 1 < m_labels.size() && m_labels[k + 1].first < plan.notes.size())
+            room = std::max(24.0, xForMs(plan.notes[m_labels[k + 1].first].startMs) - x0 - 3);
+        const double from = std::max(plot.left(), x0), wide = area ? std::max(20.0, x1 - from) : 0;
+        const QString text = fm.elidedText(l.text, Qt::ElideRight, std::max(14.0, (area ? wide : std::min(room, 220.0)) - 14));
+        const QRectF bar(from, top, area ? wide : fm.horizontalAdvance(text) + 14, tall);
+        p.setPen(Qt::NoPen);
+        p.setBrush(withAlpha(color, l.kind.isEmpty() ? 0.20 : 0.30));
+        p.drawRoundedRect(bar, 2, 2);
+        p.fillRect(QRectF(x0, top, 2, tall), color);
+        p.setPen(t.text);
+        p.drawText(bar.adjusted(8, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
+        p.fillRect(QRectF(x0, plot.top(), 1, plot.height()), withAlpha(color, 0.32));
+        m_labelHits.push_back({bar, k});
+    }
+    p.restore();
+}
+
+void RollView::paintWaits(QPainter& p, const QRectF& plot) const {
+    if (!m_showDelays) return;
+    const Palette& t = Theme::p();
+    const auto& plan = m_doc->plan();
+    const QRectF lane(plot.left(), plot.bottom() + 5, plot.width(), waitsHeight());
+    p.fillRect(lane, withAlpha(t.text, t.dark ? 0.03 : 0.035));
+    p.setFont(uiFont(10, QFont::Medium));
+    if (!m_keyboard || !keysLeft()) {
+        p.setPen(t.text3);
+        p.drawText(QRectF(0, lane.top(), plot.left() - 7, lane.height()), Qt::AlignVCenter | Qt::AlignRight, QStringLiteral("Delay"));
+    }
+    p.save();
+    p.setClipRect(lane);
+    const double until = m_scrollMs + plot.width() * 1000.0 / m_pxPerSec;
+    auto it = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs, [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
+    for (; it != plan.notes.end() && it->startMs - it->gapMs <= until; ++it) {
+        if (it->index == 0) continue;
+        const double ratio = it->gapMs / m_medianGap;
+        const QColor c = ratio >= 1.6 ? mix(t.warning, t.danger, std::min(1.0, (ratio - 1.6) / 2.4)) : ratio <= 0.55 ? selectionColor() : withAlpha(t.text, 0.34);
+        const double x0 = xForMs(it->startMs - it->gapMs), x1 = xForMs(it->startMs);
+        const double h = std::max(2.0, lane.height() * std::min(1.0, std::log2(1 + ratio) / 2.32));
+        p.fillRect(QRectF(x0 + 0.5, lane.bottom() - h, std::max(1.0, x1 - x0 - 1), h), c);
+    }
+    p.restore();
+}
+
+void RollView::paintGhost(QPainter& p, const QRectF& plot, double rowH) const {
+    int pitch = -1;
+    if (m_tool != Tool::Add || !toolActive() || !underMouse() || !spotAt(m_pointer, nullptr, &pitch)) return;
+    const Palette& t = Theme::p();
+    const double w = std::clamp(m_medianGap * 0.85 * m_pxPerSec / 1000.0, 10.0, plot.width() / 3);
+    const QRectF r(m_pointer.x(), yForPitch(pitch) + 0.5, w, rowH - 1);
+    p.setPen(QPen(withAlpha(t.text, 0.85), 1, Qt::DashLine));
+    p.setBrush(withAlpha(t.text, 0.18));
+    p.drawRoundedRect(r, 2, 2);
+}
+
+QColor RollView::statusColor(int index) const {
+    const auto& ap = Autoplayer::instance();
+    if (!playbackShown() || !ap.natural()) return {};
+    const Palette& t = Theme::p();
+    const NaturalMode& nm = Preferences::instance().naturalMode();
+    switch (ap.noteStatus(index)) {
+    case Autoplayer::NoteStatus::Wrong: return nm.showWrong ? t.danger : QColor();
+    case Autoplayer::NoteStatus::Correct: return nm.showDone ? t.success : QColor();
+    case Autoplayer::NoteStatus::Assisted: return nm.showAssist ? t.info : QColor();
+    case Autoplayer::NoteStatus::Skipped: return nm.showDone ? t.text3 : QColor();
+    case Autoplayer::NoteStatus::Pending: break;
+    }
+    return {};
+}
+
+QColor RollView::noteColor(const Notation::Event& e, const QString& keys, int pitch) const {
+    const Palette& t = Theme::p();
+    const ViewerStyle& style = ViewerStyle::current();
+    if (style.coloring == ViewerStyle::ByPitch) return QColor::fromHsvF((pitch % 12) / 12.0, t.dark ? 0.45 : 0.6, t.dark ? 0.95 : 0.75);
+    if (style.coloring == ViewerStyle::Single) return style.noteColor.isValid() ? style.noteColor : t.text;
+    return syntaxColor(e.run ? Notation::Syntax::CurlyNote : keys.size() > 1 ? Notation::Syntax::SquareNote : Notation::Syntax::Note);
+}
+
+void RollView::paintFloating(QPainter& p) const {
     const Palette& t = Theme::p();
     const ViewerStyle& style = ViewerStyle::current();
     const QColor highlight = style.highlightOr(t.accent);
     const auto& ap = Autoplayer::instance();
     const auto& plan = m_doc->plan();
     const QRectF plot = plotRect();
-    const int rows = m_maxPitch - m_minPitch + 1;
-    const double rowH = plot.height() / rows;
+    const double rowH = plot.height() / (m_maxPitch - m_minPitch + 1);
     const bool showPlayback = playbackShown();
 
     if (style.background.isValid()) p.fillRect(plot.adjusted(-2, -2, 2, 2), style.background);
-    p.setFont(uiFont(m_compact ? 9 : 10, QFont::Medium));
     for (int pitch = m_minPitch; pitch <= m_maxPitch; ++pitch) {
         const double y = yForPitch(pitch);
         if (Notation::isSharp(pitch)) p.fillRect(QRectF(plot.left(), y, plot.width(), rowH), withAlpha(t.text, t.dark ? 0.018 : 0.025));
-        if (pitch % 12 == 0) {
-            p.fillRect(QRectF(plot.left(), y + rowH - 0.5, plot.width(), 1), t.border);
-            if (!m_compact && !(m_keyboard && keysLeft()) && rowH * 12 > 24) {
-                p.setPen(t.text3);
-                p.drawText(QRectF(2, y, kGutter - 8, rowH), Qt::AlignVCenter | Qt::AlignRight, Notation::noteName(pitch));
-            }
-        }
+        if (pitch % 12 == 0) p.fillRect(QRectF(plot.left(), y + rowH - 0.5, plot.width(), 1), t.border);
     }
-    if (m_keyboard) {
+    if (m_keyboard)
         PianoKeys::paintVertical(p, keyboardRect(), m_minPitch, m_maxPitch, [this, rowH](int pitch) { return QRectF(0, yForPitch(pitch), 0, rowH); },
                                  showPlayback, keysLeft());
-    }
     if (plan.notes.isEmpty()) {
         p.setPen(t.text3);
         p.setFont(uiFont(13));
@@ -511,13 +716,12 @@ void RollView::paintEvent(QPaintEvent*) {
         return;
     }
 
-    p.save();
     p.setClipRect(plot.adjusted(-2, -2, 2, 2));
     const double visibleMs = plot.width() * 1000.0 / m_pxPerSec;
     for (const Label& l : m_labels) {
         if (l.kind.isEmpty() || l.last <= l.first || l.last >= plan.notes.size()) continue;
         const double x0 = xForMs(plan.notes[l.first].startMs), x1 = xForMs(plan.notes[l.last].startMs + noteDurationMs(l.last));
-        p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(sectionColor(l.kind), 0.05));
+        p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(sectionColor(l.kind, true), 0.05));
     }
     if (showPlayback && ap.hasLoop() && ap.loopLast() < plan.notes.size()) {
         const double x0 = xForMs(plan.notes[ap.loopFirst()].startMs);
@@ -526,8 +730,7 @@ void RollView::paintEvent(QPaintEvent*) {
     }
     const int pos = !showPlayback ? -1 : ap.state() == Autoplayer::State::Finished ? ap.total() : ap.position();
     if (showPlayback && style.trail && pos > 0 && pos <= plan.notes.size()) {
-        const int from = std::max(0, pos - kTrail);
-        const double x0 = xForMs(plan.notes[from].startMs);
+        const double x0 = xForMs(plan.notes[std::max(0, pos - kTrail)].startMs);
         const double x1 = xForMs(pos < plan.notes.size() ? plan.notes[pos].startMs : plan.totalMs);
         if (x1 > x0) {
             QLinearGradient g(x0, 0, x1, 0);
@@ -536,36 +739,18 @@ void RollView::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), g);
         }
     }
-    const SheetState& st = m_doc->state().state;
-    const DelayProfile& overrides = ap.automatic() ? m_doc->state().automatic : m_doc->state().manual;
-    const bool natural = showPlayback && ap.natural();
-    const NaturalMode& nm = Preferences::instance().naturalMode();
-    auto statusMark = [&](int i) -> QColor {
-        if (!natural) return {};
-        switch (ap.noteStatus(i)) {
-        case Autoplayer::NoteStatus::Wrong: return nm.showWrong ? t.danger : QColor();
-        case Autoplayer::NoteStatus::Correct: return nm.showDone ? t.success : QColor();
-        case Autoplayer::NoteStatus::Assisted: return nm.showAssist ? t.info : QColor();
-        case Autoplayer::NoteStatus::Skipped: return nm.showDone ? t.text3 : QColor();
-        case Autoplayer::NoteStatus::Pending: break;
-        }
-        return {};
-    };
     const double heightFactor = style.density == ViewerStyle::Roomy ? 0.62 : style.density == ViewerStyle::Compact ? 1.0 : 0.9;
-    auto first = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - m_longestMs,
-                                  [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
-    const double dragDx = m_drag == Drag::Move ? m_dragMs * m_pxPerSec / 1000.0 : 0;
+    const double h = std::max(2.0, rowH * heightFactor - (style.density == ViewerStyle::Compact ? 0 : 1)), radius = std::min(3.0, h / 2);
+    auto it = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - m_longestMs,
+                               [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
     QHash<int, double> keyUp;
-    QBrush hatch(withAlpha(t.text, t.dark ? 0.45 : 0.35), Qt::BDiagPattern);
-    const OctaveMarks::Context octave = OctaveMarks::Context::current();
-    QVector<std::tuple<QRectF, int, QColor>> octaveMarks;
-    for (auto it = first; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
+    const QBrush hatch(withAlpha(t.text, t.dark ? 0.45 : 0.35), Qt::BDiagPattern);
+    for (; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
         const int i = it->index;
         if (i >= m_doc->sheet().events.size()) break;
         const bool played = pos >= 0 && i < pos, current = i == pos, upcoming = pos >= 0 && i > pos && i <= pos + 3;
         const int trailStep = played && style.trail ? pos - i : 0;
-        const bool selected = m_selection.contains(i), hover = i == m_hover;
-        const QColor mark = statusMark(i);
+        const QColor mark = statusColor(i);
         const Notation::Event& ev = m_doc->sheet().events[i];
         const int dur = noteDurationMs(i);
         for (int s = 0; s < ev.steps.size(); ++s) {
@@ -574,88 +759,210 @@ void RollView::paintEvent(QPaintEvent*) {
             for (int k = 0; k < keys.size(); ++k) {
                 const int pitch = Notation::pitchOf(keys[k]);
                 if (pitch < 0) continue;
-                const double x = xForMs(stepMs + it->automatic.keyOffsetMs.value(s).value(k));
+                const double keyAt = stepMs + it->automatic.keyOffsetMs.value(s).value(k);
                 const int keyDur = keyDurationMs(i, s, k, dur);
-                const double w = std::max(4.0, keyDur * m_pxPerSec / 1000.0 - 1);
-                const double h = std::max(2.0, rowH * heightFactor - (style.density == ViewerStyle::Compact ? 0 : 1));
-                const QRectF r(x, yForPitch(pitch) + (rowH - h) / 2, w, h);
-                QColor fill;
-                if (style.coloring == ViewerStyle::ByPitch)
-                    fill = QColor::fromHsvF((pitch % 12) / 12.0, t.dark ? 0.45 : 0.6, t.dark ? 0.95 : 0.75);
-                else if (style.coloring == ViewerStyle::Single)
-                    fill = style.noteColor.isValid() ? style.noteColor : t.text;
-                else
-                    fill = syntaxColor(ev.run ? Notation::Syntax::CurlyNote : ev.steps[s].keys.size() > 1 ? Notation::Syntax::SquareNote
-                                                                                                         : Notation::Syntax::Note);
+                const QRectF r(xForMs(keyAt), yForPitch(pitch) + (rowH - h) / 2, std::max(4.0, keyDur * m_pxPerSec / 1000.0 - 1), h);
+                QColor fill = noteColor(ev, keys, pitch);
                 const QColor playedColor = withAlpha(mix(fill, t.text3, 0.55), 0.55);
                 if (played) fill = trailStep > 0 && trailStep <= kTrail ? mix(highlight, playedColor, double(trailStep - 1) / kTrail) : playedColor;
                 if (current) fill = highlight;
                 if (mark.isValid()) fill = current ? mark : withAlpha(mark, 0.8);
-                QColor edge = selected ? t.info : current ? (mark.isValid() ? mark : highlight) : upcoming ? withAlpha(highlight, 0.7) : QColor();
-                if (hover && !selected) edge = withAlpha(t.text, 0.6);
+                QColor edge = i == m_hover ? withAlpha(t.text, 0.6) : current ? (mark.isValid() ? mark : highlight) : upcoming ? withAlpha(highlight, 0.7) : QColor();
                 if (current) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(withAlpha(mark.isValid() ? mark : highlight, 0.22));
                     p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 4, 4);
                 }
-                if (selected && m_pulseT > 0.01 && m_pulsed.contains(i)) {
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(withAlpha(t.info, 0.35 * m_pulseT));
-                    const double grow = 2 + 4 * m_pulseT;
-                    p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 4 + grow, 4 + grow);
-                }
-                const double keyAt = stepMs + it->automatic.keyOffsetMs.value(s).value(k);
                 const double prevUp = keyUp.value(pitch, -1);
                 const bool overlaps = prevUp > keyAt + 0.5;
                 keyUp[pitch] = std::max(prevUp, keyAt + keyDur);
                 if (overlaps && !edge.isValid()) edge = t.warning;
-                p.setPen(edge.isValid() ? QPen(edge, selected ? 2.0 : 1.2) : Qt::NoPen);
-                p.setBrush(selected && !current ? mix(fill, t.info, 0.25) : fill);
-                const double radius = std::min(3.0, r.height() / 2);
+                p.setPen(edge.isValid() ? QPen(edge, 1.2) : Qt::NoPen);
+                p.setBrush(fill);
                 p.drawRoundedRect(r, radius, radius);
+                if (overlaps) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(hatch);
+                    p.drawRoundedRect(QRectF(r.left(), r.top(), std::max(3.0, std::min(r.width(), (prevUp - keyAt) * m_pxPerSec / 1000.0)), r.height()), radius, radius);
+                }
+            }
+        }
+    }
+    if (const double hx = playheadX(); hx >= 0) {
+        p.setPen(QPen(withAlpha(highlight, ap.inSession() ? 0.95 : 0.6), 1.5));
+        p.drawLine(QPointF(hx, plot.top()), QPointF(hx, plot.bottom()));
+    }
+}
+
+void RollView::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (m_compact) { paintFloating(p); return; }
+    const Palette& t = Theme::p();
+    const ViewerStyle& style = ViewerStyle::current();
+    const QColor highlight = style.highlightOr(t.accent), chosen = selectionColor();
+    const auto& ap = Autoplayer::instance();
+    const auto& plan = m_doc->plan();
+    const QRectF plot = plotRect();
+    const double rowH = plot.height() / (m_maxPitch - m_minPitch + 1);
+    const bool showPlayback = playbackShown();
+
+    paintGround(p, plot, rowH);
+    paintGutter(p, plot, rowH);
+    if (m_keyboard)
+        PianoKeys::paintVertical(p, keyboardRect(), m_minPitch, m_maxPitch, [this, rowH](int pitch) { return QRectF(0, yForPitch(pitch), 0, rowH); },
+                                 showPlayback, keysLeft());
+    if (plan.notes.isEmpty()) {
+        paintRuler(p, plot, -1);
+        p.setPen(t.text2);
+        p.setFont(uiFont(13));
+        p.drawText(plot, Qt::AlignCenter, m_doc->name().isEmpty() ? QStringLiteral("No sheet loaded") : QStringLiteral("No notes to show"));
+        return;
+    }
+
+    p.save();
+    p.setClipRect(plot);
+    const double visibleMs = plot.width() * 1000.0 / m_pxPerSec;
+    for (const Label& l : m_labels) {
+        if (l.kind.isEmpty() || l.last <= l.first || l.last >= plan.notes.size()) continue;
+        const double x0 = xForMs(plan.notes[l.first].startMs), x1 = xForMs(plan.notes[l.last].startMs + noteDurationMs(l.last));
+        p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(sectionColor(l.kind), 0.06));
+    }
+    if (showPlayback && ap.hasLoop() && ap.loopLast() < plan.notes.size()) {
+        const double x0 = xForMs(plan.notes[ap.loopFirst()].startMs);
+        const double x1 = xForMs(plan.notes[ap.loopLast()].startMs + noteDurationMs(ap.loopLast()));
+        p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), withAlpha(ap.loopEnabled() ? chosen : t.text3, 0.09));
+        for (double x : {x0, x1}) p.fillRect(QRectF(x, plot.top(), 1, plot.height()), withAlpha(ap.loopEnabled() ? chosen : t.text3, 0.55));
+    }
+    const int pos = !showPlayback ? -1 : ap.state() == Autoplayer::State::Finished ? ap.total() : ap.position();
+    const double hx = playheadX();
+    if (hx > plot.left()) p.fillRect(QRectF(plot.left(), plot.top(), hx - plot.left(), plot.height()), withAlpha(t.dark ? QColor(Qt::black) : t.text, t.dark ? 0.26 : 0.035));
+    if (showPlayback && style.trail && pos > 0 && pos <= plan.notes.size()) {
+        const double x0 = xForMs(plan.notes[std::max(0, pos - kTrail)].startMs);
+        const double x1 = xForMs(pos < plan.notes.size() ? plan.notes[pos].startMs : plan.totalMs);
+        if (x1 > x0) {
+            QLinearGradient g(x0, 0, x1, 0);
+            g.setColorAt(0, withAlpha(highlight, 0.0));
+            g.setColorAt(1, withAlpha(highlight, 0.06));
+            p.fillRect(QRectF(x0, plot.top(), x1 - x0, plot.height()), g);
+        }
+    }
+    const DelayProfile& overrides = ap.automatic() ? m_doc->state().automatic : m_doc->state().manual;
+    const double heightFactor = style.density == ViewerStyle::Roomy ? 0.66 : 1.0;
+    const double h = std::max(2.5, rowH * heightFactor - (style.density == ViewerStyle::Compact || rowH < 4 ? 0 : 1)), radius = std::min(2.0, h / 3);
+    const bool letters = h >= 10.5;
+    const QFont letterFont = sheetFont(int(std::clamp(h - 1.5, 9.0, 13.0)));
+    const double letterW = letters ? QFontMetricsF(letterFont).horizontalAdvance(QLatin1Char('M')) : 0;
+    auto first = std::lower_bound(plan.notes.begin(), plan.notes.end(), m_scrollMs - m_longestMs,
+                                  [](const Timing::NotePlan& n, double ms) { return n.startMs < ms; });
+    QHash<int, double> keyUp;
+    QBrush hatch(withAlpha(t.bg, 0.55), Qt::BDiagPattern);
+    const OctaveMarks::Context octave = OctaveMarks::Context::current();
+    QVector<std::tuple<QRectF, int, QColor>> octaveMarks;
+    for (auto it = first; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
+        const int i = it->index;
+        if (i >= m_doc->sheet().events.size()) break;
+        const bool played = pos >= 0 && i < pos, current = i == pos, upcoming = pos >= 0 && i > pos && i <= pos + 3;
+        const int trailStep = played && style.trail ? pos - i : 0;
+        const bool selected = m_selection.contains(i), hover = i == m_hover;
+        const QColor mark = statusColor(i);
+        const Notation::Event& ev = m_doc->sheet().events[i];
+        const int dur = noteDurationMs(i);
+        for (int s = 0; s < ev.steps.size(); ++s) {
+            const QString& keys = ev.steps[s].keys;
+            const double stepMs = it->startMs + it->automatic.stepOffsetMs.value(s);
+            for (int k = 0; k < keys.size(); ++k) {
+                const int pitch = Notation::pitchOf(keys[k]);
+                if (pitch < 0) continue;
+                const double keyAt = stepMs + it->automatic.keyOffsetMs.value(s).value(k);
+                const int keyDur = keyDurationMs(i, s, k, dur);
+                const double w = std::max(4.0, keyDur * m_pxPerSec / 1000.0 - 1);
+                const QRectF r(xForMs(keyAt), yForPitch(pitch) + (rowH - h) / 2, w, h);
+                QColor own = noteColor(ev, keys, pitch);
+                if (mark.isValid()) own = mark;
+                else if (current) own = highlight;
+                const double fade = trailStep > 0 && trailStep <= kTrail ? 1.0 - double(trailStep) / (kTrail + 1) : 0;
+                const QColor body = selected ? mix(own, chosen, 0.8) : played && fade > 0 ? mix(own, highlight, fade) : own;
+                const double prevUp = keyUp.value(pitch, -1);
+                const bool overlaps = prevUp > keyAt + 0.5;
+                keyUp[pitch] = std::max(prevUp, keyAt + keyDur);
+                if (current) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(withAlpha(own, 0.22));
+                    p.drawRoundedRect(r.adjusted(-3.5, -3.5, 3.5, 3.5), radius + 2.5, radius + 2.5);
+                }
+                if (selected && m_pulseT > 0.01 && m_pulsed.contains(i)) {
+                    const double grow = 2 + 4 * m_pulseT;
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(withAlpha(chosen, 0.35 * m_pulseT));
+                    p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), radius + grow, radius + grow);
+                }
+                if (played && !current) {
+                    p.setPen(QPen(withAlpha(body, 0.42 + 0.4 * fade), 1));
+                    p.setBrush(withAlpha(body, (selected ? 0.42 : 0.13) + 0.5 * fade));
+                    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+                } else {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(body);
+                    p.drawRoundedRect(r, radius, radius);
+                    if (w >= 9 && h >= 5) p.fillRect(QRectF(r.right() - 1.5, r.top() + 1, 1.5, h - 2), withAlpha(t.bg, 0.28));
+                }
                 if (overlaps) {
                     const double overlapW = std::min(r.width(), (prevUp - keyAt) * m_pxPerSec / 1000.0);
                     p.setPen(Qt::NoPen);
                     p.setBrush(hatch);
-                    p.drawRoundedRect(QRectF(r.left(), r.top(), std::max(3.0, overlapW), r.height()), radius, radius);
+                    p.drawRect(QRectF(r.left(), r.top(), std::max(3.0, overlapW), r.height()));
                 }
-                if (!m_compact)
-                    if (const int o = OctaveMarks::offset(ev.steps[s], k, octave)) octaveMarks.push_back({r, o, played ? withAlpha(fill, 0.7) : fill});
+                QColor ring = selected ? mix(chosen, t.text, 0.45) : hover ? withAlpha(t.text, 0.75) : overlaps ? t.warning : upcoming ? withAlpha(highlight, 0.42) : QColor();
+                if (ring.isValid()) {
+                    const double out = selected || hover ? 2.0 : 1.5;
+                    p.setPen(QPen(ring, selected ? 1.6 : 1.0));
+                    p.setBrush(Qt::NoBrush);
+                    p.drawRoundedRect(r.adjusted(-out, -out, out, out), radius + 1.5, radius + 1.5);
+                }
+                if (letters && w >= letterW + 6) {
+                    const bool filled = !played || current;
+                    p.setFont(letterFont);
+                    p.setPen(filled ? readableOn(body) : withAlpha(mix(body, t.text, 0.4), 0.75));
+                    p.drawText(r.adjusted(3, -1, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, QString(keys[k]));
+                }
+                if (const int o = OctaveMarks::offset(ev.steps[s], k, octave)) octaveMarks.push_back({r, o, played ? withAlpha(body, 0.6) : body});
                 if (m_editing && selected && w > 12) {
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(withAlpha(t.info, 0.9));
-                    p.drawRoundedRect(QRectF(r.right() - 3, r.top() + 1, 2.5, std::max(2.0, r.height() - 2)), 1, 1);
+                    const QColor grip = withAlpha(readableOn(body), 0.7);
+                    p.fillRect(QRectF(r.right() - 3, r.top() + 1.5, 1, h - 3), grip);
+                    p.fillRect(QRectF(r.right() - 5, r.top() + 1.5, 1, h - 3), grip);
                 }
             }
         }
-        if (overrides.notes.contains(it->id) && !m_compact) {
+        if (overrides.notes.contains(it->id)) {
             const QRectF b = noteRect(i);
             p.setPen(Qt::NoPen);
             p.setBrush(t.warning);
-            p.drawEllipse(QPointF(b.left() + 4, b.top() - 3), 2.2, 2.2);
+            p.drawPolygon(QPolygonF{QPointF(b.left() + 2, b.top() - 5), QPointF(b.left() + 9, b.top() - 5), QPointF(b.left() + 5.5, b.top() - 1)});
         }
     }
     for (const auto& [r, o, ink] : octaveMarks) {
         const double px = std::clamp(rowH * 1.1, 12.0, 18.0);
         OctaveMarks::superscript(p, r.right() + 1, r.center().y() + px * 0.42, o, px, ink);
     }
+    paintGhost(p, plot, rowH);
+    const double dragDx = m_drag == Drag::Move ? m_dragMs * m_pxPerSec / 1000.0 : 0;
     if (m_drag == Drag::Move || m_drag == Drag::Resize) {
-        p.setPen(QPen(t.info, 1.4, Qt::DashLine));
-        p.setBrush(withAlpha(t.info, 0.12));
+        p.setPen(QPen(mix(chosen, t.text, 0.45), 1.4, Qt::DashLine));
+        p.setBrush(withAlpha(chosen, 0.16));
         if (m_drag == Drag::Move) {
             const double dy = -m_dragPitch * rowH;
             for (int i : m_selection) {
                 const QRectF r = noteRect(i);
-                if (!r.isEmpty()) p.drawRoundedRect(r.translated(dragDx, dy), 3, 3);
+                if (!r.isEmpty()) p.drawRoundedRect(r.translated(dragDx, dy), 2, 2);
             }
         } else if (m_dragNote >= 0) {
             const QRectF r = noteRect(m_dragNote);
-            const double w = std::max(6.0, r.width() + m_dragMs * m_pxPerSec / 1000.0);
-            p.drawRoundedRect(QRectF(r.left(), r.top(), w, r.height()), 3, 3);
+            p.drawRoundedRect(QRectF(r.left(), r.top(), std::max(6.0, r.width() + m_dragMs * m_pxPerSec / 1000.0), r.height()), 2, 2);
         }
         if (m_drag == Drag::Move && m_dragNote >= 0) {
             const double gx = xForMs(plan.notes[m_dragNote].startMs) + dragDx;
-            p.setPen(QPen(withAlpha(t.info, 0.6), 1, Qt::DotLine));
+            p.setPen(QPen(withAlpha(chosen, 0.7), 1, Qt::DotLine));
             p.drawLine(QPointF(gx, plot.top()), QPointF(gx, plot.bottom()));
         }
     }
@@ -663,107 +970,27 @@ void RollView::paintEvent(QPaintEvent*) {
         const auto& notes = plan.notes;
         const double ms = m_reorderBefore < notes.size() ? notes[m_reorderBefore].startMs - 1
                         : notes.isEmpty() ? 0 : notes.last().startMs + noteDurationMs(int(notes.size()) - 1) + 1;
-        const double x = xForMs(ms);
+        p.fillRect(QRectF(xForMs(ms) - 1, plot.top(), 2, plot.height()), chosen);
         p.setPen(Qt::NoPen);
-        p.setBrush(t.info);
-        p.drawRoundedRect(QRectF(x - 1.5, plot.top(), 3, plot.height()), 1.5, 1.5);
-        p.setBrush(withAlpha(t.info, 0.10));
+        p.setBrush(withAlpha(chosen, 0.14));
         for (int i : m_selection) {
             const QRectF r = noteRect(i);
             if (!r.isEmpty()) p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 3, 3);
         }
     }
-    const double hx = playheadX();
     if (hx >= 0) {
-        p.setPen(QPen(withAlpha(highlight, ap.inSession() || m_scrubbing ? 0.95 : 0.6), m_scrubbing ? 2.0 : 1.5));
-        p.drawLine(QPointF(hx, plot.top()), QPointF(hx, plot.bottom()));
+        const double wide = m_scrubbing || ap.inSession() ? 2.0 : 1.5;
+        p.fillRect(QRectF(hx - wide / 2, plot.top(), wide, plot.height()), withAlpha(highlight, ap.inSession() || m_scrubbing ? 1.0 : 0.75));
+    }
+    if (m_rubber) {
+        p.setPen(QPen(withAlpha(chosen, 0.9), 1));
+        p.setBrush(withAlpha(chosen, 0.12));
+        p.drawRect(QRectF(m_rubberFrom, m_rubberTo).normalized());
     }
     p.restore();
-
-    if (m_rubber) {
-        const QRectF band = QRectF(m_rubberFrom, m_rubberTo).normalized();
-        p.setPen(QPen(withAlpha(t.info, 0.8), 1));
-        p.setBrush(withAlpha(t.info, 0.10));
-        p.drawRect(band);
-    }
-    if (m_compact) return;
-
-    const QRectF ruler(plot.left(), 0, plot.width(), kRuler - 4);
-    p.setFont(uiFont(10));
-    const double stepSec = m_pxPerSec >= 200 ? 1 : m_pxPerSec >= 60 ? 5 : m_pxPerSec >= 20 ? 15 : 60;
-    const double minorSec = stepSec == 1 ? (m_pxPerSec >= 600 ? 0.1 : 0.25) : stepSec / 5.0;
-    if (minorSec * m_pxPerSec >= 6)
-        for (double s = std::floor(m_scrollMs / 1000 / minorSec) * minorSec; s * 1000 <= m_scrollMs + visibleMs; s += minorSec) {
-            const double x = xForMs(s * 1000);
-            if (x >= plot.left()) p.fillRect(QRectF(x, ruler.bottom() - 2, 1, 2), t.border);
-        }
-    for (double s = std::floor(m_scrollMs / 1000 / stepSec) * stepSec; s * 1000 <= m_scrollMs + visibleMs; s += stepSec) {
-        const double x = xForMs(s * 1000);
-        if (x < plot.left()) continue;
-        p.fillRect(QRectF(x, ruler.bottom() - 4, 1, 4), t.borderStrong);
-        p.setPen(t.text3);
-        const int sec = int(s);
-        p.drawText(QRectF(x + 3, 0, 60, ruler.height() - 2), Qt::AlignVCenter, QStringLiteral("%1:%2").arg(sec / 60).arg(sec % 60, 2, 10, QLatin1Char('0')));
-    }
-    for (const Bookmark& b : st.bookmarks) {
-        if (b.index < 0 || b.index >= plan.notes.size()) continue;
-        const double x = xForMs(plan.notes[b.index].startMs);
-        if (x < plot.left() || x > plot.right()) continue;
-        p.setPen(Qt::NoPen);
-        p.setBrush(t.warning);
-        QPolygonF flag;
-        flag << QPointF(x, ruler.bottom()) << QPointF(x, 2) << QPointF(x + 9, 5.5) << QPointF(x, 9);
-        p.drawPolygon(flag);
-        p.fillRect(QRectF(x, plot.top(), 1, plot.height()), withAlpha(t.warning, 0.25));
-    }
-    if (hx >= plot.left() - 1 && hx <= plot.right() + 1) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(highlight);
-        QPolygonF handle;
-        handle << QPointF(hx - 6, ruler.bottom() - 8) << QPointF(hx + 6, ruler.bottom() - 8) << QPointF(hx, ruler.bottom() + 1);
-        p.drawPolygon(handle);
-    }
-    m_labelHits.clear();
-    if (!m_labels.isEmpty()) {
-        const double laneTop = kRuler - 1, laneH = kLabels - 3;
-        p.setFont(uiFont(10, QFont::Medium));
-        const QFontMetricsF fm(p.font());
-        for (int k = 0; k < m_labels.size(); ++k) {
-            const Label& l = m_labels[k];
-            if (l.first >= plan.notes.size()) continue;
-            const QColor color = sectionColor(l.kind);
-            const double x0 = xForMs(plan.notes[l.first].startMs);
-            const double x1 = l.last > l.first && l.last < plan.notes.size() ? xForMs(plan.notes[l.last].startMs + noteDurationMs(l.last)) : x0;
-            if (x1 < plot.left() || x0 > plot.right()) continue;
-            double room = plot.right() - x0;
-            if (k + 1 < m_labels.size() && m_labels[k + 1].first < plan.notes.size())
-                room = std::max(24.0, xForMs(plan.notes[m_labels[k + 1].first].startMs) - x0 - 4);
-            const QString text = fm.elidedText(l.text, Qt::ElideRight, std::max(16.0, std::min(room, 220.0) - 12));
-            const double cx = std::max(plot.left(), x0);
-            const QRectF chip(cx, laneTop, fm.horizontalAdvance(text) + 12, laneH);
-            if (x1 > x0)
-                p.fillRect(QRectF(std::max(plot.left(), x0), laneTop + laneH - 2, std::min(plot.right(), x1) - std::max(plot.left(), x0), 2),
-                           withAlpha(color, 0.65));
-            p.setPen(Qt::NoPen);
-            p.setBrush(withAlpha(color, l.kind.isEmpty() ? 0.16 : 0.26));
-            p.drawRoundedRect(chip.adjusted(0, 0, 0, -3), 4, 4);
-            p.setPen(t.text);
-            p.drawText(chip.adjusted(6, 0, -4, -3), Qt::AlignVCenter | Qt::AlignLeft, text);
-            p.fillRect(QRectF(x0, plot.top(), 1, plot.height()), withAlpha(color, 0.2));
-            m_labelHits.push_back({chip, k});
-        }
-    }
-    if (m_showDelays) {
-        const QRectF strip(plot.left(), plot.bottom() + 3, plot.width(), kHeat);
-        for (auto it = first; it != plan.notes.end() && it->startMs <= m_scrollMs + visibleMs + 50; ++it) {
-            if (it->index == 0) continue;
-            const double ratio = it->gapMs / m_medianGap;
-            const QColor c = ratio >= 1.6 ? mix(t.warning, t.danger, std::min(1.0, (ratio - 1.6) / 2.4))
-                           : ratio <= 0.55 ? t.info : withAlpha(t.text3, 0.45);
-            const double x0 = xForMs(it->startMs - it->gapMs), x1 = xForMs(it->startMs);
-            p.fillRect(QRectF(x0 + 0.5, strip.top(), std::max(1.0, x1 - x0 - 1), strip.height()), withAlpha(c, 0.75));
-        }
-    }
+    paintWaits(p, plot);
+    paintRuler(p, plot, hx);
+    paintLabels(p, plot);
 }
 
 void RollView::mousePressEvent(QMouseEvent* e) {
@@ -852,7 +1079,7 @@ void RollView::mouseMoveEvent(QMouseEvent* e) {
         const auto& plan = m_doc->plan();
         const int pos = Autoplayer::instance().position();
         if (pos < plan.notes.size())
-            QToolTip::showText(e->globalPosition().toPoint(), QStringLiteral("Note %1 · %2").arg(pos + 1).arg(plan.notes[pos].display), this);
+            showTip(this, e->globalPosition().toPoint(), QStringLiteral("Note %1 · %2").arg(pos + 1).arg(plan.notes[pos].display));
         update();
         return;
     }
@@ -869,10 +1096,10 @@ void RollView::mouseMoveEvent(QMouseEvent* e) {
             const QList<int> sel = [this] { QList<int> l(m_selection.begin(), m_selection.end()); std::sort(l.begin(), l.end()); return l; }();
             const bool inside = !sel.isEmpty() && m_reorderBefore >= sel.first() && m_reorderBefore <= sel.last() + 1;
             const int total = int(m_doc->plan().notes.size());
-            QToolTip::showText(e->globalPosition().toPoint(),
-                               inside ? QStringLiteral("Drop elsewhere to move %1").arg(sel.size() == 1 ? "the note" : "these notes")
-                               : m_reorderBefore >= total ? QStringLiteral("Move to the end")
-                                                          : QStringLiteral("Move before note %1").arg(m_reorderBefore + 1), this);
+            showTip(this, e->globalPosition().toPoint(),
+                    inside ? QStringLiteral("Drop elsewhere to move %1").arg(sel.size() == 1 ? "the note" : "these notes")
+                    : m_reorderBefore >= total ? QStringLiteral("Move to the end")
+                                               : QStringLiteral("Move before note %1").arg(m_reorderBefore + 1));
             update();
             return;
         }
@@ -891,7 +1118,7 @@ void RollView::mouseMoveEvent(QMouseEvent* e) {
         } else {
             tip = QStringLiteral("Length %1 ms").arg(std::max(5, noteDurationMs(m_dragNote) + ms));
         }
-        QToolTip::showText(e->globalPosition().toPoint(), tip, this);
+        showTip(this, e->globalPosition().toPoint(), tip);
         update();
         return;
     }
@@ -901,6 +1128,7 @@ void RollView::mouseMoveEvent(QMouseEvent* e) {
         return;
     }
     const int i = noteAt(e->position());
+    pointAt(e->position());
     if (toolActive() && plotRect().contains(e->position())) setCursor(toolCursor(m_tool));
     else
     setCursor(nearPlayhead(e->position()) || (playbackShown() && !m_compact && e->position().y() < kRuler - 1) ? Qt::SizeHorCursor
@@ -916,12 +1144,11 @@ void RollView::mouseMoveEvent(QMouseEvent* e) {
                                  : m_editing ? QStringLiteral("Drag to move (up/down changes the pitch) · Alt-drag to change its place · drag its end to change its length")
                                  : m_clickNavigates ? QStringLiteral("Click to play from here")
                                                     : QStringLiteral("Double-click to play from here");
-            QToolTip::showText(e->globalPosition().toPoint(),
-                               QStringLiteral("Note %1 · %2\n%3 · %4 ms before it\n%5").arg(i + 1).arg(n.display)
-                                   .arg(QStringLiteral("%1:%2.%3").arg(n.startMs / 60000).arg((n.startMs / 1000) % 60, 2, 10, QLatin1Char('0'))
-                                            .arg((n.startMs % 1000) / 10, 2, 10, QLatin1Char('0')))
-                                   .arg(n.gapMs).arg(action),
-                               this);
+            showTip(this, e->globalPosition().toPoint(),
+                    QStringLiteral("Note %1 · %2\n%3 · %4 ms before it\n%5").arg(i + 1).arg(n.display)
+                        .arg(QStringLiteral("%1:%2.%3").arg(n.startMs / 60000).arg((n.startMs / 1000) % 60, 2, 10, QLatin1Char('0'))
+                                 .arg((n.startMs % 1000) / 10, 2, 10, QLatin1Char('0')))
+                        .arg(n.gapMs).arg(action));
         } else {
             QToolTip::hideText();
         }
@@ -1032,8 +1259,18 @@ void RollView::keyPressEvent(QKeyEvent* e) {
     e->accept();
 }
 
+void RollView::pointAt(const QPointF& at) {
+    m_pointer = at;
+    int pitch = -1;
+    if (!spotAt(at, nullptr, &pitch)) pitch = -1;
+    if (pitch == m_hoverPitch && !(toolActive() && m_tool == Tool::Add)) return;
+    m_hoverPitch = pitch;
+    update();
+}
+
 void RollView::leaveEvent(QEvent*) {
     m_hover = -1;
+    m_hoverPitch = -1;
     setCursor(Qt::ArrowCursor);
     update();
 }

@@ -1,13 +1,11 @@
 #pragma once
 #include "ui/pages/Page.h"
 
-#include <QJsonArray>
 #include <functional>
 
 class QLabel;
-class QVBoxLayout;
-class Button;
 class Card;
+class ImportHistory;
 class MidiImportView;
 
 class MidiImporterPage : public Page {
@@ -36,9 +34,6 @@ private:
     void showView(View v);
     void imported(const QString& id, bool play);
     void refreshResult();
-    void rebuildHistory();
-    QJsonArray history() const;
-    void setHistory(const QJsonArray& entries);
 
     View m_view = View::Start;
     QWidget* m_start = nullptr;
@@ -49,8 +44,7 @@ private:
     Card* m_result = nullptr;
     QLabel* m_resultText = nullptr;
     MidiImportView* m_import = nullptr;
-    QVBoxLayout* m_historyList = nullptr;
-    Button* m_historyClear = nullptr;
+    ImportHistory* m_history = nullptr;
     QString m_lastSheet, m_lastFile;
     std::function<void()> m_syncSettings;
 };

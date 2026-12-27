@@ -1,0 +1,50 @@
+import { escape, icon, mark } from '../html.mjs'
+import { render } from '../markdown.mjs'
+import { site } from '../site.mjs'
+
+const notes = render(site.notes.replace(/^# .*\n/, ''))
+const [intro, ...lists] = notes.html.split(/(?=<h2 )/)
+const paragraphs = intro.match(/<p>.*?<\/p>/gs)
+
+const earlier = [
+  ['0.7.2', 'December 23, 2026', 'A switch for velocity, and floaters that open smoothly'],
+  ['0.7.0', 'December 22, 2026', 'The compact window, sustain modes and velocity curves'],
+  ['0.6.5', 'December 20, 2026', 'The Sheet Library as a floater over the game'],
+  ['0.6.0', 'December 19, 2026', 'More than 30,000 sheets, and MIDI devices'],
+  ['0.5.0', 'December 17, 2026', 'The first release on GitHub']
+]
+
+export const page = {
+  path: 'download/',
+  kind: 'download',
+  title: 'Download',
+  description: `Download shhh ${site.version} for Windows 10 and 11. Free, open source, no installer. With release notes, checksum and system requirements.`,
+  body: `<div class="page grid take">
+<div class="told"><h1>Download shhh</h1>
+<p class="lead">For Windows 10 and 11, 64-bit. A zip file without an installer: unpack it and start <code>shhh.exe</code>.</p>
+<div class="actions"><a class="button main" href="${site.latest}" data-asset>${icon('download')}<span>Download version <span data-version>${site.version}</span></span></a><a class="button" href="${site.repo}">${mark}GitHub</a></div>
+<p class="note">The file comes from the project's releases on GitHub. There is a <a href="${site.mirror}">mirror on SourceForge</a> as well.</p></div>
+<dl class="facts" data-facts>
+<div><dt>Latest version</dt><dd data-version>${site.version}</dd></div>
+<div data-if="date" hidden><dt>Released</dt><dd></dd></div>
+<div data-if="size" hidden><dt>Size</dt><dd></dd></div>
+<div><dt>File</dt><dd class="mono" data-file>${site.file}</dd></div>
+<div data-if="sum" hidden><dt>SHA-256</dt><dd class="mono sum"></dd></div>
+<div><dt>License</dt><dd><a href="${site.repo}/blob/main/LICENSE">GPL-3.0</a></dd></div>
+</dl></div>
+
+<section class="page grid piece-of"><h2>Set up in a minute</h2><div class="prose"><ol class="steps">
+<li><h3>Unpack</h3><p>Put the folder somewhere of your own, such as Documents. Avoid Program Files, where Windows would keep shhh from updating itself.</p></li>
+<li><h3>Start</h3><p>Open <code>shhh.exe</code>. If Windows says it protected your PC, choose More info and Run anyway. The program isn't signed with a paid certificate.</p></li>
+<li><h3>Wait once</h3><p>The first start reads the community's sheet boards, which takes a few minutes. After that, shhh opens at once and works offline.</p></li>
+<li><h3>Play</h3><p>Search the Sheet Library, press Play, then Start, and click into your game.</p></li></ol>
+<p>From now on shhh updates itself when you agree. If you come from 0.7.2 or earlier, download this version once by hand. Your sheets and settings are kept, because they live outside the program's folder.</p>
+<p><a class="arrow" href="~/docs/installation/">Requirements and details ${icon('next')}</a></p></div></section>
+
+<section class="page grid piece-of notes" id="notes"><h2>What's new in ${site.version}</h2><div class="prose">
+<p class="lead">${paragraphs[0].replace(/<\/?p>/g, '')}</p>
+${lists.map(list => list.replace(/<a class="here"[^>]*>(.*?)<\/a>/, '$1').replaceAll('h2', 'h3')).join('')}</div></section>
+
+<section class="page grid piece-of"><h2>Earlier versions</h2><div class="prose"><ul class="older">${earlier.map(([v, day, text]) => `<li><a href="${site.releases}/tag/v${v}">${v}</a><span>${escape(text)}</span><time>${day}</time></li>`).join('')}</ul>
+<p><a class="arrow" href="${site.releases}">All releases on GitHub ${icon('next')}</a></p></div></section>`
+}

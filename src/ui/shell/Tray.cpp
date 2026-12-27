@@ -1,4 +1,6 @@
 #include "Tray.h"
+#include "UpdateDialog.h"
+#include "core/update/Updater.h"
 #include "ui/Pacer.h"
 #include "TopBar.h"
 #include "core/Autoplayer.h"
@@ -9,6 +11,7 @@
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
+#include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
 
@@ -18,6 +21,8 @@
 #include <QSystemTrayIcon>
 
 namespace {
+constexpr int kWidth = 192, kIconX = 8, kTextX = 32;
+
 QIcon trayIcon(bool listening) {
     QPixmap pm = Logo::appIcon(64);
     if (listening) {
@@ -49,8 +54,8 @@ QString statusLine() {
 class ExitRow : public Interactive {
 public:
     ExitRow() {
-        setFixedHeight(34);
-        setMinimumWidth(220);
+        setFixedHeight(std::max(QFontMetrics(uiFont(13)).height(), 16) + 9);
+        setMinimumWidth(kTextX + QFontMetrics(uiFont(13)).horizontalAdvance("Exit shhh") + 12);
         setAccessibleName("Exit shhh");
         setText("Exit shhh");
     }
@@ -59,26 +64,30 @@ protected:
         QPainter p(this);
         begin(p);
         const Palette& t = Theme::p();
-        const QRectF r = QRectF(rect()).adjusted(5.5, 1.5, -5.5, -1.5);
-        roundRect(p, r, 6, withAlpha(t.danger, 0.14 * m_hover));
-        Icons::draw(p, "power", t.danger, r.left() + 8, r.center().y() - 8, 16, 1.8);
-        p.setFont(uiFont(13, QFont::Medium));
+        const QRectF r = QRectF(rect());
+        roundRect(p, r, Corner::MenuRow, withAlpha(t.danger, 0.16 * m_hover));
+        Icons::draw(p, "power", t.danger, kIconX, r.center().y() - 8, 16, 1.8);
+        p.setFont(uiFont(13));
         p.setPen(t.danger);
-        p.drawText(r.adjusted(34, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, text());
+        p.drawText(r.adjusted(kTextX, -1, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, text());
     }
 };
 
 QWidget* header() {
     auto* w = new QWidget;
     auto* h = new QHBoxLayout(w);
-    h->setContentsMargins(10, 8, 12, 8);
-    h->setSpacing(10);
-    h->addWidget(new LogoMark(26), 0, Qt::AlignVCenter);
+    h->setContentsMargins(kIconX - 3, 4, 8, 4);
+    h->setSpacing(kTextX - kIconX - 22 + 3);
+    h->addWidget(new LogoMark(22), 0, Qt::AlignVCenter);
     auto* text = new QVBoxLayout;
-    text->setSpacing(1);
-    text->addWidget(makeLabel("shhh", 14, QFont::DemiBold, "1", false, true));
-    auto* status = makeLabel(statusLine(), 12, QFont::Normal, "3");
-    status->setMaximumWidth(240);
+    text->setSpacing(0);
+    text->addWidget(makeLabel("shhh", 13, QFont::DemiBold, "1", false, true));
+    auto* status = new ElidedLabel;
+    status->setFont(uiFont(11));
+    status->setProperty("tone", "3");
+    status->setElideMode(Qt::ElideRight);
+    status->setFullText(statusLine());
+    status->setFixedHeight(QFontMetrics(status->font()).height());
     text->addWidget(status);
     h->addLayout(text, 1);
     return w;
@@ -88,7 +97,7 @@ QWidget* header() {
 Tray::Tray(QObject* parent) : QObject(parent) {
     m_icon = new QSystemTrayIcon(trayIcon(false), this);
     m_menu = new Menu;
-    m_menu->setMinimumWidth(250);
+    m_menu->setMinimumWidth(kWidth);
     m_icon->setContextMenu(m_menu);
     connect(m_menu, &QMenu::aboutToShow, this, &Tray::rebuildMenu);
     connect(m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
@@ -139,6 +148,8 @@ void Tray::rebuildMenu() {
             emit Bus::instance().setCompactWindow(!compact);
         });
     }
+    if (const Updater& u = Updater::instance(); u.state() != Updater::State::None)
+        m_menu->add(QStringLiteral("Update to shhh %1").arg(u.release().version), "download", {}, [] { UpdateDialog::showFor(nullptr); });
     m_menu->addSeparator();
 
     const QString keys = Preferences::instance().keyNames(Preferences::Action::Trigger, QStringLiteral(" / "));
@@ -189,12 +200,12 @@ void Tray::rebuildMenu() {
         modes->add(Preferences::modeName(m), ap.mode() == m ? "check" : QString(), {}, [m] { Autoplayer::instance().setMode(m); });
     m_menu->addMenu(modes);
     const bool floatingOpen = !VisualViewers::all().isEmpty();
-    m_menu->add(floatingOpen ? "Close the Visual Viewer floater" : "Visual Viewer floater", "eye", {}, [floatingOpen] {
+    m_menu->add(floatingOpen ? "Close floating viewer" : "Floating viewer", "eye", {}, [floatingOpen] {
         if (floatingOpen) emit Bus::instance().closeFloatingViewer();
         else emit Bus::instance().openFloatingViewer();
     });
     if (FloatingSettings::load().clickThrough)
-        m_menu->add("Visual Viewer floater: take clicks again", "eye", {}, [] {
+        m_menu->add("Let the viewer take clicks", "cursor", {}, [] {
             FloatingSettings f = FloatingSettings::load();
             f.clickThrough = false;
             f.save();
@@ -212,4 +223,5 @@ void Tray::rebuildMenu() {
         emit exitRequested();
     });
     m_menu->addWidget(exitRow);
+    m_menu->settleIcons();
 }

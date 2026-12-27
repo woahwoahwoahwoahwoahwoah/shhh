@@ -2,6 +2,7 @@
 #include "Controls.h"
 #include "core/Paths.h"
 #include "ui/Theme.h"
+#include "Feedback.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -9,7 +10,6 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QToolTip>
 #include <algorithm>
 
 namespace {
@@ -30,7 +30,7 @@ public:
     void restyle() {
         const Palette& t = Theme::p();
         const QColor fill = withAlpha(t.text, t.dark ? 0.06 : 0.05);
-        setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid transparent; border-radius: 7px; padding: 0 4px;"
+        setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid transparent; border-radius: 3px; padding: 0 4px;"
                                      " min-height: 0; font-weight: 600; }"
                                      "QLineEdit:hover { background: %3; }"
                                      "QLineEdit:focus { border-color: %4; background: %3; }"
@@ -49,8 +49,8 @@ const QList<int>& Pager::sizeChoices() {
     return choices;
 }
 
-Pager::Pager(const QString& settingsKey, bool compact, QWidget* parent) : QWidget(parent), m_key(settingsKey), m_compact(compact) {
-    m_size = std::clamp(Paths::settings().value(m_key, kDefaultSize).toInt(), 1, kMaxSize);
+Pager::Pager(const QString& settingsKey, bool compact, QWidget* parent, int usual) : QWidget(parent), m_key(settingsKey), m_compact(compact) {
+    m_size = std::clamp(Paths::settings().value(m_key, usual).toInt(), 1, kMaxSize);
     auto* h = new QHBoxLayout(this);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(6);
@@ -82,7 +82,7 @@ Pager::Pager(const QString& settingsKey, bool compact, QWidget* parent) : QWidge
     m_sizes->setAccessibleName("Per page");
     m_sizes->setFlat(true);
     m_sizes->setFixedHeight(PageField::kRowHeight);
-    m_sizes->setToolTip(QStringLiteral("How many a page shows (%1 by default)").arg(kDefaultSize));
+    m_sizes->setToolTip(QStringLiteral("How many a page shows (%1 by default)").arg(usual));
     connect(m_sizes, &Dropdown::changed, this, [this](const QString& v) { setPageSize(v.toInt()); });
     m_actions = new QHBoxLayout;
     m_actions->setSpacing(4);
@@ -128,8 +128,8 @@ bool Pager::submitTypedPage() {
     const int pages = pageCount();
     if (!ok || typed < 1 || typed > pages) {
         if (!m_field->text().trimmed().isEmpty() && isVisible())
-            QToolTip::showText(m_field->mapToGlobal(QPoint(0, m_field->height())),
-                               pages == 1 ? QStringLiteral("There's only one page") : QStringLiteral("Pages go from 1 to %1").arg(pages), m_field);
+            showTip(m_field, m_field->mapToGlobal(m_field->rect().center()),
+                    pages == 1 ? QStringLiteral("There's only one page") : QStringLiteral("Pages go from 1 to %1").arg(pages));
         sync();
         return false;
     }

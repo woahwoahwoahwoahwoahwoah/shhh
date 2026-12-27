@@ -1008,13 +1008,15 @@ static void testUpdateCheck() {
     static std::atomic<int> asked{0};
     static QString askedHost, askedPath;
     asked = 0;
-    fetch = [](const QString& host, const QString& path, QByteArray* body) {
-        askedHost = host;
-        askedPath = path;
+    fetch = [](const Http::Request& q) {
+        askedHost = q.host;
+        askedPath = q.pathAndQuery;
         ++asked;
         QThread::msleep(400);
-        *body = QJsonDocument(QJsonObject{{"tag_name", "v99.0.0"}, {"html_url", projectPage() + "/releases/tag/v99.0.0"}}).toJson();
-        return 200;
+        Http::Response r;
+        r.status = 200;
+        r.body = QJsonDocument(QJsonObject{{"tag_name", "v99.0.0"}, {"html_url", projectPage() + "/releases/tag/v99.0.0"}}).toJson();
+        return r;
     };
     QObject context;
     bool got = false;
@@ -1035,33 +1037,12 @@ static void testUpdateCheck() {
         wait(700);
         CHECK(!called);
     }
-    fetch = [](const QString&, const QString&, QByteArray*) { return 0; };
+    fetch = [](const Http::Request&) { return Http::Response(); };
     got = false;
     check(&context, [&](const Result& res) { got = true; result = res; });
     CHECK(waitUntil([&] { return got; }, 2000) && result.kind == Result::Failed && !result.error.isEmpty());
     fetch = was;
-    {
-        Release rel;
-        rel.tag = "v99.0.0";
-        rel.version = "99.0.0";
-        rel.name = "shhh 99.0.0";
-        rel.url = projectPage() + "/releases/tag/v99.0.0";
-        rel.notes = "## Features\n- A thing";
-        rel.published = QDateTime::fromString("2027-01-15T10:00:00Z", Qt::ISODate);
-        UpdateDialog d(rel);
-        d.show();
-        wait(80);
-        auto* title = d.findChild<QLabel*>("updateTitle");
-        auto* notes = d.findChild<QTextBrowser*>("updateNotes");
-        CHECK(title && title->text().contains("99.0.0") && notes && notes->toPlainText().contains("A thing"));
-        CHECK(d.findChild<Button*>("updateView") && d.findChild<Button*>("updateLater"));
-        shootWidget(&d, "update_dialog");
-        Preferences::instance().setSkippedUpdate({});
-        if (auto* skip = d.findChild<Button*>("updateSkip")) skip->click();
-        wait(30);
-        CHECK(Preferences::instance().skippedUpdate() == "99.0.0" && !d.isVisible());
-        Preferences::instance().setSkippedUpdate({});
-    }
+    QFile::remove(QDir(Paths::sub("updates")).filePath("latest.json"));
     CHECK(Preferences::instance().checkUpdates());
     Preferences::instance().setCheckUpdates(false);
     CHECK(!onDisk("updates/check").toBool());
@@ -1104,7 +1085,7 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.7.2" && Guide::changelog().at(1).version == "0.7.0" && !Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.8.0" && Guide::changelog().at(1).version == "0.7.2" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
     CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
           && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
@@ -1145,7 +1126,7 @@ static void testAboutAndOnboarding() {
         newer.kind = Updates::Result::Newer;
         newer.release.version = "99.0.0";
         newer.release.url = Updates::projectPage() + "/releases/tag/v99.0.0";
-        AboutDialog::remember(newer);
+        Updater::instance().take(newer);
         shootWidget(&about, "about_about");
         about.showSection(AboutDialog::HowToUse);
         wait(60);
@@ -1172,8 +1153,9 @@ static void testAboutAndOnboarding() {
         AboutDialog about(AboutDialog::About);
         about.show();
         wait(60);
-        CHECK(about.findChild<QLabel*>("aboutUpdate")->text().contains("99.0.0 is out"));
-        AboutDialog::remember(Updates::Result{Updates::Result::Current, {}, {}});
+        CHECK(about.findChild<QLabel*>("aboutUpdate")->text().contains("99.0.0 is out") && about.findChild<Button*>("aboutCheck")->text() == "Update…");
+        Updater::instance().take(Updates::Result{Updates::Result::Current, {}, {}});
+        CHECK(about.findChild<QLabel*>("aboutUpdate")->text().contains("is the latest release") && about.findChild<Button*>("aboutCheck")->text() == "Check for updates");
     }
     auto& prefs = Preferences::instance();
     prefs.setOnboarded(false);

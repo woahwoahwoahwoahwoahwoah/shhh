@@ -30,7 +30,6 @@
 #include <QShortcut>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QToolTip>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -73,7 +72,7 @@ protected:
             }
         };
         QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+        path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Paper, Corner::Paper);
         p.setClipPath(path);
         half(m_white, QRectF(0, 0, 22, 24));
         half(m_black, QRectF(22, 0, 22, 24));
@@ -134,7 +133,7 @@ void ScrubBar::mousePressEvent(QMouseEvent* e) {
 void ScrubBar::mouseMoveEvent(QMouseEvent* e) {
     m_hover = at(e->position().x());
     if (m_drag) { m_at = m_hover; emit sought(m_at); }
-    else if (m_length > 0) QToolTip::showText(e->globalPosition().toPoint(), moment(m_hover), this);
+    else if (m_length > 0) showTip(this, e->globalPosition().toPoint(), moment(m_hover));
     update();
 }
 void ScrubBar::mouseReleaseEvent(QMouseEvent*) { m_drag = false; update(); }
@@ -247,7 +246,7 @@ void VideoReaderPage::addFinding(QVBoxLayout* v) {
         connect(detection, &Slider::valueChanged, this, [this](int v) { m_settings.detection = v; });
         connect(detection, &Slider::committed, this, save);
         find->body()->addWidget(new ControlRow(QStringLiteral("Key color"), QStringLiteral("How close to its color a key must be to count as lit"), detection,
-            Help{QStringLiteral("Keys light up in a color of their own; compression, fades and glows change it a little."),
+            Help{QStringLiteral("Keys light up in a color of their own. Compression, fades and glows change it a little."),
                  QStringLiteral("Lower: only keys clearly in that color. For videos with glows that spill over to other keys."),
                  QStringLiteral("Higher: keys lit faintly or fading too. For pale colors."),
                  QStringLiteral("Applies when the video is read (or read again with Adjust keyboard).")}));
@@ -461,7 +460,7 @@ QWidget* VideoReaderPage::buildStage() {
     m_litNow->setTextFormat(Qt::RichText);
     card->body()->addWidget(m_litNow);
     card->body()->addWidget(label(QStringLiteral("Drag the ends and heights onto the keyboard, the whole of it into place, or a single point onto its key. Arrow keys move what's chosen by a pixel "
-                                                 "(Shift: five); Delete puts a moved point back. Points show the color a key is seen lit in."), 11, QFont::Normal, "3", true));
+                                                 "(Shift: five). Delete puts a moved point back. Points show the color a key is seen lit in."), 11, QFont::Normal, "3", true));
     return card;
 }
 
@@ -875,7 +874,7 @@ void VideoReaderPage::refreshSetup() {
         m_stateTitle->setText(m_again.isEmpty() || m_found.found ? QStringLiteral("Keyboard found") : QStringLiteral("The keyboard as it was read"));
         m_stateTag->setText(QStringLiteral("Ready"));
         m_stateTag->setTone(Tag::Success);
-        if (!m_found.found) facts = QStringList{QStringLiteral("Change what's off, then read it again. Corrections you made to the notes are replaced; Undo brings them back.")};
+        if (!m_found.found) facts = QStringList{QStringLiteral("Change what's off, then read it again. Corrections you made to the notes are replaced. Undo brings them back.")};
         break;
     case Looking::Unsure:
         m_stateTitle->setText(m_confirmed ? QStringLiteral("Keyboard checked by you") : QStringLiteral("Keyboard found, but not for certain"));
@@ -907,8 +906,8 @@ void VideoReaderPage::refreshSetup() {
     m_read->setText(m_again.isEmpty() ? QStringLiteral("Read the notes") : QStringLiteral("Read it again"));
     m_readHint->setText(!can ? why
                         : m_settings.engine == Engine::Off        ? QStringLiteral("Every picture is looked at once, which takes a fraction of the video's length.")
-                        : m_settings.engine == Engine::Advanced   ? QStringLiteral("First its keys are watched, then its sound is listened to; the surest of both is kept. The sound takes longest.")
-                                                                  : QStringLiteral("First its keys are watched, then its sound is listened to; the surest of both is kept."));
+                        : m_settings.engine == Engine::Advanced   ? QStringLiteral("First its keys are watched, then its sound is listened to. The surest of both is kept. The sound takes longest.")
+                                                                  : QStringLiteral("First its keys are watched, then its sound is listened to. The surest of both is kept."));
     refreshLit();
 }
 

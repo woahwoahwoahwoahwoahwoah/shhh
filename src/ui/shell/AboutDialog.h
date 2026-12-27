@@ -1,6 +1,4 @@
 #pragma once
-#include "core/Updates.h"
-
 #include <QDialog>
 #include <QVector>
 
@@ -20,7 +18,6 @@ public:
     static void showFor(QWidget* parent, Section open = About);
     static void showToNewUser(QWidget* parent);
     void showSection(Section s);
-    static void remember(const Updates::Result& r);
 private:
     QWidget* aboutPage();
     QWidget* guidePage();
@@ -34,11 +31,4 @@ private:
     QTextBrowser* m_guide = nullptr;
     QLabel* m_update = nullptr;
     Button* m_check = nullptr;
-};
-
-class UpdateDialog : public QDialog {
-    Q_OBJECT
-public:
-    UpdateDialog(const Updates::Release& r, QWidget* parent = nullptr);
-    static void showFor(QWidget* parent, const Updates::Release& r);
 };

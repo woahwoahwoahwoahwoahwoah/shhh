@@ -64,7 +64,7 @@ void moveOldGlass() {
     st.setValue(QStringLiteral("glass/inThemes"), true);
     if (!st.contains(QStringLiteral("glass/enabled"))) return;
     const GlassSettings old = readGlass(QStringLiteral("glass/"));
-    const QString inUse = st.value(QStringLiteral("appearance/theme"), QStringLiteral("midnight")).toString();
+    const QString inUse = st.value(QStringLiteral("appearance/theme"), QLatin1String(Theme::kDefault)).toString();
     QStringList on = st.value(QStringLiteral("glass/themes")).toStringList();
     if (!st.contains(QStringLiteral("glass/themes")) && old.enabled) on = {inUse};
     for (const QString& id : on) {
@@ -217,7 +217,7 @@ std::unique_ptr<Glass> Glass::sample() { return std::unique_ptr<Glass>(new Glass
 
 Glass::Glass(bool app) : m_app(app) {
     if (!m_app) { samples().insert(this); return; }
-    m_s = GlassSettings::forTheme(Paths::settings().value(QStringLiteral("appearance/theme"), QStringLiteral("midnight")).toString());
+    m_s = GlassSettings::forTheme(Paths::settings().value(QStringLiteral("appearance/theme"), QLatin1String(Theme::kDefault)).toString());
     if (qApp) {
         qApp->installEventFilter(this);
         QTimer::singleShot(0, this, [this] { prune(); });

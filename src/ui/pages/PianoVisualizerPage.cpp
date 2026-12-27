@@ -406,7 +406,7 @@ QWidget* PianoVisualizerPage::buildSettings() {
         p->body()->addWidget(new ControlRow("Names along the bottom", "The names of the sounding notes, each under its key.",
                                             toggle(vs.noteStrip, "pianoNoteStrip", [](const ViewerStyle& s) { return s.noteStrip; },
                                                    [](ViewerStyle& s, bool on) { s.noteStrip = on; })));
-        p->body()->addWidget(new ControlRow("Key height", "How tall the keys are at most; the notes falling onto them get the rest.",
+        p->body()->addWidget(new ControlRow("Key height", "How tall the keys are at most. The notes falling onto them get the rest.",
                                             value(24, 140, vs.keyboardSize, def.keyboardSize, " px", "pianoKeySize",
                                                   [](const ViewerStyle& s) { return s.keyboardSize; }, [](ViewerStyle& s, int x) { s.keyboardSize = x; })));
         grid->add(p);

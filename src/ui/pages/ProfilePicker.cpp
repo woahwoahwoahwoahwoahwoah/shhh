@@ -62,8 +62,8 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        if (isChecked()) roundRect(p, r, 10, withAlpha(t.accent, t.dark ? 0.14 : 0.10), withAlpha(t.accent, 0.7));
-        else Glass::instance().paint(p, this, r, 10, mix(t.panel, t.hover, m_hover), mix(t.border, t.borderHover, m_hover), Glass::Layer::Card);
+        if (isChecked()) roundRect(p, r, Corner::Row, withAlpha(t.accent, t.dark ? 0.14 : 0.10), withAlpha(t.accent, 0.7));
+        else Glass::instance().paint(p, this, r, Corner::Row, mix(t.panel, t.hover, m_hover), mix(t.border, t.borderHover, m_hover), Glass::Layer::Card);
     }
     void mouseDoubleClickEvent(QMouseEvent* e) override {
         if (e->button() == Qt::LeftButton && activated) activated();
@@ -97,7 +97,7 @@ ProfilePicker::ProfilePicker(QWidget* parent) : QDialog(parent) {
     v->setSpacing(12);
     v->addWidget(makeLabel(QStringLiteral("Playback profiles"), 18, QFont::DemiBold, "1", false, true));
     v->addWidget(makeLabel(QStringLiteral("How each note is performed: how long its keys are held, how many times each is struck, how far "
-                                          "apart the notes of a run are. Choose one and use it; nothing changes until you do."),
+                                          "apart the notes of a run are. Choose one and use it. Nothing changes until you do."),
                            12, QFont::Normal, "3", true));
     m_current = makeLabel({}, 12, QFont::Medium, "2", true);
     m_current->setObjectName(QStringLiteral("profilePickerCurrent"));
@@ -178,7 +178,7 @@ void ProfilePicker::rebuild() {
     for (const PlaybackProfile& p : all) (p.builtin ? builtin : mine) << p;
     std::reverse(mine.begin(), mine.end());
     auto section = [this](const QString& title) {
-        auto* l = new SectionLabel(title);
+        auto* l = new SectionLabel(title, SectionLabel::Strip);
         l->setContentsMargins(2, 6, 0, 2);
         m_list->addWidget(l);
     };

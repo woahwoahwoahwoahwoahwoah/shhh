@@ -17,6 +17,7 @@ public:
     void setAddMode(bool on);
     bool addMode() const { return m_addMode; }
     void setGrid(const Transcribe::Frac& quarters) { m_grid = quarters; }
+    void setPlain(bool on) { m_plain = on; }
     Transcribe::Frac grid() const { return m_grid; }
     bool locate(const QPointF& p, int* measure, Transcribe::Frac* offset, int* midi) const;
     QRectF noteRect(int noteId) const;
@@ -54,6 +55,7 @@ private:
     int m_hover = 0;
     double m_playhead = -1;
     bool m_addMode = false;
+    bool m_plain = false;
     QPointF m_mouse{-1, -1};
     Transcribe::Frac m_grid{1, 4};
     QScrollBar* m_bar;

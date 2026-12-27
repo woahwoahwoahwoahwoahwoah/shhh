@@ -25,7 +25,8 @@
 #include "ui/shell/TopBar.h"
 #include "ui/shell/Tray.h"
 #include "ui/shell/AboutDialog.h"
-#include "core/Updates.h"
+#include "ui/shell/UpdateDialog.h"
+#include "core/update/Updater.h"
 #include "core/library/SheetLibrary.h"
 
 #include <QApplication>
@@ -33,7 +34,9 @@
 #include <QMessageBox>
 #include <QScreen>
 #include <QKeyEvent>
+#include <QThread>
 #include <QTimer>
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -98,13 +101,27 @@ int main(int argc, char* argv[]) {
     const qsizetype shotsArg = args.indexOf("--screenshots");
     const bool screenshots = shotsArg >= 0 && shotsArg + 1 < args.size();
 
+    const auto numberAfter = [&args](const char* name) -> quint32 {
+        const qsizetype at = args.indexOf(QLatin1String(name));
+        return at >= 0 ? args.value(at + 1).toUInt() : 0;
+    };
+    if (const quint32 before = numberAfter("--after")) Update::waitForExit(before, 30000);
+
 #ifdef Q_OS_WIN
-    if (!screenshots) {
+    HANDLE instance = nullptr;
+    const auto claim = [&instance] {
         const std::wstring name = QStringLiteral("Local\\shhh-instance-%1").arg(quint64(instanceKey())).toStdWString();
-        HANDLE mutex = CreateMutexW(nullptr, FALSE, name.c_str());
+        instance = CreateMutexW(nullptr, FALSE, name.c_str());
         const DWORD error = GetLastError();
-        if (!mutex || error == ERROR_ALREADY_EXISTS || error == ERROR_ACCESS_DENIED) {
-            if (mutex) CloseHandle(mutex);
+        return instance && error != ERROR_ALREADY_EXISTS && error != ERROR_ACCESS_DENIED;
+    };
+    const auto release = [&instance] {
+        if (instance) CloseHandle(instance);
+        instance = nullptr;
+    };
+    if (!screenshots) {
+        if (!claim()) {
+            release();
             const std::wstring eventName = shownEventName();
             HANDLE shown = CreateEventW(nullptr, FALSE, FALSE, eventName.c_str());
             AllowSetForegroundWindow(ASFW_ANY);
@@ -141,8 +158,37 @@ int main(int argc, char* argv[]) {
         });
 #endif
     };
+    const QString home = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_WIN
+    if (!screenshots && Update::Plan::read(home).stage != Update::Plan::Stage::None) {
+        enum { Before, Placing, Starting, Back };
+        std::atomic<int> phase{Before};
+        QString version;
+        Update::Next next = Update::Next::CarryOn;
+        const std::unique_ptr<QThread> work(QThread::create([&] {
+            next = Update::installPending(home, [&](const QString& v) { version = v; phase = Placing; },
+                                          [&](bool give) {
+                                              if (give) release();
+                                              else claim();
+                                              phase = give ? Starting : Back;
+                                          });
+        }));
+        work->start();
+        for (int seen = Before; !work->wait(splash ? 0 : 15);) {
+            if (splash) splash->wait(15);
+            if (const int now = phase; now != seen) {
+                seen = now;
+                if (now == Placing) {
+                    if (!splash) openSplash();
+                    splash->setStatus(QStringLiteral("Installing shhh %1").arg(version));
+                } else if (now == Starting) splash.reset();
+            }
+        }
+        if (next == Update::Next::Quit) return 0;
+    }
+#endif
     if (!screenshots && !args.contains("--no-splash")) {
-        openSplash();
+        if (!splash) openSplash();
         splash->wait(260);
     }
     auto stage = [&](const char* status, int dwell) {
@@ -174,21 +220,32 @@ int main(int argc, char* argv[]) {
         confirmShown();
     });
 #endif
-    if (!screenshots && Preferences::instance().checkUpdates()) {
-        stage("Checking for updates", 120);
-        Updates::check(&window, [&window](const Updates::Result& r) {
-            AboutDialog::remember(r);
-            if (r.kind != Updates::Result::Newer || r.release.version == Preferences::instance().skippedUpdate()) return;
-            auto* wait = new QTimer(&window);
-            wait->setInterval(400);
-            QObject::connect(wait, &QTimer::timeout, &window, [&window, wait, release = r.release, left = 30]() mutable {
-                if (!window.isVisible() && --left > 0) return;
-                wait->stop();
-                wait->deleteLater();
-                UpdateDialog::showFor(&window, release);
+    if (!screenshots) {
+        auto& updater = Updater::instance();
+        const auto inFront = [&window] { return window.isVisible() && !window.isMinimized(); };
+        QObject::connect(&updater, &Updater::found, &window, [&window, &updater, inFront] {
+            const QString version = updater.release().version;
+            if (Paths::settings().value("updates/offered").toString() == version) return;
+            QTimer::singleShot(0, &window, [&window, &updater, inFront, version] {
+                if (updater.state() != Updater::State::Available) return;
+                Paths::settings().setValue("updates/offered", version);
+                if (inFront()) UpdateDialog::showFor(&window);
+                else notifyInfo(QStringLiteral("shhh %1 is out. The Update button in shhh's window installs it.").arg(version), "download");
             });
-            wait->start();
         });
+        QObject::connect(&updater, &Updater::ready, &window, [&window, &updater] {
+            if (!window.findChild<UpdateDialog*>()) notifyInfo(QStringLiteral("shhh %1 is ready. It's installed when shhh starts again.").arg(updater.release().version), "download");
+        });
+        QObject::connect(&updater, &Updater::failed, &window, [&window, &updater] {
+            if (window.findChild<UpdateDialog*>()) return;
+            notifyError(updater.arrived().kind == Update::Arrived::Failed ? updater.problem() : QStringLiteral("The update didn't work: %1").arg(updater.problem()));
+        });
+        QTimer::singleShot(0, &window, [&updater, home, supervisor = numberAfter("--updated-by")] {
+            const Update::Arrived here = Update::arrive(home, supervisor);
+            if (here.kind != Update::Arrived::Nothing) updater.setArrived(here);
+            if (here.kind == Update::Arrived::Updated) toast(QStringLiteral("shhh was updated to %1").arg(here.to), "download");
+        });
+        QTimer::singleShot(2500, &updater, &Updater::watch);
     }
     if (splash) splash->finishInto(&window);
     else window.show();

@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QEvent>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QGuiApplication>
 #include <QScreen>
@@ -24,17 +25,20 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
+#include <QToolTip>
 #include <QActionEvent>
 #include <QWidgetAction>
 #include <algorithm>
 #include <private/qmenu_p.h>
 
-Menu::Menu(QWidget* parent) : QMenu(parent) {
+Menu::Menu(QWidget* parent) : QMenu(parent), m_compact(inCompactWindow(parent)) {
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
-    setMinimumWidth(200);
+    setProperty("compact", m_compact);
+    setMinimumWidth(m_compact ? 200 : 120);
     if (auto* d = QMenuPrivate::get(this); !d->scroll) d->scroll = new QMenuPrivate::QMenuScroller;
     updateCap();
+    if (!m_compact) connect(this, &QMenu::aboutToShow, this, &Menu::settleIcons);
 }
 
 namespace {
@@ -78,9 +82,9 @@ QRect availableFor(const QWidget* w) {
 }
 
 void Menu::updateCap() {
-    const int row = std::max(fontMetrics().height(), 16) + 16;
+    const int row = std::max(fontMetrics().height(), 16) + (m_compact ? 16 : 9);
     const int screen = std::max(120, availableFor(this).height() - 16);
-    setMaximumHeight(m_hasPanel ? screen : std::min(kMaxRows * row + 2 * 6, screen));
+    setMaximumHeight(m_hasPanel ? screen : std::min((m_compact ? kCompactRows : kMaxRows) * row + 2 * 6, screen));
 }
 
 QSize Menu::sizeHint() const {
@@ -100,7 +104,7 @@ QAction* Menu::edgeRow(bool last) const {
 
 int Menu::margin() const {
     QAction* a = edgeRow(false);
-    return a ? std::max(0, actionGeometry(a).top() - scrollOffset()) : 6;
+    return a ? std::max(0, actionGeometry(a).top() - scrollOffset()) : m_compact ? 6 : 4;
 }
 
 int Menu::scrollOffset() const {
@@ -199,8 +203,9 @@ void Menu::updateBands() {
     }
     if (!m_up) return;
     const int band = std::max(20, style()->pixelMetric(QStyle::PM_MenuScrollerHeight, nullptr, this) + 2);
-    m_up->setGeometry(6, 3, width() - 12, band);
-    m_down->setGeometry(6, height() - 3 - band, width() - 12, band);
+    const int side = m_compact ? 6 : 4, edge = m_compact ? 3 : 2;
+    m_up->setGeometry(side, edge, width() - 2 * side, band);
+    m_down->setGeometry(side, height() - edge - band, width() - 2 * side, band);
     for (auto [w, on] : {std::pair(m_up, up), std::pair(m_down, down)}) {
         if (w->isHidden() == !on) continue;
         w->setVisible(on);
@@ -218,6 +223,27 @@ bool Menu::event(QEvent* e) {
     return done;
 }
 
+void Menu::settleIcons() {
+    QList<QAction*> rows;
+    int pictured = 0;
+    for (QAction* a : actions()) {
+        if (!a->isVisible() || a->isSeparator() || qobject_cast<QWidgetAction*>(a) || a->property("menuCaption").toBool()) continue;
+        rows << a;
+        if (!a->icon().isNull() && !a->property("menuBlank").toBool()) ++pictured;
+    }
+    const bool column = pictured * 2 > rows.size();
+    for (QAction* a : rows) {
+        const bool empty = a->icon().isNull();
+        if (!column && !empty) {
+            a->setIcon({});
+            a->setProperty("menuBlank", false);
+        } else if (column && empty) {
+            a->setIcon(Icons::blank(16));
+            a->setProperty("menuBlank", true);
+        }
+    }
+}
+
 void Menu::fit(QAction* a) {
     if (m_fitting || !a || a->isSeparator() || qobject_cast<QWidgetAction*>(a)) return;
     const QString text = a->text();
@@ -226,8 +252,8 @@ void Menu::fit(QAction* a) {
     const QString name = tab >= 0 ? text.left(tab) : text;
     const QString keys = tab >= 0 ? text.mid(tab) : QString();
     const QFontMetrics fm(font());
-    int room = std::max(int(kMaxWidth), minimumWidth()) - 76 - (a->menu() ? 16 : 0);
-    if (!keys.isEmpty()) room -= fm.horizontalAdvance(keys.mid(1)) + 24;
+    int room = std::max(m_compact ? int(kCompactWidth) : int(kMaxWidth), minimumWidth()) - (m_compact ? 76 : 58) - (a->menu() ? m_compact ? 16 : 14 : 0);
+    if (!keys.isEmpty()) room -= fm.horizontalAdvance(keys.mid(1)) + (m_compact ? 24 : 20);
     const QString shown = fm.elidedText(name, Qt::ElideRight, std::max(80, room));
     if (shown == name) return;
     m_fitting = true;
@@ -247,25 +273,36 @@ void Menu::paintEvent(QPaintEvent* e) {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        Glass::instance().paint(p, this, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, t.menu, t.borderStrong, Glass::Layer::Floating);
+        Glass::instance().paint(p, this, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_compact ? 10 : Corner::Menu, t.menu, t.borderStrong, Glass::Layer::Floating);
     }
     QMenu::paintEvent(e);
+    if (m_compact) return;
+    QPainter p(this);
+    for (QAction* a : actions()) {
+        if (!a->property("menuTick").toBool() || !a->isVisible()) continue;
+        const QRect r = actionGeometry(a);
+        if (!r.intersects(e->rect())) continue;
+        Icons::draw(p, "check", a->isEnabled() ? Theme::p().accent : Theme::p().text3, r.right() - 16, r.top() + (r.height() - 12) / 2.0, 12, 2.4);
+    }
 }
 
 QAction* Menu::add(const QString& text, const QString& icon, const QString& shortcut, std::function<void()> callback,
                    bool danger, bool reserveIcon) {
     const Palette& t = Theme::p();
     const QString label = shortcut.isEmpty() ? text : text + '\t' + shortcut;
-    QAction* a;
-    if (!icon.isEmpty()) {
-        const QColor c = danger ? t.danger : (icon == "check" ? t.accent : t.text2);
-        a = addAction(Icons::icon(icon, c, 16), label);
-    } else if (reserveIcon) {
-        a = addAction(Icons::blank(16), label);
-    } else {
-        a = addAction(label);
-    }
+    const bool tick = icon == QLatin1String("check"), ticks = !m_compact && reserveIcon && (icon.isEmpty() || tick);
+    const QIcon picture = ticks ? QIcon() : !icon.isEmpty() ? Icons::icon(icon, danger ? t.danger : m_compact && tick ? t.accent : t.text2, 16)
+                        : m_compact && reserveIcon ? Icons::blank(16) : QIcon();
+    QAction* a = picture.isNull() ? addAction(label) : addAction(picture, label);
+    if (ticks && tick) a->setProperty("menuTick", true);
     if (callback) connect(a, &QAction::triggered, this, [callback] { callback(); });
+    return a;
+}
+
+QAction* Menu::addCaption(const QString& text) {
+    QAction* a = addAction(text);
+    a->setProperty("menuCaption", true);
+    a->setEnabled(false);
     return a;
 }
 
@@ -276,12 +313,19 @@ public:
         : m_menu(menu), m_action(action), m_title(title), m_description(description), m_current(current) {
         setMouseTracking(true);
         setAttribute(Qt::WA_Hover);
-        const QFontMetrics fm(uiFont(12));
-        const int lines = std::max(1, int(std::ceil(fm.horizontalAdvance(description) / 250.0)));
-        setMinimumWidth(300);
-        setFixedHeight(30 + lines * (fm.height() + 1));
-        setToolTip(description);
         QObject::connect(menu, &QMenu::hovered, this, [this] { update(); });
+        if (menu->compact()) {
+            const QFontMetrics fm(uiFont(12));
+            const int lines = std::max(1, int(std::ceil(fm.horizontalAdvance(description) / 250.0)));
+            setMinimumWidth(300);
+            setFixedHeight(30 + lines * (fm.height() + 1));
+            setToolTip(description);
+            return;
+        }
+        const QFontMetrics fm(uiFont(11));
+        const int text = fm.boundingRect(QRect(0, 0, kWidth - 2 * kSide - kTick, 1000), Qt::TextWordWrap, description).height();
+        setMinimumWidth(kWidth);
+        setFixedHeight(description.isEmpty() ? 26 : 23 + text + 6);
     }
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -289,14 +333,26 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
         const bool hot = underMouse() || m_menu->activeAction() == m_action;
-        if (hot) roundRect(p, QRectF(rect()).adjusted(4, 1, -4, -1), 6, t.hover);
-        if (m_current) Icons::draw(p, "check", t.accent, 14, 9, 16, 2);
+        if (m_menu->compact()) {
+            if (hot) roundRect(p, QRectF(rect()).adjusted(4, 1, -4, -1), 6, t.hover);
+            if (m_current) Icons::draw(p, "check", t.accent, 14, 9, 16, 2);
+            p.setFont(uiFont(13, m_current ? QFont::DemiBold : QFont::Medium));
+            p.setPen(t.text);
+            p.drawText(QRectF(40, 6, width() - 52, 20), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+            p.setFont(uiFont(12));
+            p.setPen(t.text3);
+            p.drawText(QRectF(40, 26, width() - 52, height() - 30), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_description);
+            return;
+        }
+        if (hot) roundRect(p, QRectF(rect()), Corner::MenuRow, t.hover);
+        if (m_current) Icons::draw(p, "check", t.accent, width() - 17, 7, 12, 2.4);
+        const double room = width() - 2 * kSide - kTick;
         p.setFont(uiFont(13, m_current ? QFont::DemiBold : QFont::Medium));
         p.setPen(t.text);
-        p.drawText(QRectF(40, 6, width() - 52, 20), Qt::AlignLeft | Qt::AlignVCenter, m_title);
-        p.setFont(uiFont(12));
+        p.drawText(QRectF(kSide, 3, room, 20), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(p.font()).elidedText(m_title, Qt::ElideRight, int(room)));
+        p.setFont(uiFont(11));
         p.setPen(t.text3);
-        p.drawText(QRectF(40, 26, width() - 52, height() - 30), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_description);
+        p.drawText(QRectF(kSide, 23, room, height() - 26), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_description);
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
         if (e->button() != Qt::LeftButton) return;
@@ -306,6 +362,7 @@ protected:
     void leaveEvent(QEvent*) override { update(); }
     void enterEvent(QEnterEvent*) override { update(); }
 private:
+    static constexpr int kWidth = 250, kSide = 8, kTick = 14;
     Menu* m_menu;
     QAction* m_action;
     QString m_title, m_description;
@@ -322,6 +379,17 @@ QAction* Menu::addChoice(const QString& title, const QString& description, bool 
     return wa;
 }
 
+static void fadeIn(QWidget* window) {
+    if (!Theme::motion()) return;
+    window->setWindowOpacity(0.0);
+    auto* fade = new QPropertyAnimation(window, "windowOpacity", window);
+    fade->setDuration(120);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
 void Menu::showEvent(QShowEvent* e) {
     QMenu::showEvent(e);
     const QRect area = availableFor(this);
@@ -334,14 +402,7 @@ void Menu::showEvent(QShowEvent* e) {
     }
     scrollTo(scrollOffset());
     ensureVisible(activeAction());
-    if (!Theme::motion()) return;
-    setWindowOpacity(0.0);
-    auto* fade = new QPropertyAnimation(this, "windowOpacity", this);
-    fade->setDuration(120);
-    fade->setStartValue(0.0);
-    fade->setEndValue(1.0);
-    fade->setEasingCurve(QEasingCurve::OutCubic);
-    fade->start(QAbstractAnimation::DeleteWhenStopped);
+    fadeIn(this);
 }
 
 QWidgetAction* Menu::addWidget(QWidget* w) {
@@ -374,17 +435,18 @@ void Menu::popupBelow(QWidget* anchor, bool alignRight) {
     ensurePolished();
     adjustSize();
     QSize size = sizeHint();
+    const int gap = m_compact ? 6 : 4;
     const QPoint top = anchor->mapToGlobal(QPoint(0, 0));
-    QPoint pos(top.x(), top.y() + anchor->height() + 6);
+    QPoint pos(top.x(), top.y() + anchor->height() + gap);
     if (alignRight) pos.rx() += anchor->width() - size.width();
     if (const QScreen* screen = anchor->screen()) {
         const QRect area = screen->availableGeometry();
-        const int below = area.bottom() - pos.y(), above = top.y() - 6 - area.top();
+        const int below = area.bottom() - pos.y(), above = top.y() - gap - area.top();
         if (const int room = std::max(below, above) - 4; size.height() > room && room >= 120) {
             setMaximumHeight(room);
             size.setHeight(room);
         }
-        if (size.height() > below && above > below) pos.setY(std::max(area.top(), top.y() - 6 - size.height()));
+        if (size.height() > below && above > below) pos.setY(std::max(area.top(), top.y() - gap - size.height()));
         pos.setX(std::clamp(pos.x(), area.left() + 4, std::max(area.left() + 4, area.right() - size.width() - 4)));
     }
     exec(pos);
@@ -395,46 +457,124 @@ void TooltipKeeper::install() {
     if (keeper || !qApp) return;
     keeper = new TooltipKeeper(qApp);
     qApp->installEventFilter(keeper);
+    QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
+    QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
+}
+
+namespace {
+struct TipPoint {
+    QPointer<QWidget> owner;
+    QPoint pointer;
+    QRect part;
+} g_tip;
+
+QRect elementOf(const QWidget* owner, const QPoint& pointer, const QRect& part, int low) {
+    const QRect seen = owner->visibleRegion().boundingRect(), own = part.isValid() ? part & owner->rect() : seen.isEmpty() ? owner->rect() : seen;
+    if (own.isValid() && (part.isValid() || own.height() <= low)) return {owner->mapToGlobal(own.topLeft()), own.size()};
+    return {pointer - QPoint(4, 4), QSize(16, 24)};
+}
+}
+
+void TooltipKeeper::point(QWidget* owner, const QPoint& pointer, const QRect& part) { g_tip = {owner, pointer, part}; }
+
+void showTip(QWidget* owner, const QPoint& pointer, const QString& text, const QRect& part) {
+    TooltipKeeper::point(owner, pointer, part);
+    if (text.isEmpty()) QToolTip::hideText();
+    else QToolTip::showText(pointer, text, owner, part);
 }
 
 bool TooltipKeeper::eventFilter(QObject* o, QEvent* e) {
-    if ((e->type() == QEvent::Show || e->type() == QEvent::Resize || e->type() == QEvent::Move) && !m_fitting && o->isWidgetType()
-        && o->objectName() == QLatin1String("qtooltip_label"))
-        fit(static_cast<QWidget*>(o));
+    switch (e->type()) {
+    case QEvent::ToolTip:
+        if (o->isWidgetType()) {
+            auto* w = static_cast<QWidget*>(o);
+            const auto* help = static_cast<QHelpEvent*>(e);
+            QRect part;
+            if (const auto* menu = qobject_cast<QMenu*>(w)) part = menu->actionGeometry(menu->actionAt(help->pos()));
+            point(w, help->globalPos(), part);
+        }
+        break;
+    case QEvent::Polish:
+        if (o->isWidgetType() && o->inherits("QTipLabel")) dress(static_cast<QWidget*>(o));
+        break;
+    case QEvent::Show:
+    case QEvent::Resize:
+    case QEvent::Move:
+        if (!o->isWidgetType() || m_placing) break;
+        if (o->objectName() == QLatin1String("qtooltip_label")) {
+            m_tip = static_cast<QWidget*>(o);
+            place(m_tip);
+            if (e->type() == QEvent::Show) fadeIn(m_tip);
+        } else if (e->type() != QEvent::Show && m_tip && m_tip->isVisible() && g_tip.owner && o == g_tip.owner->window()) {
+            m_tip->hide();
+        }
+        break;
+    default: break;
+    }
     return false;
 }
 
-void TooltipKeeper::fit(QWidget* tip) {
+void TooltipKeeper::dress(QWidget* tip) {
+    if (!tip->testAttribute(Qt::WA_WState_Created)) tip->setAttribute(Qt::WA_TranslucentBackground);
+}
+
+void TooltipKeeper::place(QWidget* tip) {
     auto* label = qobject_cast<QLabel*>(tip);
     if (!label || !tip->isVisible()) return;
-    const QPoint cursor = QCursor::pos();
-    QWidget* under = QApplication::widgetAt(cursor);
-    QWidget* window = under && under != tip ? under->window() : QApplication::activeWindow();
-    if (!window || window == tip || !window->isVisible()) return;
-    const QRect area = window->frameGeometry().adjusted(4, 4, -4, -4);
-    if (area.width() < 80 || area.height() < 40) return;
-    QRect r = tip->geometry();
-    if (r.width() > area.width()) {
-        const bool wrapped = label->wordWrap();
+    const bool known = g_tip.owner && g_tip.owner->isVisible();
+    const QPoint pointer = known ? g_tip.pointer : QCursor::pos();
+    const QWidget* owner = known ? g_tip.owner.data() : QApplication::widgetAt(pointer);
+    if (owner == tip) owner = nullptr;
+    const QRect on = owner ? elementOf(owner, pointer, known ? g_tip.part : QRect(), kLow) : QRect(pointer - QPoint(4, 4), QSize(16, 24));
+    const QScreen* screen = QGuiApplication::screenAt(on.center());
+    if (!screen) screen = owner ? owner->screen() : tip->screen();
+    const QRect all = screen->availableGeometry().adjusted(2, 2, -2, -2);
+    const bool listed = qobject_cast<const QMenu*>(owner);
+    const QRect window = owner && !listed ? owner->window()->frameGeometry().adjusted(4, 4, -4, -4) & all : all;
+
+    const bool compact = inCompactWindow(owner);
+    const int most = std::min(all.width(), compact ? std::max(200, owner->window()->width() - 8) : int(kMaxWidth));
+    QSize size = tip->size();
+    if (size.width() > most) {
         label->setWordWrap(true);
-        const int h = label->heightForWidth(area.width());
-        if (h <= 0 || h > area.height()) { label->setWordWrap(wrapped); return; }
-        r.setSize(QSize(area.width(), h));
-        m_fitting = true;
-        tip->resize(r.size());
-        m_fitting = false;
+        const int h = label->heightForWidth(most);
+        if (h > 0) {
+            int narrow = compact ? most : most / 2, wide = most;
+            while (wide - narrow > 3) {
+                const int middle = (narrow + wide) / 2;
+                (label->heightForWidth(middle) > h ? narrow : wide) = middle;
+            }
+            size = QSize(wide, h);
+        }
     }
-    if (r.height() > area.height()) return;
-    m_fitting = true;
-    if (r.right() > area.right()) r.moveRight(area.right());
-    if (r.left() < area.left()) r.moveLeft(area.left());
-    if (r.bottom() > area.bottom()) {
-        const int aboveY = cursor.y() - 6 - r.height();
-        r.moveTop(aboveY >= area.top() ? aboveY : std::max(area.top(), area.bottom() - r.height()));
+
+    const auto within = [](int at, int length, int from, int to) { return std::clamp(at, from, std::max(from, to - length + 1)); };
+    QPoint at;
+    if (listed) {
+        const QRect menu = owner->frameGeometry();
+        const bool right = menu.right() + kGap + size.width() <= all.right();
+        at = QPoint(right ? menu.right() + kGap : menu.left() - kGap - size.width(), on.center().y() - size.height() / 2);
+        at = QPoint(within(at.x(), size.width(), all.left(), all.right()), within(at.y(), size.height(), all.top(), all.bottom()));
+    } else {
+        const QRect across = size.width() <= window.width() ? window : all;
+        const int middle = on.width() <= size.width() ? on.center().x() : std::clamp(pointer.x(), on.left() + size.width() / 2, on.right() - size.width() / 2);
+        at.setX(within(middle - size.width() / 2, size.width(), across.left(), across.right()));
+        const int below = on.bottom() + kGap, above = on.top() - kGap - size.height();
+        const auto fits = [&](int y, const QRect& area) { return y >= area.top() && y + size.height() - 1 <= area.bottom(); };
+        if (fits(below, window)) at.setY(below);
+        else if (fits(above, window)) at.setY(above);
+        else if (fits(below, all)) at.setY(below);
+        else if (fits(above, all)) at.setY(above);
+        else {
+            const bool right = on.right() + kGap + size.width() <= all.right();
+            at = QPoint(within(right ? on.right() + kGap : on.left() - kGap - size.width(), size.width(), all.left(), all.right()),
+                        within(on.center().y() - size.height() / 2, size.height(), all.top(), all.bottom()));
+        }
     }
-    if (r.top() < area.top()) r.moveTop(area.top());
-    if (r.topLeft() != tip->pos()) tip->move(r.topLeft());
-    m_fitting = false;
+    m_placing = true;
+    if (tip->size() != size) tip->resize(size);
+    if (tip->pos() != at) tip->move(at);
+    m_placing = false;
 }
 
 Toast::Toast(QWidget* parent, int kind, const QString& message, const QString& icon)
@@ -442,7 +582,7 @@ Toast::Toast(QWidget* parent, int kind, const QString& message, const QString& i
     if (m_icon.isEmpty()) m_icon = kind == Bus::Success ? "check" : kind == Bus::Error ? "x" : "info";
     const QFontMetrics fm(uiFont(13, QFont::Medium));
     const int room = parent ? std::max(100, parent->width() - 104) : 460;
-    setFixedSize(std::min({fm.horizontalAdvance(message), 460, room}) + 70 + 2 * Shadow, 44 + 2 * Shadow);
+    setFixedSize(std::min({fm.horizontalAdvance(message), 460, room}) + 54 + 2 * Shadow, 38 + 2 * Shadow);
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAccessibleName(message);
     auto* fx = new QGraphicsOpacityEffect(this);
@@ -465,22 +605,18 @@ void Toast::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     for (int i = Shadow; i > 0; i -= 2) {
         p.setBrush(withAlpha(Qt::black, t.dark ? 0.035 : 0.012));
-        p.drawRoundedRect(body.adjusted(-i, -i + 4, i, i + 4), 10 + i, 10 + i);
+        p.drawRoundedRect(body.adjusted(-i, -i + 4, i, i + 4), Corner::Card + i, Corner::Card + i);
     }
     const QColor tone = m_kind == Bus::Success ? t.success : m_kind == Bus::Warning ? t.warning
                       : m_kind == Bus::Error ? t.danger : t.text2;
-    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 10, t.menu,
+    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, t.menu,
                             m_kind == Bus::Info ? t.borderStrong : mix(t.borderStrong, tone, 0.35), Glass::Layer::Floating);
-    const QPointF c(body.left() + 23, body.center().y());
-    p.setPen(Qt::NoPen);
-    p.setBrush(withAlpha(tone, 0.14));
-    p.drawEllipse(c, 12, 12);
-    Icons::draw(p, m_icon, tone, c.x() - 8, c.y() - 8, 16, 1.9);
+    Icons::draw(p, m_icon, tone, body.left() + 13, body.center().y() - 8, 16, 2.0);
     p.setFont(uiFont(13, QFont::Medium));
     p.setPen(t.text);
     const QFontMetrics fm(p.font());
-    p.drawText(body.adjusted(48, 0, -14, 0), Qt::AlignVCenter,
-               fm.elidedText(m_message, Qt::ElideRight, int(body.width() - 62)));
+    p.drawText(body.adjusted(38, 0, -14, 0), Qt::AlignVCenter,
+               fm.elidedText(m_message, Qt::ElideRight, int(body.width() - 52)));
 }
 
 ToastHost::ToastHost(QWidget* parent) : QWidget(parent) {

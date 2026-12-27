@@ -34,6 +34,7 @@ struct FloaterKind {
     std::function<void(class FloaterWindow*, QVBoxLayout* body)> build;
     bool resizable = true;
     std::function<void(class FloaterWindow*, Menu& menu)> options;
+    bool classic = false;
 };
 
 class FloaterWindow : public QWidget {

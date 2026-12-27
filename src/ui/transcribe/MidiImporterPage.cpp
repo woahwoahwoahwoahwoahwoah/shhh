@@ -1,4 +1,5 @@
 #include "MidiImporterPage.h"
+#include "ImportHistory.h"
 #include "TranscribeWidgets.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
@@ -14,14 +15,11 @@
 #include "ui/library/LibraryWidgets.h"
 #include "ui/library/MidiImportDialog.h"
 
-#include <QDateTime>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QMimeData>
 #include <QStandardPaths>
@@ -32,8 +30,6 @@ using TranscribeUi::label;
 using TranscribeUi::DropZone;
 
 namespace {
-constexpr int kHistoryMax = 30;
-
 bool isMidiPath(const QString& path) {
     return path.endsWith(QLatin1String(".mid"), Qt::CaseInsensitive) || path.endsWith(QLatin1String(".midi"), Qt::CaseInsensitive);
 }
@@ -45,21 +41,6 @@ QString midiIn(const QMimeData* m) {
     return {};
 }
 
-void addSheetButtons(QHBoxLayout* row, QWidget* owner, const std::function<QString()>& sheet, bool small) {
-    auto* play = new Button(QStringLiteral("Play in Autoplayer"), "play", Button::Secondary, true);
-    auto* viewer = new Button(QStringLiteral("Visual Viewer"), "eye", Button::Secondary, true);
-    auto* sheets = new Button(QStringLiteral("Open in Sheets"), "sheets", Button::Secondary, true);
-    play->setToolTip(QStringLiteral("Load the sheet into the Autoplayer"));
-    viewer->setToolTip(QStringLiteral("See and edit its notes in the Visual Viewer"));
-    sheets->setToolTip(QStringLiteral("Open it in the Sheet Editor"));
-    QObject::connect(play, &QAbstractButton::clicked, owner, [owner, sheet] { Library::loadIntoAutoplayer(sheet(), owner); });
-    QObject::connect(viewer, &QAbstractButton::clicked, owner, [owner, sheet] { if (Library::loadIntoAutoplayer(sheet(), owner, false)) navigateTo("viewer"); });
-    QObject::connect(sheets, &QAbstractButton::clicked, owner, [sheet] { const QString id = sheet(); navigateTo("sheets"); emit Bus::instance().openSheet(id); });
-    if (small) { viewer->hide(); }
-    row->addWidget(play);
-    row->addWidget(viewer);
-    row->addWidget(sheets);
-}
 }
 
 MidiImporterPage::MidiImporterPage()
@@ -84,15 +65,15 @@ MidiImporterPage::MidiImporterPage()
 
     connect(&SheetStore::instance(), &SheetStore::changed, this, [this] {
         refreshResult();
-        if (isVisible()) rebuildHistory();
+        if (isVisible()) m_history->refresh();
     });
-    rebuildHistory();
+    m_history->refresh();
     showView(View::Start);
 }
 
 void MidiImporterPage::activated() {
     refreshResult();
-    rebuildHistory();
+    m_history->refresh();
 }
 
 QWidget* MidiImporterPage::buildStart() {
@@ -111,7 +92,7 @@ QWidget* MidiImporterPage::buildStart() {
         m_resultText->setObjectName("midiResultText");
         m_resultText->setTextFormat(Qt::RichText);
         row->addWidget(m_resultText, 1);
-        addSheetButtons(row, this, [this] { return m_lastSheet; }, false);
+        TranscribeUi::addSheetButtons(row, this, [this] { return m_lastSheet; });
         auto* close = new IconButton("x", QStringLiteral("Dismiss"), 28, 14);
         connect(close, &QAbstractButton::clicked, this, [this] { m_lastSheet.clear(); refreshResult(); });
         row->addWidget(close);
@@ -151,7 +132,7 @@ QWidget* MidiImporterPage::buildStart() {
         t->setAlignment(Qt::AlignCenter);
         z->addWidget(t);
         auto* s = label(QStringLiteral("A .mid or .midi file: any number of tracks, tempo changes and all. Choose the tracks to keep and how "
-                                       "chords are made; the sheet is shown before it's made, with the file's own timing, lengths and velocities."),
+                                       "chords are made. The sheet is shown before it's made, with the file's own timing, lengths and velocities."),
                         12, QFont::Normal, "2", true);
         s->setAlignment(Qt::AlignCenter);
         s->setMaximumWidth(620);
@@ -176,26 +157,16 @@ QWidget* MidiImporterPage::buildStart() {
 
     v->addWidget(buildSettings());
 
-    auto* history = new ::Panel("history", QStringLiteral("Imported here"), QStringLiteral("The sheets MIDI files became, to play or open again"));
-    history->setObjectName("midiHistory");
-    m_historyClear = new Button(QStringLiteral("Clear list"), "trash", Button::Ghost, true);
-    m_historyClear->setObjectName("midiHistoryClear");
-    m_historyClear->setToolTip(QStringLiteral("Empty this list. The sheets stay in your library"));
-    connect(m_historyClear, &QAbstractButton::clicked, this, [this] {
-        setHistory({});
-        rebuildHistory();
-        toast(QStringLiteral("Imported here is empty. Your sheets are still in your library"), "trash");
-    });
-    history->addHeaderWidget(m_historyClear);
-    m_historyList = new QVBoxLayout;
-    m_historyList->setSpacing(2);
-    history->body()->addLayout(m_historyList);
-    v->addWidget(history);
+    m_history = new ImportHistory({QStringLiteral("midi/history"), QStringLiteral("midiHistory"), QStringLiteral("Imported here"),
+                                   QStringLiteral("The sheets MIDI files became, to play or open again"),
+                                   QStringLiteral("Nothing imported here yet. The sheets MIDI files become are listed here, to play or open again. "
+                                                  "They are in your library too.")});
+    v->addWidget(m_history);
     return w;
 }
 
 QWidget* MidiImporterPage::buildSettings() {
-    auto* p = new ::Panel("settings", QStringLiteral("How files are read"), QStringLiteral("What every MIDI file starts with; change them for one file beside its preview"));
+    auto* p = new ::Panel("settings", QStringLiteral("How files are read"), QStringLiteral("What every MIDI file starts with. Change them for one file beside its preview"));
     p->setObjectName("midiSettings");
     QSettings& s = Paths::settings();
     const int oldWindow = s.value("midi/chordToleranceMs", 30).toInt();
@@ -207,7 +178,7 @@ QWidget* MidiImporterPage::buildSettings() {
     auto* chord = new ValueControl(0, 200, window, Midi::Options{}.chordToleranceMs, QStringLiteral(" ms"), 0, 100, 1);
     chord->setObjectName("midiDefaultChordWindow");
     connect(chord, &ValueControl::valueChanged, this, [](int ms) { Paths::settings().setValue("midi/chordWindowMs", ms); });
-    p->body()->addWidget(new ControlRow(QStringLiteral("Chord window"), QStringLiteral("Notes starting this close together become one [chord]; each key still plays at its own time."),
+    p->body()->addWidget(new ControlRow(QStringLiteral("Chord window"), QStringLiteral("Notes starting this close together become one [chord]. Each key still plays at its own time."),
                                         chord, Help{QStringLiteral("Small keeps fast passages as separate notes (32nd notes at 270 BPM are 14 ms apart)."),
                                                     QStringLiteral("0: only notes starting at the very same moment."), QStringLiteral("Larger: rolled chords become one."),
                                                     QStringLiteral("10 ms suits most files.")}));
@@ -281,15 +252,10 @@ void MidiImporterPage::closeFile() {
 
 void MidiImporterPage::imported(const QString& id, bool play) {
     m_lastSheet = id;
-    QJsonArray entries = history(), kept;
-    kept.append(QJsonObject{{"sheet", id}, {"file", m_lastFile}, {"at", QDateTime::currentDateTime().toString(Qt::ISODate)}});
-    for (const QJsonValue& e : entries)
-        if (e.toObject().value("sheet").toString() != id && kept.size() < kHistoryMax) kept.append(e);
-    setHistory(kept);
+    m_history->note(id, m_lastFile);
     m_import->clear();
     showView(View::Start);
     refreshResult();
-    rebuildHistory();
     if (play) {
         Autoplayer::instance().setMode(Autoplayer::Mode::Automatic);
         Library::loadIntoAutoplayer(id, this);
@@ -314,59 +280,7 @@ void MidiImporterPage::refreshResult() {
     m_result->show();
 }
 
-QJsonArray MidiImporterPage::history() const {
-    return QJsonDocument::fromJson(Paths::settings().value("midi/history").toString().toUtf8()).array();
-}
-
-void MidiImporterPage::setHistory(const QJsonArray& entries) {
-    Paths::settings().setValue("midi/history", QString::fromUtf8(QJsonDocument(entries).toJson(QJsonDocument::Compact)));
-}
-
-QStringList MidiImporterPage::historySheets() const {
-    QStringList out;
-    for (const QJsonValue& e : history()) {
-        const QString id = e.toObject().value("sheet").toString();
-        if (SheetStore::instance().find(id)) out << id;
-    }
-    return out;
-}
-
-void MidiImporterPage::rebuildHistory() {
-    Library::clearLayout(m_historyList);
-    int shown = 0;
-    for (const QJsonValue& v : history()) {
-        const QJsonObject o = v.toObject();
-        const QString id = o.value("sheet").toString();
-        const SheetEntry* e = SheetStore::instance().find(id);
-        if (!e) continue;
-        ++shown;
-        auto* row = new ResponsiveRow(560, 10);
-        row->setObjectName("midiHistoryRow");
-        auto* lead = new QWidget;
-        auto* h = new QHBoxLayout(lead);
-        h->setContentsMargins(4, 4, 0, 4);
-        h->setSpacing(10);
-        h->addWidget(new IconView("sheets", 15, "2"));
-        auto* t = new QVBoxLayout;
-        t->setSpacing(0);
-        t->addWidget(label(e->name, 13, QFont::Medium));
-        const QDateTime at = QDateTime::fromString(o.value("at").toString(), Qt::ISODate);
-        t->addWidget(label(QStringLiteral("%1 · %2 · %3").arg(o.value("file").toString(), Library::noteCount(*e), Library::relativeTime(at)), 11, QFont::Normal, "3"));
-        h->addLayout(t, 1);
-        row->box()->addWidget(lead, 1);
-        auto* buttons = new QWidget;
-        auto* bh = new QHBoxLayout(buttons);
-        bh->setContentsMargins(0, 0, 0, 0);
-        bh->setSpacing(10);
-        addSheetButtons(bh, this, [id] { return id; }, true);
-        row->addSide(buttons, 0, Qt::AlignVCenter, 29);
-        m_historyList->addWidget(row);
-    }
-    m_historyClear->setVisible(shown > 0);
-    if (!shown)
-        m_historyList->addWidget(label(QStringLiteral("Nothing imported here yet. The sheets MIDI files become are listed here, to play or open again; "
-                                                      "they're in your library too."), 12, QFont::Normal, "3", true));
-}
+QStringList MidiImporterPage::historySheets() const { return m_history->sheets(); }
 
 void MidiImporterPage::dragEnterEvent(QDragEnterEvent* e) {
     if (!midiIn(e->mimeData()).isEmpty()) {

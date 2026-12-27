@@ -159,7 +159,7 @@ void CheckPanel::setResults(const QVector<Suggestion>& all) {
     m_all = all;
     const int likely = int(std::count_if(all.begin(), all.end(), [](const Suggestion& s) { return s.likely; })), possible = int(all.size()) - likely;
     if (all.isEmpty())
-        m_summary->setText(first ? QStringLiteral("Nothing to suggest: what could be compared agrees with the notes. Worth a listen all the same; a check can't catch everything.")
+        m_summary->setText(first ? QStringLiteral("Nothing to suggest: what could be compared agrees with the notes. Worth a listen all the same. A check can't catch everything.")
                                  : QStringLiteral("All suggestions are dealt with."));
     else
         m_summary->setText(QStringLiteral("%1 suggestion%2: %3 likely, %4 possible. Nothing changes until you apply it.")

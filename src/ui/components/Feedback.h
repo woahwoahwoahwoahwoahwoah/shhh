@@ -13,13 +13,16 @@ class Menu : public QMenu {
     Q_OBJECT
 public:
     explicit Menu(QWidget* parent = nullptr);
+    bool compact() const { return m_compact; }
     QAction* add(const QString& text, const QString& icon = {}, const QString& shortcut = {},
                  std::function<void()> callback = {}, bool danger = false, bool reserveIcon = false);
     QAction* addChoice(const QString& title, const QString& description, bool current, std::function<void()> callback);
+    QAction* addCaption(const QString& text);
     QWidgetAction* addWidget(QWidget* w);
+    void settleIcons();
     void popupBelow(QWidget* anchor, bool alignRight = false);
-    static constexpr int kMaxRows = 14;
-    static constexpr int kMaxWidth = 340;
+    static constexpr int kMaxRows = 18, kCompactRows = 14;
+    static constexpr int kMaxWidth = 280, kCompactWidth = 340;
     bool scrolls() const;
     bool moreAbove() const;
     bool moreBelow() const;
@@ -37,6 +40,7 @@ private:
     void updateCap();
     void updateBands();
     void fit(QAction* a);
+    const bool m_compact;
     bool m_fitting = false;
     int scrollOffset() const;
     void scrollTo(int offset);
@@ -52,13 +56,19 @@ class TooltipKeeper : public QObject {
     Q_OBJECT
 public:
     static void install();
+    static void point(QWidget* owner, const QPoint& pointer, const QRect& part = {});
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
 private:
     using QObject::QObject;
-    void fit(QWidget* tip);
-    bool m_fitting = false;
+    static constexpr int kMaxWidth = 270, kLow = 64, kGap = 6;
+    void dress(QWidget* tip);
+    void place(QWidget* tip);
+    QPointer<QWidget> m_tip;
+    bool m_placing = false;
 };
+
+void showTip(QWidget* owner, const QPoint& pointer, const QString& text, const QRect& part = {});
 
 class Toast : public QWidget {
     Q_OBJECT

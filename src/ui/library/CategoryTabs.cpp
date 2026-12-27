@@ -35,7 +35,7 @@ void CategoryTab::paintEvent(QPaintEvent*) {
     if (!on && m_hover > 0) {
         p.setPen(Qt::NoPen);
         p.setBrush(withAlpha(t.text, 0.05 * m_hover));
-        p.drawRoundedRect(r, 6 * t.radius, 6 * t.radius);
+        p.drawRoundedRect(r, Corner::Thumb * t.radius, Corner::Thumb * t.radius);
     }
     const QString full = text();
     const int split = int(full.indexOf(QStringLiteral("  ")));
@@ -62,11 +62,9 @@ void CategoryTab::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(x, 0, countW, height()), Qt::AlignVCenter | Qt::AlignLeft, count);
     }
     if (on) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(t.accent);
-        p.drawRoundedRect(QRectF(8, height() - 2.5, width() - 16, 2.5), 1.25, 1.25);
+        p.fillRect(QRectF(0, height() - 2, width(), 2), t.accent);
     }
-    drawFocus(p, r, 6);
+    drawFocus(p, r, Corner::Thumb);
 }
 
 CategoryTabs::CategoryTabs(QWidget* parent) : QWidget(parent) {

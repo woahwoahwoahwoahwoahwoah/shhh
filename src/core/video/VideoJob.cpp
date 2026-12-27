@@ -140,7 +140,7 @@ void Job::work() {
             if (m_sound != Engine::Off) details.soundProblem = problem;
             set(Step::Listen, StageState::Done, QStringLiteral("No sound to go by (%1): the picture alone is read").arg(problem));
         } else if (m_sound == Engine::Off) {
-            set(Step::Listen, StageState::Done, QStringLiteral("For playing it and checking the notes; it isn't listened to"));
+            set(Step::Listen, StageState::Done, QStringLiteral("For playing it and checking the notes. It isn't listened to"));
         } else {
             if (m_sound == Engine::Advanced) sound = hearing.advanced;
             else { Settings usual; usual.lowest = kLowestMidi; usual.highest = kHighestMidi; sound.notes = findNotes(hearing.activations, usual).notes; }

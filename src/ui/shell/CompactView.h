@@ -17,6 +17,8 @@ class SliderField;
 class TabBar;
 class Toggle;
 
+class FocusKeeper;
+
 class CompactPage : public QWidget {
     Q_OBJECT
 public:
@@ -30,8 +32,6 @@ protected:
         QWidget::showEvent(e);
         refresh();
     }
-public:
-    virtual bool keepsFocusAway(const QPoint& at) const { Q_UNUSED(at); return false; }
 private:
     QString m_key, m_title;
 };
@@ -41,7 +41,6 @@ class CompactView : public CompactPage {
 public:
     explicit CompactView(QWidget* parent = nullptr);
     void refresh() override;
-    bool keepsFocusAway(const QPoint& at) const override;
 private:
     void refreshSheets();
     void refreshMore();
@@ -49,7 +48,6 @@ private:
     QWidget* buildPlayback();
     QWidget* buildMidi();
     ::Panel* section(const QString& key, const QString& title, const QString& description, QWidget* content);
-    QWidget* m_player;
     QLabel* m_title;
     QLabel* m_detail;
     Dropdown* m_sheets;
@@ -98,6 +96,7 @@ public:
     void showLastPage();
     bool showPage(const QString& key);
     CompactPage* page() const;
+    FocusKeeper* keeper() const { return m_keeper; }
     bool pinned() const { return m_pinned; }
     void setPinned(bool on);
     void present(const QRect& from = {}, bool animate = false);
@@ -127,6 +126,7 @@ private:
     TabBar* m_tabs = nullptr;
     QStackedWidget* m_pages;
     CompactView* m_view;
+    FocusKeeper* m_keeper;
     IconButton* m_pin;
     QPoint m_dragOffset;
     QWidget* m_grip;

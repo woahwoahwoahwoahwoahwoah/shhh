@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(shhh VERSION 0.7.2 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
+project(shhh VERSION 0.8.0 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,7 +47,7 @@ target_link_libraries(shhh_lib PUBLIC shhh_video_engine)
 target_include_directories(shhh_lib SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/onnxruntime-1.32.0/include")
 if(WIN32)
     target_compile_definitions(shhh_lib PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(shhh_lib PUBLIC user32 advapi32 dwmapi runtimeobject shcore shlwapi winmm mfplat mfreadwrite mfuuid ole32 winhttp)
+    target_link_libraries(shhh_lib PUBLIC user32 advapi32 dwmapi runtimeobject shcore shlwapi winmm mfplat mfreadwrite mfuuid ole32 winhttp version)
 endif()
 if(MSVC)
     target_compile_options(shhh_lib PRIVATE /W4 /permissive-)
@@ -141,9 +141,11 @@ if(WIN32 AND SHHH_RELEASE)
         COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:shhh>" "${SHHH_RELEASE_DIR}/shhh.exe"
         COMMAND "${WINDEPLOYQT_REL}" --dir "${SHHH_RELEASE_DIR}" --no-translations --no-system-d3d-compiler --no-opengl-sw
                 --skip-plugin-types tls,networkinformation,generic --compiler-runtime "${SHHH_RELEASE_DIR}/shhh.exe"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/LICENSE" "${SHHH_RELEASE_DIR}/LICENSE.txt"
         ${_engine_commands}
+        COMMAND "${CMAKE_COMMAND}" "-DFOLDER=${SHHH_RELEASE_DIR}" "-DVERSION=${PROJECT_VERSION}" -P "${CMAKE_SOURCE_DIR}/cmake/list_release.cmake"
         COMMAND "${CMAKE_COMMAND}" -E chdir "${CMAKE_BINARY_DIR}/dist" "${CMAKE_COMMAND}" -E tar cf "${SHHH_RELEASE_ZIP}" --format=zip "${SHHH_RELEASE_NAME}"
-        DEPENDS shhh "${SHHH_AUDIVERIS}/NOTICE.txt" "${SHHH_BASIC_PITCH}/NOTICE.txt" "${CMAKE_SOURCE_DIR}/cmake/NOTICE-engines.txt"
+        DEPENDS shhh "${SHHH_AUDIVERIS}/NOTICE.txt" "${SHHH_BASIC_PITCH}/NOTICE.txt" "${CMAKE_SOURCE_DIR}/cmake/NOTICE-engines.txt" "${CMAKE_SOURCE_DIR}/cmake/list_release.cmake"
         COMMENT "Making the release in build/dist"
         VERBATIM)
     add_custom_target(shhh_release ALL DEPENDS "${SHHH_RELEASE_ZIP}")

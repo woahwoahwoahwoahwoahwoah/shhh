@@ -256,6 +256,7 @@ QWidget* TranscribePage::buildStart() {
     v->addWidget(buildSettings());
 
     m_historyPanel = new ::Panel("history", QStringLiteral("Transcriptions"), QStringLiteral("Open one to check it, export it or make it a sheet"));
+    m_historyPanel->setAiry();
     auto* import = new Button(QStringLiteral("Import data…"), "download", Button::Ghost, true);
     import->setToolTip(QStringLiteral("Open transcription data saved from shhh (.shhhtranscription) to keep checking it"));
     connect(import, &QAbstractButton::clicked, this, [this] {
@@ -299,23 +300,23 @@ QWidget* TranscribePage::buildSettings() {
     rec->setObjectName("transcribeRecognition");
     {
         auto* detail = new Dropdown({"Auto", "Standard", "Fine"}, m_settings.detail == 400 ? "Fine" : m_settings.detail == 300 ? "Standard" : "Auto");
-        detail->setDescriptions({"300 dpi for ordinary print; small print is read finer (up to 450 dpi), very large print coarser",
+        detail->setDescriptions({"300 dpi for ordinary print. Small print is read finer (up to 450 dpi), very large print coarser",
                                  "Always 300 dpi: what the recognizer is tuned for",
                                  "Always 400 dpi: for small print, a little slower"});
         connect(detail, &Dropdown::changed, this, [this, save](const QString& c) { m_settings.detail = c == "Fine" ? 400 : c == "Standard" ? 300 : 0; save(); });
         rec->body()->addWidget(new ControlRow(QStringLiteral("Reading detail"), QStringLiteral("How finely pages are drawn for the recognizer"), detail,
             Help{QStringLiteral("The resolution each page is drawn at before its music is read."),
                  QStringLiteral("Standard: 300 dots per inch, right for most printed music."),
-                 QStringLiteral("Fine: 400 dots per inch, for small print; slower, and no better (sometimes worse) for ordinary print."),
+                 QStringLiteral("Fine: 400 dots per inch, for small print. Slower, and no better (sometimes worse) for ordinary print."),
                  QStringLiteral("Auto measures the staff lines and picks the resolution for you.")}));
         const int scansIndex = int(m_settings.scans);
         auto* scans = new Dropdown({"When needed", "Always", "Never"}, QStringList{"When needed", "Always", "Never"}.value(scansIndex));
-        scans->setDescriptions({"Pages that look scanned or photographed are straightened and cleaned; clean digital pages are left as they are",
+        scans->setDescriptions({"Pages that look scanned or photographed are straightened and cleaned. Clean digital pages are left as they are",
                                 "Every page is straightened and cleaned",
                                 "Pages are read exactly as they are"});
         connect(scans, &Dropdown::changed, this, [this, save, scans] { m_settings.scans = Settings::Scans(scans->currentIndex()); save(); });
         rec->body()->addWidget(new ControlRow(QStringLiteral("Scanned pages"), QStringLiteral("Straighten tilted pages, whiten dark edges, lift faint print, remove specks"), scans,
-            Help{QStringLiteral("Scans often come out turned, gray, faint or specked; the recognizer reads them better cleaned up."),
+            Help{QStringLiteral("Scans often come out turned, gray, faint or specked. The recognizer reads them better cleaned up."),
                  QStringLiteral("Never: pages are read as they are."),
                  QStringLiteral("Always: every page is cleaned, even ones that don't need it."),
                  QStringLiteral("The original PDF is never changed: the cleaned pages are only for reading.")}));
@@ -433,7 +434,7 @@ QWidget* TranscribePage::buildSettings() {
         auto* saveMidi = new Toggle(m_settings.saveMidi);
         connect(saveMidi, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.saveMidi = on; save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Save a MIDI file"), QStringLiteral("Each transcription also as a .mid file, named after the piece"), saveMidi,
-            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the transcription; export it from there when you want it."), {}, {}}));
+            Help{QStringLiteral("After reading, a copy of the MIDI is saved in the folder below."), QStringLiteral("Off: the MIDI stays with the transcription. Export it from there when you want it."), {}, {}}));
         auto* folderRow = new QWidget;
         auto* fh = new QHBoxLayout(folderRow);
         fh->setContentsMargins(0, 0, 0, 0);
@@ -462,7 +463,7 @@ QWidget* TranscribePage::buildSettings() {
         auto* pedal = new Toggle(m_settings.pedal);
         connect(pedal, &QAbstractButton::toggled, this, [this, save](bool on) { m_settings.pedal = on; save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Sustain pedal"), QStringLiteral("Pedal marks read on the page go into the MIDI"), pedal,
-            Help{QStringLiteral("Ped. and its release, as the sustain pedal (controller 64)."), QStringLiteral("Off: no pedal; notes end when written."), {}, {}}));
+            Help{QStringLiteral("Ped. and its release, as the sustain pedal (controller 64)."), QStringLiteral("Off: no pedal. Notes end when written."), {}, {}}));
         auto* keys = KeyRange::make(m_settings.keys);
         connect(keys, &Dropdown::changed, this, [this, save, keys] { m_settings.keys = KeyRange::chosen(keys); save(); });
         out->body()->addWidget(new ControlRow(QStringLiteral("Keys to import"), KeyRange::summary(), keys,
@@ -951,7 +952,7 @@ QWidget* TranscribePage::buildReview() {
         nv->setSpacing(8);
         nv->addWidget(label(QStringLiteral("Check the notes"), 14, QFont::DemiBold));
         nv->addWidget(label(QStringLiteral("Click a note on the page or on the timeline below to see what was read and correct it. "
-                                           "Amber notes are worth a look; red ones are probably wrong."), 12, QFont::Normal, "2", true));
+                                           "Amber notes are worth a look. Red ones are probably wrong."), 12, QFont::Normal, "2", true));
         m_toCheck = label({}, 12, QFont::DemiBold, "2");
         nv->addWidget(m_toCheck);
         auto* next = new Button(QStringLiteral("Next to check"), "chevron-right", Button::Primary, true);
@@ -1039,7 +1040,7 @@ QWidget* TranscribePage::buildReview() {
         rowLabel(QStringLiteral("Staff"));
         m_noteStaff = new SegmentedControl({"Upper", "Lower"}, 0);
         m_noteStaff->setAccessibleName(QStringLiteral("Staff"));
-        m_noteStaff->setToolTip(QStringLiteral("The staff it belongs to; its hand follows (upper: right, lower: left)"));
+        m_noteStaff->setToolTip(QStringLiteral("The staff it belongs to. Its hand follows (upper: right, lower: left)"));
         connect(m_noteStaff, &SegmentedControl::changed, this, [this](int i) {
             if (m_building) return;
             const int id = m_selected;
@@ -1111,7 +1112,7 @@ QWidget* TranscribePage::buildReview() {
 
     m_check = new CheckPanel(QStringLiteral("pdf"),
         QStringLiteral("Compares the notes with what the reading left unused: note heads that didn't fit, what's printed in one column, the dot or triplet that "
-                       "makes a measure add up, and the same passage elsewhere in the piece. It only suggests; you decide."));
+                       "makes a measure add up, and the same passage elsewhere in the piece. It only suggests. You decide."));
     m_check->setAutomatic(Paths::settings().value("transcribe/autoCheck", false).toBool());
     connect(m_check, &CheckPanel::automaticChanged, this, [](bool on) { Paths::settings().setValue("transcribe/autoCheck", on); });
     connect(m_check, &CheckPanel::check, this, [this] { QString err; if (!checkNotes(&err)) m_check->setProblem(err); });
@@ -1313,7 +1314,7 @@ void TranscribePage::deleteDoubtful() {
     if (!Library::confirm(this, QStringLiteral("Delete doubtful notes"),
                           QStringLiteral("Delete the %1 doubtful note%2?").arg(doubtful).arg(doubtful == 1 ? "" : "s"),
                           QStringLiteral("Only notes marked doubtful (red) go%1. Undo brings them back.")
-                              .arg(checked ? QStringLiteral("; the %1 you checked, changed or added stay").arg(checked) : QString()),
+                              .arg(checked ? QStringLiteral(", and the %1 you checked, changed or added stay").arg(checked) : QString()),
                           QStringLiteral("Delete them")))
         return;
     const int before = int(m_score.notes.size());
@@ -1519,13 +1520,7 @@ void TranscribePage::listen(bool on) {
     m_listen->setIconName("stop");
 }
 
-double TranscribePage::writtenAt(double seconds) const {
-    const Frac q = m_performance.at(seconds);
-    const int k = m_performance.occurrenceAt(q);
-    if (k < 0 || k >= m_performance.order.size()) return -1;
-    const int m = m_performance.order[k];
-    return (m_score.measureStart(m) + (q - m_performance.orderStart[k])).value();
-}
+double TranscribePage::writtenAt(double seconds) const { return writtenQuarters(m_score, m_performance, seconds); }
 
 void TranscribePage::refreshReview() {
     m_title->setText(m_score.title.isEmpty() ? m_record.title : m_score.title);

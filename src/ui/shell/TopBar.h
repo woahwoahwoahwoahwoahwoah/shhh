@@ -3,6 +3,7 @@
 
 class IconButton;
 class Avatar;
+class UpdateButton;
 
 class TopBar : public QWidget {
     Q_OBJECT
@@ -22,6 +23,7 @@ private:
     QWidget* m_left;
     QWidget* m_right;
     QWidget* m_search;
+    UpdateButton* m_update;
     IconButton* m_recent;
     IconButton* m_layouts;
     IconButton* m_pin;

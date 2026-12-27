@@ -426,9 +426,12 @@ public:
     QString keyName() const { return m_name; }
     void setCombos(bool on) { m_combos = on; }
     void setBrief(bool on) { m_brief = on; update(); }
+    void setSlim(bool on) { m_slim = on; updateGeometry(); update(); }
+    void setHeld(bool on) { if (on != m_held) { m_held = on; update(); } }
+    bool held() const { return m_held; }
     bool recording() const { return m_recording; }
     void startRecording() { setRecording(true); }
-    QSize sizeHint() const override { return {150, 32}; }
+    QSize sizeHint() const override { return {m_slim ? 126 : 150, 32}; }
 signals:
     void recorded(quint32 vk);
     void recordedKeys(const QKeySequence& keys);
@@ -445,6 +448,8 @@ private:
     QString m_name;
     bool m_clearable;
     bool m_brief = false;
+    bool m_slim = false;
+    bool m_held = false;
     bool m_combos = false;
     bool m_recording = false;
     Qt::KeyboardModifiers m_live;
@@ -460,6 +465,8 @@ QLabel* makeLabel(const QString& text, int px = 13, QFont::Weight w = QFont::Nor
                   bool wrap = false, bool display = false, double spacing = 0.0);
 
 void roundRect(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& border = QColor());
+void faderCap(QPainter& p, const QRectF& cap, bool focused);
+void keyCap(QPainter& p, const QRectF& r, const QColor& face = QColor());
 QColor controlFill(const QColor& c, const QWidget* w);
 void buttonBody(QPainter& p, const QRectF& r, double radius, const QColor& fill, const QColor& line, double hover, const QColor& ink = QColor());
 void fieldBody(QPainter& p, const QRectF& r, double radius, const QWidget* w, double hover, const QColor& line = QColor());

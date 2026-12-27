@@ -1,6 +1,7 @@
 #pragma once
 #include "core/transcribe/Job.h"
 
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QTimer>
 #include <QWidget>
@@ -9,6 +10,7 @@
 namespace TranscribeUi {
 
 QLabel* label(const QString& text, int px = 13, QFont::Weight weight = QFont::Normal, const char* tone = nullptr, bool wrap = false);
+void addSheetButtons(QHBoxLayout* row, QWidget* owner, const std::function<QString()>& sheet, bool brief = false);
 
 class ClickLabel : public QLabel {
 public:

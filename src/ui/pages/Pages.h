@@ -49,6 +49,7 @@ class SheetDocument;
 class SheetPitchButton;
 class NumberField;
 class SheetItem;
+class ScoreSearch;
 struct RecoveryDraft;
 struct ImportResult;
 struct NoteOverride;
@@ -162,6 +163,8 @@ public:
 
     bool fullView() const { return m_full; }
     void setFullView(bool full);
+    int fullHeight() const;
+    void setFullHeight(int px, bool keep = true);
     bool editing() const { return m_editing; }
     bool editorDirty() const;
     void openEditor();
@@ -200,7 +203,6 @@ private:
     void marksMayChange();
     OctaveMarks::Context m_octave;
     void setViewerHeight(double h);
-    int fullHeight() const;
     void noteMenu(int index, const QPoint& globalPos);
     void stashRecovery();
     void scheduleMenu();
@@ -227,6 +229,8 @@ private:
     QWidget* m_viewer;
     EventStrip* m_strip;
     SheetEditor* m_fullView;
+    QWidget* m_fullEdge = nullptr;
+    int m_fullWant = 0;
     Tween* m_viewerTween;
     double m_viewerHeight = 0;
     double m_animFrom = 0, m_animTo = 0;
@@ -281,8 +285,12 @@ class LibraryPage : public Page {
     Q_OBJECT
 public:
     enum Tab { AllTab, FavoritesTab, RecentTab, MineTab, SourcesTab };
+    enum Part { Community, Scores };
     LibraryPage();
     void activated() override;
+    void setPart(int part);
+    int part() const;
+    ScoreSearch* scores();
     void setQuery(const QString& q);
     void setTab(int tab);
     int tab() const;
@@ -317,6 +325,9 @@ public:
 protected:
     void resizeEvent(QResizeEvent* e) override;
 private:
+    void buildParts();
+    void showPart();
+    void offerScores();
     void fitTabs();
     QWidget* card(int index, bool grid);
     QWidget* sourceRow(int index);
@@ -331,6 +342,11 @@ private:
     bool playSheet(const QString& sheet, const std::shared_ptr<Away>& away);
     std::shared_ptr<Away> m_away;
     Pager* m_pager = nullptr;
+    TabBar* m_parts;
+    QWidget* m_community;
+    ScoreSearch* m_scores = nullptr;
+    Button* m_addSource;
+    Button* m_emptyScores;
     QWidget* m_chips;
     QVector<QAbstractButton*> m_chipButtons;
     QLineEdit* m_search;

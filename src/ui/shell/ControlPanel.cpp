@@ -84,14 +84,14 @@ protected:
         begin(p);
         const Palette& t = Theme::p();
         const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
-        if (m_open) buttonBody(p, r, 9, withAlpha(t.accent, 0.16), QColor(Qt::transparent), 0);
+        if (m_open) buttonBody(p, r, Corner::Button, withAlpha(t.accent, 0.16), QColor(Qt::transparent), 0);
         if (m_hover > 0.01) {
             p.save();
             p.setOpacity(p.opacity() * m_hover);
-            buttonBody(p, r, 9, withAlpha(t.hover, isDown() ? 1.0 : 0.85), QColor(Qt::transparent), m_hover);
+            buttonBody(p, r, Corner::Button, withAlpha(t.hover, isDown() ? 1.0 : 0.85), QColor(Qt::transparent), m_hover);
             p.restore();
         }
-        drawFocus(p, r, 9);
+        drawFocus(p, r, Corner::Button);
         const QColor ink = m_open ? t.accent : mix(t.text2, t.text, m_hover);
         if (m_compact) {
             Icons::draw(p, m_icon, ink, r.center().x() - 9, r.center().y() - 9, 18);
@@ -125,7 +125,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        roundRect(p, QRectF(rect()), 11, withAlpha(t.text, t.dark ? 0.045 : 0.04));
+        roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, withAlpha(t.bg, t.dark ? 0.55 : 0.6), t.border);
     }
 };
 }
@@ -234,7 +234,7 @@ ControlPanel::ControlPanel(QWidget* anchor) : QWidget(anchor ? anchor->window() 
             if (sheets.isEmpty()) m.add(QStringLiteral("No sheets yet"), "sheets", {}, {});
             m.addSeparator();
             m.add(QStringLiteral("All sheets…"), "sheets", {}, [this] { act([] { navigateTo("sheets"); }); });
-            m.setMinimumWidth(280);
+            m.setMinimumWidth(230);
             m.popupBelow(load);
         });
         static_cast<QVBoxLayout*>(s->layout())->addWidget(well);
@@ -427,7 +427,7 @@ QWidget* ControlPanel::section(const QString& title, QWidget* trailing) {
     v->setSpacing(6);
     auto* head = new QHBoxLayout;
     head->setContentsMargins(2, 0, 0, 0);
-    auto* label = makeLabel(title.toUpper(), 10, QFont::DemiBold, "3", false, false, 1.0);
+    auto* label = makeLabel(title, 12, QFont::DemiBold, "1");
     head->addWidget(label, 1, Qt::AlignVCenter);
     if (trailing) head->addWidget(trailing, 0, Qt::AlignVCenter);
     v->addLayout(head);
@@ -512,9 +512,9 @@ void ControlPanel::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     for (int i = kShadow; i > 0; i -= 2) {
         p.setBrush(withAlpha(Qt::black, (t.dark ? 0.045 : 0.018)));
-        p.drawRoundedRect(body.adjusted(-i / 2.0, -i / 4.0, i / 2.0, i * 0.8), 14 + i / 2.0, 14 + i / 2.0);
+        p.drawRoundedRect(body.adjusted(-i / 2.0, -i / 4.0, i / 2.0, i * 0.8), Corner::Popover + i / 2.0, Corner::Popover + i / 2.0);
     }
-    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), 14, t.menu, withAlpha(t.borderStrong, 0.7), Glass::Layer::Floating);
+    Glass::instance().paint(p, this, body.adjusted(0.5, 0.5, -0.5, -0.5), Corner::Popover, t.menu, withAlpha(t.borderStrong, 0.7), Glass::Layer::Floating);
 }
 
 bool ControlPanel::eventFilter(QObject* o, QEvent* e) {

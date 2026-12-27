@@ -38,7 +38,7 @@ Autoplayer::~Autoplayer() {
         m_engine->midiDown.clear();
         m_engine->running = m_engine->fast = false;
         PlaybackThread::instance().cancel(PlaybackThread::Program);
-        m_engine->silence();
+        m_engine->close();
         PlaybackThread::instance().cancel(PlaybackThread::Release);
     });
 }
@@ -1307,6 +1307,7 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
     const bool repeatKey = p.isBound(Action::Repeat, vk), previousKey = p.isBound(Action::Previous, vk);
     if (!pauseKey && !trigger && !restartKey && !repeatKey && !previousKey) {
         const bool counted = !repeat && m_state == State::Active && listensToKeys() && targetFocused() && notePress(vk, mods, at);
+        if (!counted && !repeat && listensToKeys() && Keys::isNoteKey(vk) && Windows::foregroundIsSelf() && stepAside) stepAside();
         if (!counted && !repeat) sendOn(vk);
         return;
     }
@@ -1314,8 +1315,10 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
     m_held.insert(vk);
     const bool pausesMidi = pauseKey && midiFree() && !(typingHere && typingHere());
     if (!targetFocused() && !pausesMidi) {
+        const bool own = Windows::foregroundIsSelf();
+        if (own && typingHere && typingHere()) return;
+        if (own && stepAside && stepAside()) return;
         if (!trigger || m_state != State::Active || m_mode != Mode::Manual) return;
-        if (Windows::foregroundIsSelf() && typingHere && typingHere()) return;
         emit notice(Windows::foregroundIsSelf()
                         ? QStringLiteral("Switch to your piano game, then press %1").arg(Keys::name(vk))
                         : QStringLiteral("Ignored: %1 isn't the focused window").arg(p.targetExe()));
@@ -1383,7 +1386,7 @@ void Autoplayer::keyPressed(quint32 vk, bool repeat, quint32 mods, qint64 at) {
         advance();
         if (p.repeatsOnHold(vk)) startHold(vk, p.keyRepeater().hold == KeyRepeater::Hold::SameNote, at);
     } else if (repeatKey) {
-        if (m_lastPlayed < 0) { emit notice(QStringLiteral("Play a note first; the repeat key strikes it again")); return; }
+        if (m_lastPlayed < 0) { emit notice(QStringLiteral("Play a note first. The repeat key strikes it again")); return; }
         repeatCurrent();
         const KeyRepeater& r = p.keyRepeater();
         if (r.enabled && r.bracket) startHold(vk, true, at);

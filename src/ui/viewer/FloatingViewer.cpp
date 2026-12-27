@@ -20,7 +20,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QTimer>
-#include <QToolTip>
 #include <QUuid>
 #include <algorithm>
 
@@ -168,9 +167,10 @@ protected:
     }
     void mouseMoveEvent(QMouseEvent* e) override {
         int hit = -1;
-        for (const auto& [r, i] : m_hits) if (r.contains(e->position())) hit = i;
+        QRect chip;
+        for (const auto& [r, i] : m_hits) if (r.contains(e->position())) { hit = i; chip = r.toAlignedRect(); }
         setCursor(hit >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
-        if (hit >= 0) QToolTip::showText(e->globalPosition().toPoint(), QStringLiteral("Note %1: click to play from here").arg(hit + 1), this);
+        if (hit >= 0) showTip(this, e->globalPosition().toPoint(), QStringLiteral("Note %1: click to play from here").arg(hit + 1), chip);
     }
     void mouseReleaseEvent(QMouseEvent* e) override {
         for (const auto& [r, i] : m_hits) if (r.contains(e->position())) { Autoplayer::instance().seek(i); return; }
@@ -295,6 +295,7 @@ void VisualViewerPane::rebuild() {
         auto* mode = new Button(ap.automatic() ? "Auto" : ap.natural() ? "Natural" : "Manual",
                                 ap.automatic() ? "play" : ap.natural() ? "piano" : "keyboard", Button::Ghost, true);
         mode->setFocusPolicy(Qt::NoFocus);
+        mode->setAccessibleName("Playback mode");
         mode->setToolTip("Switch playback mode: Automatic, Manual, Natural");
         connect(mode, &QAbstractButton::clicked, this, [] {
             auto& a = Autoplayer::instance();

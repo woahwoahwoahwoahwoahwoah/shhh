@@ -67,7 +67,7 @@ void VelocityCurve::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
     const QRectF r = plot();
-    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, withAlpha(t.raised, 0.6), t.border);
+    roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Group, withAlpha(t.bg, t.dark ? 0.6 : 0.4), t.border);
     p.setFont(uiFont(10));
     for (const int v : {32, 64, 96, 127}) {
         const double y = r.bottom() - (v - 1) / 126.0 * r.height();
@@ -189,7 +189,7 @@ VelocityCurveDialog::VelocityCurveDialog(const QVector<Point>& points, bool smoo
     v->addWidget(makeLabel(QStringLiteral("Velocity curve"), 18, QFont::DemiBold, "1", false, true));
     v->addWidget(makeLabel(QStringLiteral("How hard the notes play, from the start of the sheet to its end (or through every so many notes, "
                                           "when the curve repeats). Higher is louder: 1 is the softest, 127 the hardest. Start from a preset "
-                                          "or drag a point; double-click to add one, right-click a point to remove it."),
+                                          "or drag a point. Double-click to add one, right-click a point to remove it."),
                            12, QFont::Normal, "3", true));
     v->addSpacing(2);
     auto* tools = new QHBoxLayout;
@@ -568,8 +568,8 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
             QGridLayout* g = page();
             wide(g);
             m_step = field(126, m_shown.randomStep, byDefault.randomStep, "velocityStep",
-                           QStringLiteral("The most a note's velocity differs from the note before it: small, and it wanders gently; "
-                                          "large, and notes can be far apart"));
+                           QStringLiteral("The most a note's velocity differs from the note before it: small, and it wanders gently. "
+                                          "Large, and notes can be far apart"));
             g->addWidget(fieldName(QStringLiteral("Most change per note")), 0, 0);
             g->addWidget(m_step, 0, 1);
             connect(m_step, &SliderField::valueChanged, this, [this](int n) {
@@ -639,7 +639,7 @@ VelocityPanel::VelocityPanel(Part part, QWidget* parent) : QWidget(parent), m_pa
                    QStringLiteral("How much a change of speed changes the velocity: strong, and a little faster is already a lot louder"),
                    &Velocity::Settings::speedSensitivity);
             slider(m_response, "velocityResponse", QStringLiteral("Response speed"), QStringLiteral("Slow"), QStringLiteral("Quick"),
-                   QStringLiteral("How fast the velocity follows the speed: quick, and the next note is already there; slow, and it moves over several notes"),
+                   QStringLiteral("How fast the velocity follows the speed: quick, and the next note is already there. Slow, and it moves over several notes"),
                    &Velocity::Settings::speedResponse);
             slider(m_smoothing, "velocitySmoothing", QStringLiteral("Smoothing"), QStringLiteral("None"), QStringLiteral("Much"),
                    QStringLiteral("How many notes the speed is measured over: much, and one quick or slow note hardly counts"),

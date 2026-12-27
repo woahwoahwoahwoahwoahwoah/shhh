@@ -125,6 +125,7 @@ public:
     int resumeGraceMs = 400;
     std::function<bool()> testTargetFocused;
     std::function<bool()> typingHere;
+    std::function<bool()> stepAside;
 
     enum class NoteStatus : quint8 { Pending, Correct, Wrong, Assisted, Skipped };
     NoteStatus noteStatus(int index) const;
