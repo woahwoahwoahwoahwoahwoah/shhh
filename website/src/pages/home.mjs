@@ -152,6 +152,6 @@ export const page = {
   path: '',
   kind: 'home',
   title: 'shhh: the virtual piano autoplayer for Windows',
-  description: 'shhh plays piano sheets in Roblox and other piano games, follows you when you play yourself, and writes new sheets from MIDI files, scores, recordings and videos. Free and open source.',
+  description: 'shhh plays piano sheets in Roblox and other universal piano games, follows you when you play yourself, and writes new sheets from MIDI files, scores, recordings and videos. Free and open source.',
   body: opening + ways + tour + bring + punctual + windows + looks + end
 }
