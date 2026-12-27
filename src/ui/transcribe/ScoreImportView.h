@@ -9,6 +9,7 @@
 class QLabel;
 class QLineEdit;
 class QStackedWidget;
+class BriefRow;
 class Button;
 class Card;
 class CheckBox;
@@ -61,7 +62,9 @@ public:
     explicit ScoreImportView(QWidget* parent = nullptr);
     ~ScoreImportView() override;
 
+    static Transcribe::ScoreRequest defaultRequest();
     void open(const Source& source);
+    void openLink(const QString& url);
     void clear();
     bool busy() const { return m_job.running(); }
     bool ready() const;
@@ -88,6 +91,8 @@ private:
     void refresh();
     void refreshParts();
     void refreshText();
+    void begin(const Source& source, Transcribe::ScoreRequest request);
+    bool fromLink() const { return !m_job.request().libreScoreInput.isEmpty(); }
     void showTime(double seconds);
     Transcribe::Performance heard() const;
 
@@ -116,6 +121,7 @@ private:
     QWidget* m_partList;
     QVector<CheckBox*> m_partBoxes;
     QLineEdit* m_name;
+    BriefRow* m_repeats;
     NumberField* m_transpose;
     QLabel* m_notes;
     Button* m_close;

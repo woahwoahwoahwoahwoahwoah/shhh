@@ -77,7 +77,6 @@ bool parse(const QByteArray& data, File* out, QString* error) {
     if (f.format > 2) return fail(QStringLiteral("Unknown MIDI format %1").arg(f.format));
     if (f.format == 2) f.warnings << QStringLiteral("Format 2 (independent patterns): tracks are read as if played together");
     int sysex = 0, controllers = 0, bends = 0, unclosed = 0, unknownChunks = 0;
-    QHash<int, int> programs;
     for (int t = 0; t < trackCount && r.pos + 8 <= data.size(); ++t) {
         const QByteArray id = data.mid(r.pos, 4);
         r.pos += 4;
@@ -108,12 +107,21 @@ bool parse(const QByteArray& data, File* out, QString* error) {
                 if (!tr.ok || qsizetype(n) > tr.end - tr.pos) return fail(QStringLiteral("Track %1 is cut short").arg(t + 1));
                 const QByteArray payload = data.mid(tr.pos, n);
                 tr.pos += n;
-                if (type == 0x03 && track.name.isEmpty()) track.name = QString::fromLatin1(payload).simplified();
+                if ((type == 0x01 || type == 0x02) && n <= 2048) {
+                    const QString text = (payload.isValidUtf8() ? QString::fromUtf8(payload) : QString::fromLatin1(payload)).simplified();
+                    if (type == 0x02 && f.credit.isEmpty()) f.credit = text;
+                    if (f.author.isEmpty() && (text.startsWith("Composer:", Qt::CaseInsensitive) || text.startsWith("Author:", Qt::CaseInsensitive)))
+                        f.author = text.section(':', 1).trimmed();
+                } else if (type == 0x03 && track.name.isEmpty()) track.name = QString::fromLatin1(payload).simplified();
                 else if (type == 0x51 && n == 3)
                     f.tempos.push_back({tick, (quint8(payload[0]) << 16) | (quint8(payload[1]) << 8) | quint8(payload[2])});
-                else if (type == 0x58 && n >= 2 && f.timeSigNumerator == 4 && f.timeSigDenominator == 4 && tick == 0) {
-                    f.timeSigNumerator = std::max(1, int(quint8(payload[0])));
-                    f.timeSigDenominator = 1 << std::min(6, int(quint8(payload[1])));
+                else if (type == 0x58 && n >= 2) {
+                    const Meter meter{tick, std::max(1, int(quint8(payload[0]))), 1 << std::min(6, int(quint8(payload[1])))};
+                    f.meters << meter;
+                    if (tick == 0 && f.timeSigNumerator == 4 && f.timeSigDenominator == 4) {
+                        f.timeSigNumerator = meter.beats;
+                        f.timeSigDenominator = meter.beatType;
+                    }
                 } else if (type == 0x2F) break;
                 continue;
             }
@@ -143,7 +151,7 @@ bool parse(const QByteArray& data, File* out, QString* error) {
                 track.maxPitch = std::max(track.maxPitch, a & 0x7F);
             } else if (kind == 0xB0) ++controllers;
             else if (kind == 0xE0) ++bends;
-            else if (kind == 0xC0) programs.insert(channel, a);
+            else if (kind == 0xC0 && track.program < 0) track.program = a & 0x7F;
         }
         if (!tr.ok) return fail(QStringLiteral("Track %1 is damaged").arg(t + 1));
         for (auto it = open.begin(); it != open.end(); ++it)
@@ -161,6 +169,7 @@ bool parse(const QByteArray& data, File* out, QString* error) {
     if (f.tracks.isEmpty()) return fail(QStringLiteral("The file has no tracks"));
     if (f.notes.isEmpty()) return fail(QStringLiteral("The file has no notes"));
     std::stable_sort(f.tempos.begin(), f.tempos.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::stable_sort(f.meters.begin(), f.meters.end(), [](const Meter& a, const Meter& b) { return a.tick < b.tick; });
     for (auto& tempo : f.tempos) tempo.second = std::max(1, tempo.second);
     if (f.seconds() > 12 * 3600 || f.seconds() < 0)
         return fail(QStringLiteral("The file's timing is damaged: its notes run %1 hours long").arg(int(f.seconds() / 3600)));

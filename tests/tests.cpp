@@ -7010,9 +7010,21 @@ int main(int argc, char* argv[]) {
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("score-cli")) {
+        testLibreScoreCli(tmp.path());
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("score-url-live")) {
+        testScoreUrl(true);
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("scores")) {
         testScoreReading(tmp.path());
         testLibreScorePage(tmp.path());
+        testScoreUrl();
+        testLinkImport();
         testScoreSearch(tmp.path());
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
@@ -7094,6 +7106,8 @@ int main(int argc, char* argv[]) {
     testListening(tmp.path());
     testScoreReading(tmp.path());
     testLibreScorePage(tmp.path());
+    testScoreUrl();
+    testLinkImport();
     testScoreSearch(tmp.path());
     testLag();
 

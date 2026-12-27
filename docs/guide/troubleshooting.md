@@ -50,7 +50,7 @@ The first start reads all boards and needs a connection. Press **Refresh** in th
 
 ## shhh doesn't open
 
-- Unpack the zip completely before you start `shhh.exe`.
+- Unpack the zip completely before you start `shhh.exe`, and keep the `app` folder beside it.
 - shhh may already be running. Look for its icon beside the clock.
 - An antivirus program may have removed a file. Unpack the zip again and see whether a file is missing.
 

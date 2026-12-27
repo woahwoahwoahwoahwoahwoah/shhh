@@ -195,6 +195,7 @@ bool unpack(const QString& zipPath, const QString& version, const QString& insta
         done += e.size;
         if (step) step(done, whole);
     }
+    QDir().mkpath(QFileInfo(staged(install, QLatin1String(kList))).absolutePath());
     QFile list(staged(install, QLatin1String(kList)));
     if (!list.open(QIODevice::WriteOnly) || list.write(fresh.json()) < 0) return fail(QStringLiteral("The update couldn't be written: %1").arg(list.errorString()));
     list.close();

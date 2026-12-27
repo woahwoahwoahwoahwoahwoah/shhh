@@ -499,7 +499,7 @@ void TranscribePage::refreshEngine() {
     m_engineCard->setVisible(exe.isEmpty());
     if (exe.isEmpty())
         m_engineText->setText(QStringLiteral("%1 shhh reads music with Audiveris, an open-source recognizer shipped with it in an "
-                                             "“audiveris” folder beside shhh.exe. Reinstall shhh from its release zip to get it back.").arg(why));
+                                             "“app\\audiveris” folder beside shhh.exe. Reinstall shhh from its release zip to get it back.").arg(why));
     m_engineLine->setText(exe.isEmpty() ? QStringLiteral("Reading music needs the recognizer (see above)")
                                         : QStringLiteral("Read with Audiveris (open source) on this computer · nothing is sent anywhere"));
     if (auto* b = m_dropZone->findChild<Button*>("transcribeChoosePdf")) {

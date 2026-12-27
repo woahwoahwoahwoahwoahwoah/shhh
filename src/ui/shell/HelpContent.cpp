@@ -279,7 +279,12 @@ QVector<Topic> topics() {
                         "Reader</b>: videos of a keyboard lighting up</li></ul><p>Everything happens on this PC. Nothing is sent "
                         "anywhere.</p>")},
         {transcribe, QStringLiteral("LibreScore"),
-         QStringLiteral("<p>Opens MuseScore files (<b>.mscz</b>, <b>.mscx</b>) and MusicXML and makes a sheet of them, with the score's "
+         QStringLiteral("<p>Paste a MuseScore score link and select <b>Import</b>. The LibreScore CLI and its runtime ship with shhh. "
+                        "shhh asks before it opens a browser to read the score. Without your permission nothing is read. "
+                        "The notes then open in the preview, where you choose the settings and save the sheet. "
+                        "If the score is unavailable, you can open a local score file. "
+                        "A score you already saved is found again without a new download.</p>"
+                        "<p>For local files, open a MuseScore file (<b>.mscz</b>, <b>.mscx</b>) or MusicXML to make a sheet with the score's "
                         "own timing, chords, rests, tempo changes, ornaments and dynamics. <b>Play the repeats</b> writes repeats, "
                         "endings, D.C. and D.S. out in the order they are played. The preview shows the notes by hand or the "
                         "finished sheet and plays it. <b>Save to library</b> keeps the sheet, <b>Save and play</b> loads it too.</p>"

@@ -5,6 +5,7 @@
 #include "core/OctaveMarks.h"
 #include "core/Paths.h"
 #include "core/SheetStore.h"
+#include "core/library/MuseScoreLink.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
@@ -325,7 +326,7 @@ QWidget* ScoreImportView::buildSettings() {
         Paths::settings().setValue("score/repeats", on);
         change([on](ScoreRequest& r) { r.repeats = on; });
     });
-    sheet->addRow(QStringLiteral("Play the repeats"), {}, repeats, QStringLiteral("Repeat signs, endings, D.C., D.S. and codas are written out in the order they are played. Off: each measure once."));
+    m_repeats = sheet->addRow(QStringLiteral("Play the repeats"), {}, repeats, QStringLiteral("Repeat signs, endings, D.C., D.S. and codas are written out in the order they are played. Off: each measure once."));
 
     const Midi::Options o = savedSheetOptions();
     auto* keys = KeyRange::make(o.keys);
@@ -378,7 +379,7 @@ void ScoreImportView::saveSoon(bool play) {
 
 void ScoreImportView::clear() {
     listen(false);
-    m_job.cancel();
+    m_job.clear();
     m_saveWaits.reset();
     m_open = false;
     m_score = {};
@@ -391,17 +392,34 @@ void ScoreImportView::clear() {
     refresh();
 }
 
-void ScoreImportView::open(const Source& source) {
-    clear();
-    m_source = source;
+ScoreRequest ScoreImportView::defaultRequest() {
     ScoreRequest r;
+    r.repeats = Paths::settings().value("score/repeats", true).toBool();
+    r.sheet = savedSheetOptions();
+    return r;
+}
+
+void ScoreImportView::open(const Source& source) {
+    ScoreRequest r = defaultRequest();
     r.path = source.path;
     r.url = source.url;
     r.name = source.name;
-    r.repeats = Paths::settings().value("score/repeats", true).toBool();
-    r.sheet = savedSheetOptions();
-    m_steps->reset(!source.url.isEmpty());
-    m_job.start(r);
+    begin(source, r);
+}
+
+void ScoreImportView::openLink(const QString& url) {
+    ScoreRequest r = defaultRequest();
+    r.libreScoreInput = url;
+    r.mayOpenBrowser = true;
+    begin({{}, {}, {}, {}, QStringLiteral("MuseScore"), url}, r);
+}
+
+void ScoreImportView::begin(const Source& source, ScoreRequest request) {
+    clear();
+    m_source = source;
+    m_steps->reset(source.path.isEmpty());
+    m_job.start(request);
+    m_repeats->setVisible(!fromLink());
     refresh();
 }
 
@@ -536,9 +554,16 @@ QString ScoreImportView::save(const QString& wanted) {
     QString name = wanted.simplified().isEmpty() ? m_name->text().simplified() : wanted.simplified();
     if (name.isEmpty()) name = r.score.title;
     QString why;
+    auto& store = SheetStore::instance();
+    if (fromLink()) {
+        QString file;
+        const QString id = MuseScoreLink::save(m_job, name.left(80), &file, &why);
+        if (id.isEmpty()) { notifyError(why); return {}; }
+        toast(QStringLiteral("“%1” is in your library").arg(store.find(id)->name), "library");
+        return id;
+    }
     const QString id = MidiImport::makeSheet(name.left(80), r.sheet, m_job.request().sheet.keys, &why);
     if (id.isEmpty()) { notifyError(why); return {}; }
-    auto& store = SheetStore::instance();
     const SheetEntry* e = store.find(id);
     SheetMeta meta;
     meta.name = e->name;

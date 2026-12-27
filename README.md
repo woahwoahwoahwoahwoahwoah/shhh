@@ -203,7 +203,7 @@ Where a sheet stops sounding like a machine. Set the gaps between notes, how cho
 - **Community sheets**: more than 30,000 sheets from over 200 public Trello boards of the virtual piano community. shhh reads them once, keeps them on your PC and then only looks for changes. You can add boards of your own.
 - **MuseScore scores**: more than 3,000 openly licensed scores from five collections (MuseTrainer, Distant Listening Corpus, ASAP, OpenScore Lieder and OpenScore String Quartets). Click one, and shhh turns it into a sheet.
 
-musescore.com doesn't allow programs to search it or download from it. shhh opens your search there in your own browser and offers to convert a score that you saved.
+Paste a MuseScore score link into **LibreScore** and choose **Import**. shhh uses the LibreScore CLI from [NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore) to read an available score. It needs a browser for that, so shhh asks for your permission first. The notes open in the preview, and nothing is added to your sheets until you save. The Windows release includes LibreScore and its own Node.js runtime. The separate **Search musescore.com** button in the Sheet Library opens a browser search.
 
 ### Sheets and Collections
 
@@ -487,7 +487,7 @@ It has limits. A guitar, a harp or a music box behaves much like a piano, and a 
 
 **PDF Transcriber** (`src/core/transcribe`). The music is recognized by [Audiveris](https://github.com/Audiveris/audiveris), an open source program that comes with shhh. shhh prepares the pages, reads the tempo marks itself with Windows' text recognition, and checks every bar against the time signature. If most bars don't fit, it reads the pages again with the time signature covered and keeps the better result. Time is counted in exact fractions of a beat.
 
-**LibreScore** (`MuseScore.cpp`, `MusicXml.cpp`, `Roadmap.cpp`, `Figures.cpp`). shhh has its own readers for MuseScore 2, 3 and 4 and for MusicXML. They find the order in which repeats, endings and codas are played, and turn ornaments, arpeggios, swing, pauses and dynamics into notes. The page is named after LibreScore, the open source project around MuseScore's files, and contains no code from it.
+**LibreScore** (`MuseScore.cpp`, `MusicXml.cpp`, `Roadmap.cpp`, `Figures.cpp`). shhh has its own readers for MuseScore 2, 3 and 4 and for MusicXML. They find the order in which repeats, endings and codas are played, and turn ornaments, arpeggios, swing, pauses and dynamics into notes. Link imports run the CLI from NicolasBonnin's fork of dl-librescore in a background process and verify the resulting MIDI. `MidiScore.cpp` turns it into measures, hands and instruments for the preview.
 
 **Synthesia Video Reader** (`src/core/video`, `ShhhVideoEngine`). shhh finds the keyboard in the picture, tells from the pattern of black keys which notes they are, and follows each key from lit to dark. If the video has sound, that is read too. Both are shifted until they agree. The key and the hand come from the picture, the exact moment and the force from the sound.
 
@@ -575,7 +575,7 @@ shhh asks GitHub for a newer release when it starts and every few hours while it
 - Releases: [github.com/woahwoahwoahwoahwoahwoah/shhh/releases](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases)
 - What changed in this version: [update.md](update.md)
 
-Each release is one file named `shhh-<version>-windows-x64.zip`. Inside is one folder with the program, and in it `release.json`, a list of all files with their size and SHA-256. The updater relies on this name and this list.
+Each release is one file named `shhh-<version>-windows-x64.zip`. Inside is one folder with `shhh.exe` and the folder `app`, which has the libraries and engines. `app\release.json` is a list of all files with their size and SHA-256. The updater relies on this name and this list.
 
 ## Building from source
 
@@ -625,6 +625,7 @@ The version number is in one place, the `project` line of `CMakeLists.txt`. The 
 | Windows | Input, timers, MIDI, sound capture, text recognition, PDF pages, downloads | System libraries |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32.0 | Running Basic Pitch | `third_party`, loaded when needed |
 | [Basic Pitch](https://github.com/spotify/basic-pitch) 0.4.0 | The Legacy audio engine | Its model in `third_party` |
+| [LibreScore CLI, NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore) 0.35.40, commit b51c7a8 | Importing available MuseScore links | `third_party`, runs with the bundled Node.js 22.23.3 runtime |
 | [Audiveris](https://github.com/Audiveris/audiveris) 5.11.0 | Reading printed music | `third_party`, runs as a program of its own |
 | Shhh Audio Engine | The main audio engine | `ShhhAudioEngine`, compiled in |
 | Shhh Video Engine | Reading keys in videos | `ShhhVideoEngine`, compiled in |
@@ -648,12 +649,14 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `natural` | Following a player and Note Assist |
 | `features`, `improvements`, `v070`, `compact`, `release` | Features by the version they came with, layouts, tooltips, wording |
 | `library`, `scores` | The Sheet Library against a stand-in for Trello, MuseScore and MusicXML |
+| `score-cli` | The bundled LibreScore CLI converting a local MuseScore file, followed by verification, library reload and playback checks |
+| `score-url-live` | A real MuseScore link submitted through the LibreScore page. Set `SHHH_TEST_SCORE_URL` to test another score you may download |
 | `audio`, `listening`, `readers`, `transcribe` | Recordings, live sound, videos and printed music |
 | `updater` | Downloads that break off, wrong checksums, damaged archives, interrupted installations, taking an update back |
 | `lag` | Dense sheets with up to 24,000 notes |
 | `pace` | How late notes are, as shown [above](#the-playback-thread) |
 
-`updater-live` and `library-live` use the real servers and need a connection. All other groups work with stand-ins and stay offline.
+`updater-live`, `library-live` and `score-url-live` need a connection. The other groups run offline.
 
 ## Project structure
 

@@ -58,9 +58,8 @@ QString Engine::locate(QString* why) {
     auto exists = [](const QString& p) { return !p.isEmpty() && QFileInfo(p).isFile() ? QFileInfo(p).absoluteFilePath() : QString(); };
     const QString chosen = exists(Paths::settings().value("transcribe/enginePath").toString());
     if (!chosen.isEmpty()) return chosen;
-    const QString app = QCoreApplication::applicationDirPath();
-    if (const QString p = exists(app + QStringLiteral("/audiveris/Audiveris.exe")); !p.isEmpty()) return p;
-    QDir dir(app);
+    if (const QString p = exists(Paths::shipped(QStringLiteral("audiveris/Audiveris.exe"))); !p.isEmpty()) return p;
+    QDir dir(QCoreApplication::applicationDirPath());
     for (int up = 0; up < 5; ++up) {
         QDir third(dir.filePath(QStringLiteral("third_party")));
         if (third.exists()) {
@@ -75,7 +74,7 @@ QString Engine::locate(QString* why) {
     }
     for (const QString& base : {qEnvironmentVariable("ProgramFiles"), qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/Programs")})
         if (const QString p = exists(base + QStringLiteral("/Audiveris/Audiveris.exe")); !p.isEmpty()) return p;
-    if (why) *why = QStringLiteral("The music recognizer (Audiveris) wasn't found. It ships in the \"audiveris\" folder beside shhh.exe: "
+    if (why) *why = QStringLiteral("The music recognizer (Audiveris) wasn't found. It ships in the \"app\\audiveris\" folder beside shhh.exe: "
                                    "keep that folder with shhh, or choose where Audiveris.exe is in Transcribe's settings.");
     return {};
 }

@@ -212,8 +212,11 @@ QByteArray SheetStore::toShhhJson(const SheetEntry& e) {
                   {"description", e.description}, {"author", e.author}, {"tags", QJsonArray::fromStringList(e.tags)}};
     if (!e.timing.isEmpty()) o.insert("timing", e.timing);
     if (e.keys88) o.insert("keys88", true);
-    if (const QJsonObject settings = settingsFor(e.id); !settings.isEmpty()) o.insert("settings", settings);
-    return QJsonDocument(o).toJson(QJsonDocument::Indented);
+    if (!e.id.isEmpty()) {
+        const QJsonObject settings = settingsFor(e.id);
+        if (!settings.isEmpty()) o.insert("settings", settings);
+    }
+    return QJsonDocument(o).toJson(e.id.isEmpty() ? QJsonDocument::Compact : QJsonDocument::Indented);
 }
 
 bool SheetStore::write(const SheetEntry& e, QString* error) const {
@@ -226,7 +229,14 @@ bool SheetStore::write(const SheetEntry& e, QString* error) const {
     if (e.imported.isValid()) o.insert("imported", iso(e.imported));
     if (!e.timing.isEmpty()) o.insert("timing", e.timing);
     if (e.keys88) o.insert("keys88", true);
-    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    const QJsonDocument document(o);
+    QByteArray bytes = document.toJson(QJsonDocument::Indented);
+    if (bytes.size() > kMaxBytes * 2) bytes = document.toJson(QJsonDocument::Compact);
+    if (bytes.size() > kMaxBytes * 2) {
+        if (error) *error = QStringLiteral("The sheet and its timing data are too large to reopen");
+        return false;
+    }
+    if (f.write(bytes) != bytes.size()) { if (error) *error = f.errorString(); return false; }
     if (!f.commit()) { if (error) *error = f.errorString(); return false; }
     return true;
 }

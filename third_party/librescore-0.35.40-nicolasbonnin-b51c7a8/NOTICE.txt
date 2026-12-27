@@ -1,0 +1,37 @@
+LibreScore for shhh (Windows x64)
+
+dl-librescore 0.35.40, the fork by NicolasBonnin
+https://github.com/NicolasBonnin/dl-librescore
+Commit b51c7a891a85513e7b178411ed314d60a1cfaf2c
+MIT license included at node_modules/dl-librescore/LICENSE
+
+Node.js 22.23.3 for Windows x64
+https://nodejs.org/en/download/archive/v22.23.3
+License and third-party notices included in LICENSE-node.txt
+
+The fork is not published on npm, so dl-librescore-b51c7a8.tgz holds the
+package built from the commit above. The runtime contains that package and
+its dependencies from npm with their accompanying notices. The pinned
+versions, registry URLs and integrity values are listed in package-lock.json.
+
+To rebuild dl-librescore-b51c7a8.tgz, run in an empty folder
+
+    git clone https://github.com/NicolasBonnin/dl-librescore .
+    git checkout b51c7a891a85513e7b178411ed314d60a1cfaf2c
+    npm ci --ignore-scripts
+    npm run build
+    npm pack --ignore-scripts
+
+and rename the package it makes.
+
+To rebuild runtime.zip, copy package.json, package-lock.json and
+dl-librescore-b51c7a8.tgz from this directory into an empty Windows x64
+working folder, then run there
+
+    npm ci --no-bin-links --ignore-scripts --no-audit --no-fund
+    cmake -E tar cf runtime.zip --format=zip node_modules
+
+A rebuilt package has a new integrity value, so install it with npm install
+to update package-lock.json. Archive timestamps can change the checksum.
+Review the package versions and update the archive SHA-256 in CMakeLists.txt
+when replacing the bundle.

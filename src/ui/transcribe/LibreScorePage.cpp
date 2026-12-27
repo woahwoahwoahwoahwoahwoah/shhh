@@ -6,6 +6,7 @@
 #include "core/Notation.h"
 #include "core/Paths.h"
 #include "core/SheetStore.h"
+#include "core/library/LibreScoreCli.h"
 #include "ui/Glass.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
@@ -17,6 +18,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
@@ -29,8 +31,11 @@ using TranscribeUi::label;
 namespace {
 QString scoreIn(const QMimeData* m) {
     if (!m || !m->hasUrls()) return {};
-    for (const QUrl& u : m->urls())
-        if (u.isLocalFile() && Transcribe::isScoreFile(u.toLocalFile())) return u.toLocalFile();
+    for (const QUrl& u : m->urls()) {
+        if (!u.isLocalFile()) continue;
+        const QString path = u.toLocalFile();
+        if (Transcribe::isScoreFile(path)) return path;
+    }
     return {};
 }
 
@@ -122,18 +127,29 @@ LibreScorePage::LibreScorePage()
     : Page("librescore", "LibreScore", "MuseScore and MusicXML scores into sheets shhh can play.") {
     setAcceptDrops(true);
     viewport()->setAcceptDrops(true);
+    askBrowser = [this] {
+        return Library::choose(this, QStringLiteral("Browser permission"), QStringLiteral("Can shhh open a browser to read this sheet?"),
+                               QStringLiteral("LibreScore needs a browser to read a score from its link. You will see the window open on your screen."),
+                               {{QStringLiteral("Don't allow"), {}, {}}, {QStringLiteral("Allow"), "check", {}}}, 1) == 1;
+    };
+    sayNoPermission = [this](const QString& message) {
+        Library::choose(this, QStringLiteral("Browser permission"), message,
+                        QStringLiteral("Nothing was imported. Select Import again to allow it, or open a score file you already have."),
+                        {{QStringLiteral("OK"), {}, {}}});
+    };
+    m_import = new ScoreImportView;
+    m_import->setObjectName("scoreImportView");
     m_start = buildStart();
     body()->addWidget(m_start);
     m_file = new QWidget;
     auto* v = new QVBoxLayout(m_file);
     v->setContentsMargins(0, 0, 0, 0);
-    m_import = new ScoreImportView;
-    m_import->setObjectName("scoreImportView");
     v->addWidget(m_import);
     connect(m_import, &ScoreImportView::saved, this, &LibreScorePage::saved);
     connect(m_import, &ScoreImportView::closeRequested, this, &LibreScorePage::closeFile);
     connect(m_import, &ScoreImportView::settled, this, [this](bool ok) {
         m_import->setCloseText(ok ? QStringLiteral("Close") : QStringLiteral("Back"));
+        if (m_downloading) downloaded(ok);
     });
     body()->addWidget(m_file);
     body()->addStretch(1);
@@ -182,6 +198,7 @@ QWidget* LibreScorePage::buildStart() {
     {
         auto* z = new QVBoxLayout(zone);
         z->setContentsMargins(24, StaffZone::kArt, 24, 20);
+        z->setSpacing(20);
         auto* row = new ResponsiveRow(620, 14);
         auto* words = new QWidget;
         auto* t = new QVBoxLayout(words);
@@ -207,6 +224,8 @@ QWidget* LibreScorePage::buildStart() {
         b->addWidget(choose);
         row->addSide(buttons, 0, Qt::AlignVCenter);
         z->addWidget(row);
+        z->addWidget(new Divider);
+        z->addWidget(buildDownload());
     }
     v->addWidget(zone);
 
@@ -230,6 +249,132 @@ QWidget* LibreScorePage::buildStart() {
     return w;
 }
 
+QWidget* LibreScorePage::buildDownload() {
+    auto* controls = new QWidget;
+    auto* layout = new QVBoxLayout(controls);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(8);
+    m_url = new QLineEdit;
+    m_url->setObjectName("scoreUrl");
+    m_url->setAccessibleName(QStringLiteral("MuseScore URL"));
+    m_url->setPlaceholderText(QStringLiteral("Paste a MuseScore link"));
+    m_url->setClearButtonEnabled(true);
+    m_url->setMinimumHeight(34);
+    m_url->setFont(uiFont(13));
+    m_url->addAction(Icons::icon("link", Theme::p().text3), QLineEdit::LeadingPosition);
+    row->addWidget(m_url, 1);
+    m_downloadButton = new Button(QStringLiteral("Import"), "arrow-up-right", Button::Secondary);
+    m_downloadButton->setObjectName("scoreDownload");
+    m_downloadButton->setMinimumWidth(100);
+    row->addWidget(m_downloadButton);
+    layout->addLayout(row);
+    auto* status = new QHBoxLayout;
+    m_downloadStatus = label({}, 12, QFont::Normal, "2", true);
+    m_downloadStatus->setObjectName("scoreDownloadStatus");
+    m_downloadStatus->setTextFormat(Qt::PlainText);
+    m_downloadStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_downloadStatus->setMinimumHeight(28);
+    status->addWidget(m_downloadStatus, 1);
+    m_openDownload = new Button(QStringLiteral("Open it"), {}, Button::Ghost, true);
+    m_openDownload->setObjectName("scoreOpenDownload");
+    m_openDownload->hide();
+    status->addWidget(m_openDownload);
+    layout->addLayout(status);
+    connect(m_openDownload, &QAbstractButton::clicked, this, [this] {
+        const QString id = m_lastSheet;
+        navigateTo("sheets");
+        emit Bus::instance().openSheet(id);
+    });
+    connect(m_url, &QLineEdit::textChanged, this, [this] {
+        if (m_linked) {
+            m_lastSheet.clear();
+            refreshResult();
+        }
+        updateDownload();
+    });
+    connect(m_url, &QLineEdit::returnPressed, this, [this] { if (!m_downloading) download(); });
+    connect(m_downloadButton, &QAbstractButton::clicked, this, &LibreScorePage::download);
+    const Transcribe::ScoreJob* job = &m_import->job();
+    connect(job, &Transcribe::ScoreJob::stepStarted, this, [this](Transcribe::ScoreStep step) {
+        if (!m_downloading) return;
+        if (step == Transcribe::ScoreStep::File) m_downloadStatus->setText(QStringLiteral("Starting LibreScore…"));
+        if (step == Transcribe::ScoreStep::Notes) m_downloadStatus->setText(QStringLiteral("Verifying the downloaded file…"));
+        if (step == Transcribe::ScoreStep::Sheet) m_downloadStatus->setText(QStringLiteral("Converting notes to a sheet…"));
+    });
+    connect(job, &Transcribe::ScoreJob::cliOutput, this, [this](const QString& line) {
+        if (m_downloading) m_downloadStatus->setText(QStringLiteral("LibreScore · %1").arg(line));
+    });
+    updateDownload();
+    return controls;
+}
+
+void LibreScorePage::updateDownload(const QString& message) {
+    const bool busy = m_downloading;
+    const auto link = MuseScoreLink::parse(m_url->text());
+    const bool valid = !link.number.isEmpty();
+    m_url->setReadOnly(busy);
+    m_downloadButton->setEnabled(busy || valid);
+    m_downloadButton->setText(busy ? QStringLiteral("Cancel") : QStringLiteral("Import"));
+    m_downloadButton->setIconName(busy ? "x" : "arrow-up-right");
+    m_downloadButton->setToolTip(busy ? QStringLiteral("Cancel import") : QStringLiteral("Import this score with the LibreScore CLI"));
+    if (!message.isEmpty()) m_downloadStatus->setText(message);
+    else if (!valid && !m_url->text().trimmed().isEmpty())
+        m_downloadStatus->setText(QStringLiteral("Paste a MuseScore score link such as musescore.com/user/123/scores/456."));
+    else if (valid)
+        m_downloadStatus->setText(QStringLiteral("LibreScore will import score %1 if it is available for download.").arg(link.number));
+    else m_downloadStatus->setText(QStringLiteral("Paste a MuseScore link to see its notes here before you save them as a sheet."));
+}
+
+bool LibreScorePage::showExisting(const MuseScoreLink& link) {
+    const QString id = link.existingSheet();
+    if (id.isEmpty()) return false;
+    m_lastSheet = id;
+    m_linked = true;
+    refreshResult();
+    updateDownload(QStringLiteral("Already in your library. No new copy of %1 was made.").arg(SheetStore::instance().find(id)->name));
+    return true;
+}
+
+void LibreScorePage::download() {
+    if (m_downloading) {
+        cancelDownload();
+        return;
+    }
+    const auto link = MuseScoreLink::parse(m_url->text());
+    if (link.number.isEmpty() || showExisting(link)) return;
+    m_lastSheet.clear();
+    refreshResult();
+    if (LibreScore::needsBrowser(link.url) && !askBrowser()) {
+        updateDownload(LibreScore::noPermission());
+        sayNoPermission(LibreScore::noPermission());
+        return;
+    }
+    m_downloading = true;
+    m_import->openLink(link.url);
+    updateDownload(QStringLiteral("Starting LibreScore…"));
+}
+
+void LibreScorePage::cancelDownload() {
+    m_downloading = false;
+    m_import->clear();
+    updateDownload(QStringLiteral("Import cancelled."));
+}
+
+void LibreScorePage::downloaded(bool ok) {
+    m_downloading = false;
+    if (!ok) {
+        const QString error = m_import->result().error;
+        m_import->clear();
+        updateDownload(error);
+        return;
+    }
+    updateDownload();
+    showView(View::File);
+    ensureVisible(0, 0);
+}
+
 void LibreScorePage::showView(View view) {
     m_view = view;
     m_start->setVisible(view == View::Start);
@@ -245,6 +390,11 @@ void LibreScorePage::chooseFile() {
 }
 
 void LibreScorePage::openFile(const QString& path) {
+    if (m_downloading) cancelDownload();
+    if (!Transcribe::isScoreFile(path)) {
+        updateDownload(QStringLiteral("Choose a MuseScore or MusicXML file, or paste a MuseScore link."));
+        return;
+    }
     m_lastFile = QFileInfo(path).fileName();
     m_import->setCloseText(QStringLiteral("Cancel"));
     showView(View::File);
@@ -260,6 +410,12 @@ void LibreScorePage::closeFile() {
 QStringList LibreScorePage::historySheets() const { return m_history->sheets(); }
 
 void LibreScorePage::saved(const QString& id, bool play) {
+    m_linked = false;
+    if (!m_import->job().request().libreScoreInput.isEmpty()) {
+        m_lastFile = SheetStore::instance().find(id)->timing.value("file").toString();
+        m_url->clear();
+    }
+    updateDownload();
     m_lastSheet = id;
     m_history->note(id, m_lastFile);
     closeFile();
@@ -271,7 +427,16 @@ void LibreScorePage::saved(const QString& id, bool play) {
 
 void LibreScorePage::refreshResult() {
     const SheetEntry* e = m_lastSheet.isEmpty() ? nullptr : SheetStore::instance().find(m_lastSheet);
+    m_openDownload->setVisible(m_linked && e);
+    if (m_linked && e) {
+        m_result->hide();
+        return;
+    }
     if (!e) {
+        if (m_linked) {
+            m_linked = false;
+            updateDownload();
+        }
         m_lastSheet.clear();
         m_result->hide();
         return;

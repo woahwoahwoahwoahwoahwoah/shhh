@@ -1,3 +1,4 @@
+#include "core/Paths.h"
 #include "AdvancedEngine.h"
 
 #include <ATen/ATen.h>
@@ -58,7 +59,7 @@ AdvancedEngine::~AdvancedEngine() {
 }
 
 bool AdvancedEngine::locate(QString* shapePath, QString* weightsPath, QString* why) {
-    const QDir beside(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("audio-reader/advanced")));
+    const QDir beside(Paths::shipped(QStringLiteral("audio-reader/advanced")));
     const QString other = qEnvironmentVariable("SHHH_ADVANCED_ENGINE");
     auto find = [&](const QString& name) {
         if (!other.isEmpty()) return QFileInfo(QDir(other).filePath(name)).isFile() ? QDir(other).filePath(name) : QString();
@@ -68,7 +69,7 @@ bool AdvancedEngine::locate(QString* shapePath, QString* weightsPath, QString* w
     const QString shape = find(QStringLiteral("2.0.conf")), weights = find(QStringLiteral("2.0.safetensors"));
     if (shape.isEmpty() || weights.isEmpty()) {
         if (why)
-            *why = QStringLiteral("The Shhh Audio Engine's network isn't installed. It ships in the “audio-reader\\advanced” folder beside shhh.exe: "
+            *why = QStringLiteral("The Shhh Audio Engine's network isn't installed. It ships in the “app\\audio-reader\\advanced” folder beside shhh.exe: "
                                   "keep that folder with shhh, or reinstall shhh from its release zip.");
         return false;
     }

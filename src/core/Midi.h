@@ -25,7 +25,13 @@ struct Track {
     int notes = 0;
     QSet<int> channels;
     int minPitch = 127, maxPitch = 0;
+    int program = -1;
     bool percussionOnly() const { return !channels.isEmpty() && channels == QSet<int>{9}; }
+};
+
+struct Meter {
+    qint64 tick = 0;
+    int beats = 4, beatType = 4;
 };
 
 struct File {
@@ -36,8 +42,10 @@ struct File {
     QVector<Note> notes;
     QVector<QPair<qint64, int>> tempos;
     int timeSigNumerator = 4, timeSigDenominator = 4;
+    QVector<Meter> meters;
     qint64 lastTick = 0;
     QStringList warnings;
+    QString credit, author;
     qint64 tickToUs(qint64 tick) const;
     double seconds() const { return tickToUs(lastTick) / 1e6; }
 };

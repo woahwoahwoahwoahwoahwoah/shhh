@@ -55,13 +55,31 @@ The timing is kept to the microsecond, with every tempo change. The length and v
 
 This page opens MuseScore files (`.mscz`, `.mscx`) from MuseScore 2, 3 and 4, and MusicXML (`.mxl`, `.musicxml`, `.xml`).
 
+### Import a MuseScore link
+
+Paste a score link such as `https://musescore.com/user/123/scores/456` into **LibreScore**, then select **Import** or press Enter. Use a score you have permission to download. The page also accepts `/username/scores/456` and `/score/456` links on musescore.com. It removes sharing parameters and fragments.
+
+The Windows release includes [NicolasBonnin's fork of dl-librescore](https://github.com/NicolasBonnin/dl-librescore) 0.35.40 and a private Node.js runtime. Both are in the `app` folder beside `shhh.exe`. There is no separate installation. The page shows progress and lets you cancel. If LibreScore cannot access a score, check the link or choose a MuseScore file you already have.
+
+The CLI supports MIDI, MP3 and PDF downloads from URLs. shhh runs the package's CLI with `--input <score URL> --type midi --output <temporary folder>` because MIDI carries the notes and timing. Other formats such as MSCZ and MusicXML are conversion options for local inputs. You do not need to supply a MIDI file.
+
+LibreScore needs a browser to read a score from its link, so shhh asks for your permission before every import and you see the window open. If you don't allow it, shhh tells you that it couldn't read the sheet and nothing is imported. Local files and scores from the Library never need a browser, so there is no question for them.
+
+shhh checks the output for playable notes and opens it in the same preview as a local score. Look at the notes, listen to them, choose the instruments and settings, then select **Save to library** or **Save and play**. Nothing is added to your sheets before that. **Play the repeats** is missing here because the MIDI file has no repeat signs to follow.
+
+A saved sheet keeps the source URL, the filename supplied by LibreScore, track information and available credits. The original file goes to `%LOCALAPPDATA%\shhh\scores`. Some downloads lack composer information. Importing the same score number again finds the existing sheet.
+
+### Open a local score
+
+For local files, drop a score here or select **Choose a file** to preview it and change the conversion settings.
+
 - **Instruments**: the piano is chosen when there is one. You can add others or take them instead.
 - **Play the repeats** writes out repeat signs, endings, D.C., D.S. and codas in the order they are played.
 - Ornaments, grace notes, arpeggios, swing, pauses, dynamics and tempo changes play as they do in MuseScore.
 
 The preview shows and plays the result. **Save to library** keeps the sheet, and **Save and play** loads it as well.
 
-shhh reads the files itself. The page is named after LibreScore, the open source project around MuseScore's files, and has no code from it. To look for a score, use [MuseScore scores](sheet-library.md#musescore-scores) in the Sheet Library.
+shhh reads local score files itself, without Node.js or the CLI. To look for a score, use [MuseScore scores](sheet-library.md#musescore-scores) in the Sheet Library.
 
 ## PDF Transcriber
 

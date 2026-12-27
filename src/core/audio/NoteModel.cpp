@@ -1,3 +1,4 @@
+#include "core/Paths.h"
 #include "NoteModel.h"
 
 #include <QCoreApplication>
@@ -111,15 +112,14 @@ NoteModel::NoteModel() = default;
 NoteModel::~NoteModel() { release(); }
 
 bool NoteModel::locate(QString* runtimePath, QString* modelPath, QString* why) {
-    const QString app = QCoreApplication::applicationDirPath();
     auto file = [](const QString& p) { const QFileInfo fi(p); return fi.isFile() ? fi.absoluteFilePath() : QString(); };
-    QString rt = file(app + QStringLiteral("/audio-reader/onnxruntime.dll"));
-    QString model = file(app + QStringLiteral("/audio-reader/basic-pitch.onnx"));
+    QString rt = file(Paths::shipped(QStringLiteral("audio-reader/onnxruntime.dll")));
+    QString model = file(Paths::shipped(QStringLiteral("audio-reader/basic-pitch.onnx")));
     if (rt.isEmpty()) rt = inCheckout(QStringLiteral("onnxruntime"), QStringLiteral("onnxruntime.dll"));
     if (model.isEmpty()) model = inCheckout(QStringLiteral("basic-pitch"), QStringLiteral("nmp.onnx"));
     if (rt.isEmpty() || model.isEmpty()) {
         if (why)
-            *why = QStringLiteral("Audio Reader's note model isn't installed. It ships in the “audio-reader” folder beside shhh.exe: "
+            *why = QStringLiteral("Audio Reader's note model isn't installed. It ships in the “app\\audio-reader” folder beside shhh.exe: "
                                   "keep that folder with shhh, or reinstall shhh from its release zip.");
         return false;
     }

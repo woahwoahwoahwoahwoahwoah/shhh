@@ -88,14 +88,14 @@ QByteArray zipOf(const QString& version, const FileSet& files, const QByteArray&
     QZipWriter zip(&buffer);
     const QString top = QStringLiteral("shhh-%1/").arg(version);
     for (auto it = files.begin(); it != files.end(); ++it) zip.addFile(top + it.key(), it.value());
-    if (!list.isEmpty()) zip.addFile(top + "release.json", list);
+    if (!list.isEmpty()) zip.addFile(top + Update::kList, list);
     zip.close();
     return data;
 }
 
 void layDown(const QString& folder, const QString& version, const FileSet& files) {
     for (auto it = files.begin(); it != files.end(); ++it) putFile(QDir(folder).filePath(it.key()), it.value());
-    putFile(QDir(folder).filePath("release.json"), listOf(version, files));
+    putFile(QDir(folder).filePath(Update::kList), listOf(version, files));
 }
 
 struct Shop {
@@ -311,7 +311,7 @@ static void testUpdateFiles() {
         putFile(zip, zipOf(next, fresh, listOf(next, fresh)));
         CHECK(unpack(zip, next, home, cancel, {}, &plan, &why));
         if (!why.isEmpty()) std::printf("  FAILINFO %s\n", qPrintable(why));
-        CHECK_EQ(plan.put.join(' '), QString("Qt6Core.dll audio-reader/new.onnx shhh.exe release.json"));
+        CHECK_EQ(plan.put.join(' '), QString("Qt6Core.dll audio-reader/new.onnx shhh.exe app/release.json"));
         CHECK_EQ(plan.gone.join(' '), QString("audiveris/old.txt styles/gone.dll"));
         CHECK(plan.from == current && plan.to == next && Plan::read(home).stage == Plan::Stage::Ready && Plan::read(home).put == plan.put);
         CHECK(filesIn(home) == before);

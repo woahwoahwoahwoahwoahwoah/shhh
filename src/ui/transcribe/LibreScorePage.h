@@ -1,6 +1,9 @@
 #pragma once
 #include "ScoreImportView.h"
+#include "core/library/MuseScoreLink.h"
 #include "ui/pages/Page.h"
+
+#include <functional>
 
 class QLabel;
 class Card;
@@ -21,6 +24,9 @@ public:
     QString lastSheet() const { return m_lastSheet; }
     QStringList historySheets() const;
 
+    std::function<bool()> askBrowser;
+    std::function<void(const QString& message)> sayNoPermission;
+
 protected:
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
@@ -28,6 +34,12 @@ protected:
 
 private:
     QWidget* buildStart();
+    QWidget* buildDownload();
+    void updateDownload(const QString& message = {});
+    void download();
+    void cancelDownload();
+    void downloaded(bool ok);
+    bool showExisting(const MuseScoreLink& link);
     void showView(View v);
     void saved(const QString& id, bool play);
     void refreshResult();
@@ -36,6 +48,12 @@ private:
     QWidget* m_start = nullptr;
     QWidget* m_file = nullptr;
     QWidget* m_drop = nullptr;
+    QLineEdit* m_url = nullptr;
+    Button* m_downloadButton = nullptr;
+    Button* m_openDownload = nullptr;
+    bool m_linked = false;
+    QLabel* m_downloadStatus = nullptr;
+    bool m_downloading = false;
     Card* m_result = nullptr;
     QLabel* m_resultText = nullptr;
     ImportHistory* m_history = nullptr;

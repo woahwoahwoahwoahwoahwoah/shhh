@@ -1,9 +1,12 @@
 #include "ScoreJob.h"
+#include "MidiScore.h"
+#include "core/library/LibreScoreCli.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QThread>
 #include <QUrl>
+#include <QtEndian>
 #include <algorithm>
 #include <cmath>
 
@@ -29,6 +32,7 @@ QString whyNot(const Http::Response& r, const QString& host) {
 }
 
 std::function<Http::Response(const Http::Request&)> ScoreJob::fetch = [](const Http::Request& r) { return Http::get(r); };
+std::function<QString(const QString&, const Http::Cancel&, const std::function<void(QString)>&, QByteArray*, QString*)> ScoreJob::runLibreScore = LibreScore::exportMidi;
 
 QString lengthText(double seconds) {
     const int s = std::max(0, int(std::lround(seconds)));
@@ -61,11 +65,17 @@ ScoreJob::~ScoreJob() {
 }
 
 void ScoreJob::start(const ScoreRequest& request) {
+    clear();
     m_request = request;
+    launch(ScoreStep::File);
+}
+
+void ScoreJob::clear() {
+    cancel();
+    m_request = {};
     m_result = std::make_shared<ScoreResult>();
     m_bytes.clear();
     for (QString& d : m_details) d.clear();
-    launch(ScoreStep::File);
 }
 
 void ScoreJob::change(const std::function<void(ScoreRequest&)>& edit) {
@@ -133,9 +143,16 @@ void ScoreJob::work(const std::shared_ptr<Run>& run) {
         });
     };
 
+    const bool libreScore = !q.libreScoreInput.isEmpty();
     if (run->from <= ScoreStep::File) {
         if (!begin(ScoreStep::File)) return;
-        if (!q.url.isEmpty()) {
+        if (libreScore) {
+            if (LibreScore::needsBrowser(q.libreScoreInput) && !q.mayOpenBrowser) return end(LibreScore::noPermission());
+            auto output = [this, run](const QString& line) { post(run, [this, line] { emit cliOutput(line); }); };
+            const QString error = runLibreScore(q.libreScoreInput, run->stop, output, &run->bytes, &r.sourceFile);
+            if (run->stop.cancelled()) return;
+            if (!error.isEmpty()) return end(error);
+        } else if (!q.url.isEmpty()) {
             Http::Request get;
             if (!Http::splitUrl(q.url, &get.host, &get.pathAndQuery)) return end(QStringLiteral("The address of this score is damaged"));
             get.maxBytes = kLargest;
@@ -153,11 +170,35 @@ void ScoreJob::work(const std::shared_ptr<Run>& run) {
             if (!f.open(QIODevice::ReadOnly)) return end(QStringLiteral("%1 couldn't be opened").arg(file));
             if (f.size() > kLargest) return end(QStringLiteral("The file is larger than 64 MB"));
             run->bytes = f.readAll();
+            if (f.error() != QFile::NoError || run->bytes.size() != f.size()) return end(QStringLiteral("Could not read the whole file"));
         }
         if (!done(ScoreStep::File, sizeText(run->bytes.size()))) return;
     }
 
-    if (run->from <= ScoreStep::Notes) {
+    if (libreScore && run->from <= ScoreStep::Notes) {
+        if (!begin(ScoreStep::Notes)) return;
+        QString why;
+        if (!Midi::parse(run->bytes, &r.file, &why)) return end(QStringLiteral("Invalid LibreScore output. %1").arg(why));
+        // The general MIDI reader tolerates a missing final track for local files.
+        if (r.file.tracks.size() != qFromBigEndian<quint16>(run->bytes.constData() + 10))
+            return end(QStringLiteral("LibreScore returned an incomplete MIDI file. Try the download again."));
+        const MidiScore read = scoreFromMidi(r.file, q.parts);
+        r.score = read.score;
+        r.facts = read.facts;
+        r.tracks = read.tracks;
+        r.barTicks = read.barTicks;
+        r.midi = run->bytes;
+        r.score.title = titleFromFile(r.sourceFile);
+        const QString suffix = QStringLiteral(" - Full score");
+        if (r.score.title.endsWith(suffix)) r.score.title.chop(suffix.size());
+        // A sequence name may be present on the conductor track. A track
+        // containing notes is often just named after the instrument.
+        const auto& first = r.file.tracks.first();
+        if (first.notes == 0 && first.name != "Track 1" && first.name != "Conductor" && first.name != "Tempo")
+            r.score.title = first.name;
+        if (r.score.title.isEmpty()) r.score.title = r.sourceFile;
+        if (!done(ScoreStep::Notes, QStringLiteral("%1, %2").arg(r.facts.format, counted(int(r.score.measures.size()), "measure", "measures")))) return;
+    } else if (run->from <= ScoreStep::Notes) {
         if (!begin(ScoreStep::Notes)) return;
         ReadOptions o;
         o.parts = q.parts;
@@ -172,7 +213,12 @@ void ScoreJob::work(const std::shared_ptr<Run>& run) {
         if (!done(ScoreStep::Notes, QStringLiteral("%1, %2").arg(r.facts.format, counted(int(r.score.measures.size()), "measure", "measures")))) return;
     }
 
-    if (run->from <= ScoreStep::Order) {
+    if (libreScore && run->from <= ScoreStep::Order) {
+        if (!begin(ScoreStep::Order)) return;
+        r.played = perform(r.score, false);
+        if (r.played.notes.isEmpty()) return end(QStringLiteral("There are no notes to play in this score"));
+        if (!done(ScoreStep::Order, lengthText(r.played.totalSeconds()))) return;
+    } else if (run->from <= ScoreStep::Order) {
         if (!begin(ScoreStep::Order)) return;
         r.played = perform(r.score, q.repeats);
         if (r.played.notes.isEmpty()) return end(QStringLiteral("There are no notes to play in this score"));
@@ -192,9 +238,9 @@ void ScoreJob::work(const std::shared_ptr<Run>& run) {
 
     if (!begin(ScoreStep::Sheet)) return;
     Midi::Options o = q.sheet;
-    o.tracks.clear();
+    o.tracks = libreScore ? r.tracks : QSet<int>();
     o.barTicks = r.barTicks;
-    const QString source = !q.path.isEmpty() ? QFileInfo(q.path).fileName() : q.name.isEmpty() ? QUrl(q.url).fileName() : q.name;
+    const QString source = libreScore ? r.sourceFile : !q.path.isEmpty() ? QFileInfo(q.path).fileName() : q.name.isEmpty() ? QUrl(q.url).fileName() : q.name;
     r.sheet = Midi::convert(r.file, o, source);
     if (!done(ScoreStep::Sheet, QStringLiteral("%1, %2").arg(counted(r.sheet.notes, "note", "notes"), counted(r.sheet.chords, "chord", "chords")))) return;
     end({});

@@ -17,6 +17,7 @@ Everything you make is in `%LOCALAPPDATA%\shhh`. The Control Panel opens this fo
 | `recordings\` | What the recorder kept |
 | `transcriptions\`, `audio-transcriptions\`, `video-transcriptions\` | What was read from PDFs, recordings and videos |
 | `sheet-library\`, `score-lists\` | The Sheet Library and the lists of scores, so both work offline |
+| `scores\` | Verified original MIDI files produced by the LibreScore CLI for MuseScore links |
 | `backups\`, `recovery\` | Backups, and unsaved text after a crash |
 | `extensions\` | Extensions |
 | `updates\` | A download that is still going on |

@@ -1,0 +1,8 @@
+{
+  "name": "shhh-librescore",
+  "private": true,
+  "dependencies": {
+    "dl-librescore": "file:dl-librescore-b51c7a8.tgz",
+    "node-win-x64": "22.23.3"
+  }
+}

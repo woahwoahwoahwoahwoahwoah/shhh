@@ -1,5 +1,7 @@
 #pragma once
+#include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -15,6 +17,12 @@ inline QString dataDir() {
         return d;
     }();
     return dir;
+}
+
+inline QString shipped(const QString& name) {
+    const QDir home(QCoreApplication::applicationDirPath());
+    const QString packed = home.filePath(QStringLiteral("app/") + name);
+    return QFileInfo::exists(packed) ? packed : home.filePath(name);
 }
 
 inline QString sub(const QString& name) {

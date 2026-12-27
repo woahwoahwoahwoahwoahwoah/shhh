@@ -21,7 +21,7 @@ Two things are optional:
 
 1. Get the latest `shhh-…-windows-x64.zip` from the [releases on GitHub](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest).
 2. Unpack it into a folder of your own, for example in Documents. Avoid `Program Files`, because Windows protects that folder and shhh could not update itself there.
-3. Open the folder and start `shhh.exe`.
+3. Open the folder and start `shhh.exe`. The `app` folder beside it has the files shhh needs, so keep the two together.
 
 Unpack the zip completely before you start shhh. Started from inside the zip, it can't find the files it needs.
 

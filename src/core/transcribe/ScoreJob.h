@@ -20,6 +20,8 @@ struct ScoreRequest {
     QList<int> parts;
     bool repeats = true;
     Midi::Options sheet;
+    QString libreScoreInput;
+    bool mayOpenBrowser = false;
 };
 
 struct ScoreResult {
@@ -32,7 +34,9 @@ struct ScoreResult {
     QByteArray midi;
     Midi::File file;
     QVector<qint64> barTicks;
+    QSet<int> tracks;
     Midi::Conversion sheet;
+    QString sourceFile;
 };
 
 class ScoreJob : public QObject {
@@ -42,18 +46,23 @@ public:
     ~ScoreJob() override;
 
     void start(const ScoreRequest& request);
+    void clear();
     void change(const std::function<void(ScoreRequest&)>& edit);
     void cancel();
     bool running() const { return m_run != nullptr; }
     const ScoreRequest& request() const { return m_request; }
     const ScoreResult& result() const { return *m_result; }
+    const QByteArray& sourceData() const { return m_bytes; }
     QString stepDetail(ScoreStep step) const { return m_details[int(step)]; }
 
     static std::function<Http::Response(const Http::Request&)> fetch;
+    static std::function<QString(const QString& input, const Http::Cancel& stop, const std::function<void(QString)>& progress,
+                                 QByteArray* bytes, QString* fileName)> runLibreScore;
 
 signals:
     void stepStarted(Transcribe::ScoreStep step);
     void stepDone(Transcribe::ScoreStep step, const QString& detail);
+    void cliOutput(const QString& line);
     void received(qint64 bytes, qint64 total);
     void finished(bool ok);
 

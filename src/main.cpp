@@ -88,6 +88,10 @@ private:
 int main(int argc, char* argv[]) {
 #ifdef Q_OS_WIN
     SetCurrentProcessExplicitAppUserModelID(L"shhh.desktop");
+    std::wstring program(32768, L'\0');
+    program.resize(GetModuleFileNameW(nullptr, program.data(), DWORD(program.size())));
+    const QString packed = QFileInfo(QString::fromStdWString(program)).absolutePath() + QStringLiteral("/app");
+    if (QFileInfo(packed + QStringLiteral("/platforms")).isDir()) QCoreApplication::addLibraryPath(packed);
 #endif
     QApplication app(argc, argv);
     QApplication::setApplicationName("shhh");

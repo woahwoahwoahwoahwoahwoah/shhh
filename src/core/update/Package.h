@@ -8,7 +8,7 @@
 namespace Update {
 
 constexpr const char* kProgram = "shhh.exe";
-constexpr const char* kList = "release.json";
+constexpr const char* kList = "app/release.json";
 constexpr const char* kFolder = "shhh-update";
 
 struct Entry {
