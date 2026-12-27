@@ -15,55 +15,36 @@ and writes new sheets from MIDI files, scores, recordings and videos.
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-111111)](#system-requirements)
 [![C++20 and Qt 6](https://img.shields.io/badge/C%2B%2B20-Qt%206-111111)](#building-from-source)
 [![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
-> **No injection.** shhh doesn't inject code into, modify, or read the memory of any app or game. It plays by sending ordinary keyboard input, the same way you'd type it.
 
 [**Download**](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) · [Website](https://woahwoahwoahwoahwoahwoah.github.io/shhh/) · [Documentation](https://woahwoahwoahwoahwoahwoah.github.io/shhh/docs/) · [Release notes](update.md) · [Report a problem](https://github.com/woahwoahwoahwoahwoahwoah/shhh/issues)
 
-[![Download shhh virtual piano autoplayer](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/shhh/files/latest/download)
+[![Download shhh, a virtual piano autoplayer, from SourceForge](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/shhh/files/latest/download)
 
 </div>
 
-<img src="docs/screenshots/autoplayer.webp" alt="The Autoplayer playing Chopin's Waltz in A minor. The sheet is on the left with played notes faded, the Session box with its settings on the right." width="900"><img width="900" alt="image" src="https://github.com/user-attachments/assets/d4e74a13-c44d-4417-a0f4-e5669cc8ac47" /> 
+> [!NOTE]
+> **No injection.** shhh doesn't inject code into any app or game, change it or read its memory. It plays by sending ordinary keyboard input, the same way you would type it.
 
+<p align="center">
+  <img src="docs/screenshots/autoplayer.webp" alt="The Autoplayer playing Chopin's Waltz in A minor. The sheet is on the left with played notes faded, the Session box with its settings on the right." width="46.4%">
+  <img src="https://github.com/user-attachments/assets/d4e74a13-c44d-4417-a0f4-e5669cc8ac47" alt="shhh's floaters over a piano game: the current sheet, the next note and My sheets on the left, two Visual Viewers and the falling notes of the Piano floater on the right." width="51.6%">
+  <br><sub>Left, the Autoplayer. Right, shhh's floaters on top of a piano game.</sub>
+</p>
 
 ## Contents
 
-- [What shhh is](#what-shhh-is)
-- [Installation](#installation)
-- [Your first song](#your-first-song)
-- [Playing](#playing)
-- [The application, page by page](#the-application-page-by-page)
-- [Compact window, floaters and sessions](#compact-window-floaters-and-sessions)
-- [Themes and appearance](#themes-and-appearance)
-- [How it works](#how-it-works)
-  - [The big picture](#the-big-picture)
-  - [Reading a sheet](#reading-a-sheet)
-  - [The timing plan](#the-timing-plan)
-  - [The playback thread](#the-playback-thread)
-  - [Pressing keys](#pressing-keys)
-  - [Following a player](#following-a-player)
-  - [MIDI input and output](#midi-input-and-output)
-  - [From audio to notes](#from-audio-to-notes)
-  - [From notes to MIDI to a sheet](#from-notes-to-midi-to-a-sheet)
-  - [Listening live](#listening-live)
-  - [Printed music, scores and videos](#printed-music-scores-and-videos)
-  - [How shhh updates itself](#how-shhh-updates-itself)
-- [Notation](#notation)
-- [Keyboard shortcuts](#keyboard-shortcuts)
-- [Settings and files](#settings-and-files)
-- [Updates and releases](#updates-and-releases)
-- [Building from source](#building-from-source)
-- [Tests](#tests)
-- [Project structure](#project-structure)
-- [Troubleshooting](#troubleshooting)
-- [Questions and answers](#questions-and-answers)
-- [Known limitations](#known-limitations)
-- [Contributing](#contributing)
-- [License and credits](#license-and-credits)
+| | |
+| --- | --- |
+| **Start** | [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [Your first song](#your-first-song) |
+| **Use it** | [Playing](#playing) · [Page by page](#the-application-page-by-page) · [Compact window and floaters](#compact-window-floaters-and-sessions) · [Themes](#themes-and-appearance) · [Notation](#notation) · [Shortcuts](#keyboard-shortcuts) · [Settings and files](#settings-and-files) · [Updates](#updates-and-releases) |
+| **Get help** | [Troubleshooting](#troubleshooting) · [Questions and answers](#questions-and-answers) · [Known limitations](#known-limitations) |
+| **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Self-updating](#how-shhh-updates-itself) |
+| **Build it** | [Building from source](#building-from-source) · [Tests](#tests) · [Project structure](#project-structure) · [Contributing](#contributing) · [License and credits](#license-and-credits) |
 
 ## What shhh is
 
-SHHH is an open-source premium C++ virtual piano autoplayer for Windows and Roblox that plays sheets in your piano game, automatically, or you play yourself with note-assistance. It includes a library of over 30,000 sheets, MIDI-to-key bridging, customizable MIDI velocity and a low-latency playback engine, with 90+ distinct features in 12 groups designed to be easy to use.
+**shhh is an open source virtual piano autoplayer for Windows, written in C++.** It plays sheets in Roblox and other piano games by itself, or helps you play them yourself with Note Assist. It comes with a library of more than 30,000 sheets, a bridge from MIDI keyboards to your game, velocity you can shape and a playback engine with very low latency. In all there are [more than 90 features in 12 groups](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/), made to be easy to use.
+
 Many games have a piano that is played with the computer keyboard. Each key is a note, and players share pieces as plain text, such as `[6p] a [etus] [etus]`. shhh reads these sheets and presses the keys in time, as if you had played them.
 
 It covers the whole way of a piece. You can search for it, write it down from almost any source, shape how it is played, and send it to a game or to a MIDI device. Everything happens on your own PC, in one program.
@@ -77,6 +58,109 @@ A few ideas run through all of it:
 
 shhh is written in C++20 with Qt 6. It is an independent project and not associated with Roblox or any other game.
 
+## Features
+
+The most important ones at a glance. The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/).
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Autoplayer**
+
+- **Automatic** plays the whole sheet, into one window or system-wide. Pause with `\` and jump to any note.
+- **Manual** plays the next note or chord each time you press the trigger key.
+- **Natural** follows along while you play on your own keyboard.
+- **Precise timing**: notes run on a high-priority thread of their own and are [about half a millisecond late on average](#the-playback-thread).
+- **Dense sheets**: Black MIDI plays too, with key presses or over MIDI.
+
+</td>
+<td width="50%" valign="top">
+
+**Note Configuration**
+
+- **Timing**: delays, variation, chord spread, run spacing and pauses at line ends, so a sheet sounds played and not mechanical.
+- **Humanization**: a missed note now and then, hesitations and a tempo that drifts, as much as you like.
+- **Playback profiles**: Normal, Slow, Fast or your own, for how long keys are held and how often each note is struck.
+- There is more in the [guide to Note Configuration](docs/guide/note-configuration.md).
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Help while you play**
+
+- **Note Assist** puts wrong keys right. The game gets the sheet's note in place of yours, never both. You choose how close an attempt has to be.
+- **Upper and lower case**: let either case count, so `e` and `E` are the same note, or have the wrong case corrected.
+- **Chords and wrong notes**: one key can play both cases of a chord such as `[oO]`, and wrong notes can be ignored.
+- **Colors** show which notes you played, which were wrong and which were assisted.
+- Works with a computer keyboard and a MIDI keyboard.
+
+</td>
+<td width="50%" valign="top">
+
+**Sheets and library**
+
+- **Sheet Library**: more than 30,000 text and MIDI sheets from the virtual piano community's public Trello boards, with search, genres and favorites. One click plays a sheet.
+- **MuseScore scores**: more than 3,000 openly licensed scores to search and convert.
+- **Your own sheets**: import and export them inside shhh, and sort them with tags, favorites and collections. Everything is saved on your PC.
+- **Three ways to edit**: visual on a timeline, plain text, or interactive text.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Transcribe**
+
+- **MIDI Importer** turns `.mid` files into sheets, with chords grouped and notes moved into range.
+- **LibreScore** reads MuseScore and MusicXML files, and MuseScore links.
+- **PDF Transcriber** reads printed piano music, digital or scanned, to check beside the page.
+- **Audio Reader** turns recordings and the sound of videos into notes, with shhh's own audio engine (most accurate) or Basic Pitch (faster).
+- **Synthesia Video Reader** watches the keys light up, and listens to the sound as well.
+
+</td>
+<td width="50%" valign="top">
+
+**Eleven floaters**
+
+- Small windows that stay on top of your game, so you can see and control shhh without leaving it. Open as many as you like from the Control Panel or with `Ctrl+K`.
+- **Visual Viewer**: the notes around the one playing, as a bar, a mini sheet or the full note view.
+- **Piano**: notes falling onto a 61-key piano.
+- **Sheet Library**: find and load a sheet over your game.
+- **Listening**: writes down the piano music your PC is playing.
+- [All of them](#compact-window-floaters-and-sessions)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**MIDI**
+
+- **Output**: send notes to a MIDI device, or to a game or program that reads MIDI, in place of key presses.
+- **Input**: connect a MIDI keyboard and play along in Natural mode.
+- **Bridge MIDI to QWERTY**: your MIDI keyboard presses the matching keys in your game, chords included.
+- **Velocity**: from the sheet, constant, random, dynamic, by playing speed or with a curve you draw. Set it for single notes, or turn it off so every note plays equally hard.
+- **Sustain** (Pedal or Always) with your game's pedal key or on the MIDI output, and **88 Keys** for the full range.
+- **Virtual outputs**: a MIDI device of shhh's own for other programs. Needs the loopMIDI driver.
+
+</td>
+<td width="50%" valign="top">
+
+**Look**
+
+- **Themes**: three built-in ones, or your own from the Theme Editor with a live preview.
+- **Colors and shapes**: accent, text, surfaces and notes, how round corners are and the light along edges.
+- **Glass and pictures**: an optional see-through look over an image or GIF of yours.
+- **Fix contrast** finds text that is hard to read and corrects it.
+- **Share a theme** as a single file, with its picture inside.
+
+</td>
+</tr>
+</table>
+
 ## Installation
 
 ### System requirements
@@ -84,10 +168,10 @@ shhh is written in C++20 with Qt 6. It is an independent project and not associa
 | | |
 | --- | --- |
 | Windows | 10 or 11, 64-bit |
-| Disk space | About 350 MB, plus your sheets and recordings |
+| Disk space | About 550 MB, plus your sheets and recordings |
 | Memory | The Shhh Audio Engine uses about 1 GB while it reads a recording. Playing needs far less |
 | Processor | 64-bit. Reading audio is faster with AVX2 |
-| Internet | Only for the Sheet Library, the score search and updates |
+| Internet | Only for the Sheet Library, the score search, MuseScore links and updates |
 | Optional | [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) for the Legacy audio engine and the Listening floater. Most PCs have it |
 | Optional | [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) to create virtual MIDI devices |
 
@@ -95,7 +179,7 @@ shhh is written in C++20 with Qt 6. It is an independent project and not associa
 
 1. Download `shhh-0.8.0-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest). There is a [mirror on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
 2. Unpack it into a folder of your own, for example in Documents. In `Program Files`, Windows would keep shhh from updating itself.
-3. Start `shhh.exe`.
+3. Start `shhh.exe`. Keep the `app` folder beside it, because it has the files shhh needs.
 
 The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**. To be sure that you have the original file, compare its checksum with the one GitHub shows beside the download:
 
@@ -192,9 +276,7 @@ Where a sheet stops sounding like a machine. Set the gaps between notes, how cho
 <img src="docs/screenshots/sheet-library.webp" alt="The Sheet Library with a search for Chopin" width="100%">
 
 - **Community sheets**: more than 30,000 sheets from over 200 public Trello boards of the virtual piano community. shhh reads them once, keeps them on your PC and then only looks for changes. You can add boards of your own.
-- **MuseScore scores**: more than 3,000 openly licensed scores from five collections (MuseTrainer, Distant Listening Corpus, ASAP, OpenScore Lieder and OpenScore String Quartets). Click one, and shhh turns it into a sheet.
-
-Paste a MuseScore score link into **LibreScore** and choose **Import**. shhh uses the LibreScore CLI from [NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore) to read an available score. It needs a browser for that, so shhh asks for your permission first. The notes open in the preview, and nothing is added to your sheets until you save. The Windows release includes LibreScore and its own Node.js runtime. The separate **Search musescore.com** button in the Sheet Library opens a browser search.
+- **MuseScore scores**: more than 3,000 openly licensed scores from five collections (MuseTrainer, Distant Listening Corpus, ASAP, OpenScore Lieder and OpenScore String Quartets). Click one, and shhh turns it into a sheet. **Search musescore.com** opens a search there in your browser.
 
 ### Sheets and Collections
 
@@ -209,6 +291,8 @@ Your own library, with search, tags, favorites, collections and every earlier ve
 | **PDF Transcriber** | Printed piano music, digital or scanned | Recognized, to check beside the page |
 | **Audio Reader** | MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more, and the sound of videos | Heard, to check beside the recording |
 | **Synthesia Video Reader** | Videos of a keyboard that lights up | Seen and heard, to check beside the video |
+
+**MuseScore links.** Paste a link into **LibreScore** and choose **Import**. shhh reads an available score with the LibreScore CLI from [NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore), which is part of the Windows release. It needs a browser for that, so shhh asks for your permission first. The notes open in the preview, and nothing is added to your sheets until you save.
 
 <img src="docs/screenshots/audio-reader.webp" alt="The Audio Reader with forty seconds of Handel's Passacaglia: the waveform above and the 278 notes it found below" width="100%">
 
@@ -604,7 +688,7 @@ cmake --build build
 | A copy to work with | `build\shhh.exe` |
 | The test program | `build\shhh_tests.exe` |
 
-The engines, their models and Audiveris are part of the repository, so nothing else has to be downloaded. A full build takes a while on a small PC. `-DSHHH_RELEASE=OFF` leaves out the release zip and `-DSHHH_BUILD_TESTS=OFF` the tests.
+The engines, their models, Audiveris and LibreScore are part of the repository, so nothing else has to be downloaded. A full build takes a while on a small PC. `-DSHHH_RELEASE=OFF` leaves out the release zip and `-DSHHH_BUILD_TESTS=OFF` the tests.
 
 The version number is in one place, the `project` line of `CMakeLists.txt`. The program, its file properties, the zip, the updater and the website all take it from there.
 
@@ -662,7 +746,7 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `src/core/update` | Downloading, checking, installing and taking back updates |
 | `src/ui` | Windows and pages, themes, icons, floaters, the compact window |
 | `ShhhAudioEngine`, `ShhhVideoEngine` | The two engines, with their models |
-| `third_party` | Audiveris, ONNX Runtime and Basic Pitch |
+| `third_party` | Audiveris, LibreScore, ONNX Runtime and Basic Pitch |
 | `tests` | The test program and its data |
 | `cmake`, `resources`, `tools` | Build scripts, file properties, the icon |
 | `docs` | The documentation in `docs/guide`, screenshots and the logo |
@@ -716,7 +800,7 @@ With games and websites where the computer keyboard plays a piano in the usual 6
 <summary><b>Does it send anything about me?</b></summary>
 <br>
 
-No. shhh connects to the internet for the public sheet boards and score lists, for files you choose there, and to ask GitHub for a new version. Recordings, videos, PDFs and sheets stay on your PC.
+No. shhh connects to the internet for the public sheet boards and score lists, for files you choose there, for MuseScore links you import, and to ask GitHub for a new version. Recordings, videos, PDFs and sheets stay on your PC.
 
 </details>
 
@@ -776,7 +860,8 @@ No. Key presses, sound capture, text recognition and MIDI all use Windows.
 - Transcribing recordings is made for piano. Other instruments, voices, a lot of pedal and echo cost accuracy.
 - The Listening floater can take a guitar, a harp or a music box for a piano.
 - Handwritten sheet music can't be read, and neither can videos of a pianist's hands.
-- musescore.com and YouTube are not read directly.
+- A MuseScore link needs a browser, and only works if LibreScore can get the score.
+- YouTube links are not read.
 - Virtual MIDI outputs need the driver of loopMIDI.
 - The program isn't signed, so Windows may warn you the first time.
 
@@ -791,105 +876,6 @@ Reports, ideas and corrections are welcome in the [issues](https://github.com/wo
 
 The documentation is in `docs/guide`, one Markdown file for each page of the website. Corrections there help as much as code.
 
-## Some Features
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Autoplayer
-- A separate high-priority thread then presses each key (or sends each MIDI note) at its exact moment, it can play extreme Black MIDI sheets at high precision on QWERTY and MIDI playbacks
-- **Automatic** (the default): press Start and shhh plays the whole sheet, to one window or system-wide. Optional countdown, pause and resume with `\`, and jump to any note.
-- **Manual**: each press of the trigger key plays the next note or chord.
-- **Natural**: you play on your own keyboard and shhh follows along, marking each note right, wrong, assisted or skipped.
-- **Precise timing**: lowest possible latency, notes run on their own high-priority thread with a high-resolution timer.
-
-</td>
-<td width="50%" valign="top">
-
-  ### Note Configuration
-
-- Note Configuration allows you to decide how your sheet is played, allowing you to customize your pace, stripping away the robotic accuracy of a MIDI. You can set humanization, delays, chord spread, run spacing, or custom playback profiles via the page.
-- **Timing Customization** for delays, variation, chord spread, run spacing and line pauses, so playback sounds played rather than mechanical.
-- **Humanization** play like a person, missed notes, tempo drifts, hesitations while still sounding beautiful.
-- **Playback profiles** (Normal, Slow, Fast or your own) set how long keys are held and how often each note is struck.
-
-<em>Theres more, See <a href="DOCUMENTATION.md#humanizer">Note Configuration</a>.</em>
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### Natural playing help
-
-- **Note Assist** puts wrong keys right: the game gets the sheet's note in place of yours, never both. Customizable strength, intensity & tolerance, Works with MIDI input devices.
-- **Matching rules**: Force correct case, Both cases in a chord (`[oO]`), Ignore wrong notes and Either case counts.
-- **Visual feedback** on every session, wrong notes in red, mark assisted notes, mark notes you played.
-- **Either case counts / Force correct case** Shift or not, what you pressed plays. `e` or `E` count as the same note.
-
-</td>
-<td width="50%" valign="top">
-
-### Sheets and library
-
-- **Sheets**: your own collection, with `.mid` files imported as sheets. No need to open folders, everything is saved locally and you can import / export data within shhh.
-- **Sheet Library**: Contains over 30,000 QWERTY and MIDI sheets, sheets from the virtual piano community's public Trello boards, with search, categories, favorites and one click to play.
-- **Three editing views**: visual (drag notes on a timeline), plain text and interactive text for sheet customization / editing.
-- **Categories** Each sheet can be categorized in it's own collection, genre and favorites. 
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### Transcribe
-
-- **MIDI Importer** turns `.mid` files into playable sheets, with automatic chord grouping and range folding.
-- **PDF Transcriber** reads printed piano music, digital or scanned, into MIDI and a sheet you can check against the page.
-- **Audio Reader** turns a recording or a video's soundtrack into notes, using shhh's own native AI engine (most accurate) or the Basic Pitch engine (faster).
-- **Video Reader** reads Synthesia-style videos by watching the keys light up, and can listen to the sound as well for better accuracy.
-
-</td>
-<td width="50%" valign="top">
-
-### Floating Windows (10)
-
-- Floaters are small windows that stay on top of your game, so you can see or control shhh without switching away from it. You can open several at once, such as Next note, Current sheet, Session (the Autoplayer's settings), Piano, Recorder and Transpose & octave. They are accessible via the control panel and search bar.
-- **Visual Viewer Floater**: the notes around the one playing, with playback controls, as a bar, a mini sheet or the full note view. Open as many as you like.
-- **Piano Visualizer Floater**: falling or rising notes on a 61-key piano.
-- **Sheet Library Floater**: load in a MIDI or QWERTY sheet from shhh's built in library (30k+).
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### MIDI input and output
-
-- **MIDI output**: send notes to a MIDI device, or to any game or app that reads MIDI, instead of pressing keys.
-- **MIDI input**: connect a MIDI keyboard and play along in Natural mode.
-- **Bridge MIDI to QWERTY**: your MIDI keyboard presses the matching keys in your game, chords included.
-- **Custom velocity**: choose how hard notes play: from the sheet, constant, randomized, dynamic, by playing speed, or with a curve you draw or start from a preset (Linear, Log, Exp, S-curve), smoothed if you like. You can also set it for selected notes, or turn velocity off so every note plays equally hard.
-- **Sustain**: Pedal, Hold or Always, with your game's pedal key (Space by default) or on the MIDI output, and **88 Keys** for a fuller piano sound.
-- **Virtual MIDI outputs**: create a MIDI device of shhh's own for other apps to use (needs the loopMIDI driver).
-
-</td>
-<td width="50%" valign="top">
-
-### Themes and appearance
-
-- **Themes**: use a built-in theme, or make your own in the Theme Editor with a live preview.
-- **Glass**: an optional translucent look, saved with each theme, off by default.
-- **Background picture**: put your own image or GIF behind the app.
-- **Custom colors**: change the accent, text, surfaces and note colors, along with corner roundness and edge lighting.
-- **Fix contrast**: checks that your text is easy to read and adjusts the colors if it isn't.
-- **Import & export**: save a sheet and export it, everything is saved locally.
-
-</td>
-</tr>
-</table>
-+ more
-
 ## License and credits
 
 shhh is free software under the [GNU General Public License 3.0](LICENSE). You may use, study, share and change it. If you pass on a changed version, it has to stay under the same license, with its source.
@@ -903,6 +889,9 @@ The release contains work by others under their own licenses. Their texts are be
 | [Basic Pitch](https://github.com/spotify/basic-pitch) | Spotify | Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Microsoft | MIT |
 | [Audiveris](https://github.com/Audiveris/audiveris) | Hervé Bitteur and contributors | AGPL-3.0, run as a separate program |
+| [dl-librescore](https://github.com/NicolasBonnin/dl-librescore), the LibreScore CLI | LibreScore contributors, fork by NicolasBonnin | MIT, run as a separate program |
+| [Node.js](https://nodejs.org/) | OpenJS Foundation and contributors | MIT, with further notices in `LICENSE-node.txt` |
+| [FFmpeg](https://ffmpeg.org/), through Qt Multimedia | The FFmpeg developers | LGPL-2.1 or later, linked dynamically |
 | video2midi, the basis of the Shhh Video Engine | svsd_val | See `ShhhVideoEngine` |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | Niels Lohmann | MIT |
 
