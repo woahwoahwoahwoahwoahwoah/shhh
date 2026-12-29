@@ -1,13 +1,4 @@
 # shhh 0.8.3
-
-Three looks for the Piano Visualizer, a Listening floater that hears more, and a calmer Autoplayer page.
-
-Everything that changed since the last version on GitHub (0.8.0). The same list is in shhh under Help › About shhh › What's New.
-
-**You have 0.8.0?** Press **Update** at the top of shhh's window. It downloads this version, checks it and installs it when shhh restarts.
-
-**Coming from 0.7.2 or earlier?** Download the zip below, unpack it and use the new folder once. Your sheets, settings and themes are kept, since they live outside the program's folder.
-
 ## New Features
 
 - The Piano Visualizer comes in three styles. Matching Colors lights up every key in the color of its note, Night has dark keys, glowing notes and a few sparks, and Letters on Notes writes the key to press on every note, so you can read ahead
