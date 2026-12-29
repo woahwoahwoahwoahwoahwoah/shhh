@@ -46,6 +46,7 @@ struct InferenceWorkspace {
     bool measure = false;
     std::vector<Certainty> certainty;
     Paths decode(const Tensor& projected, const std::vector<int64_t>& starts);
+    Paths suspect(const Tensor& projected, float least);
 
   private:
     std::vector<float> single, forward, backward, spans, terms;
@@ -85,6 +86,8 @@ class Model {
     Tensor input(const Audio&) const;
     Notes infer(const Tensor& audio, std::vector<int64_t>& starts, int64_t lastFrame,
                 const std::string& criterion, InferenceWorkspace& workspace) const;
+    Notes listen(const Tensor& audio, float least, const std::string& criterion,
+                 InferenceWorkspace& workspace) const;
 
   private:
     Tensor w(const std::string& name) const { return weights.at(name); }

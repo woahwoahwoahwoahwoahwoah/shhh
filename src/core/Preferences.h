@@ -231,7 +231,7 @@ public:
     int sustainCutoffMs() const { return m_sustainCutoffMs; }
     void setSustainCutoffMs(int ms);
     static constexpr int kSustainMinMs = 100, kSustainMaxMs = 30000;
-    enum class SustainMode { Pedal, Always };
+    enum class SustainMode { Pedal, Always, Toggle };
     SustainMode sustainMode() const { return m_sustainMode; }
     void setSustainMode(SustainMode m);
     static QString sustainModeName(SustainMode m);

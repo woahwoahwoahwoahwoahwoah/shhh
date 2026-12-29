@@ -3,6 +3,7 @@
 #include "Transcription.h"
 #include "core/transcribe/Job.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QVector>
 #include <functional>
@@ -10,6 +11,8 @@
 #include <optional>
 
 class QThread;
+
+namespace Midi { struct Conversion; }
 
 namespace Audio {
 
@@ -27,12 +30,29 @@ public:
         QVector<Note> notes;
     };
 
+    struct Diagnostics {
+        qint64 received = 0, kept = 0, silent = 0, paused = 0, lost = 0;
+        qint64 heardQuickly = 0, heardCarefully = 0;
+        SoundSource::Trouble device;
+        float loudest = 0;
+        int quickPasses = 0, carefulPasses = 0;
+        double quickMs = 0, quickWorstMs = 0, carefulMs = 0, carefulWorstMs = 0;
+        double behind = 0, behindWorst = 0, backlogWorst = 0;
+        int starts = 0, ends = 0, together = 0, mostAtOnce = 0;
+        int unsure = 0, foreign = 0, joined = 0;
+        double sure = 0;
+        bool verified = false, pianoCheck = true;
+        QJsonObject toJson() const;
+    };
+
     explicit LiveListener(QObject* parent = nullptr);
     ~LiveListener() override;
 
     static std::function<std::unique_ptr<SoundSource>()> source;
     static std::optional<double> pace;
     static double alongside();
+    bool pianoCheck() const { return m_pianoCheck; }
+    void setPianoCheck(bool on);
 
     bool start(QString* error);
     void pause();
@@ -55,9 +75,14 @@ public:
     QString checkLeft() const;
     Trace trace(double span) const;
     Transcription transcription() const;
+    Diagnostics diagnostics() const;
+    static QString diagnosticsFile();
 
+    QDateTime begun() const;
+    Midi::Conversion sheet() const;
     Transcribe::SheetConversion save(const QString& name);
     QString savedSheet() const { return m_saved; }
+    QString sameSheet() const;
     bool unsaved() const;
 
 signals:
@@ -70,7 +95,9 @@ private:
     void capture(Take& t);
     void recognize(Take& t);
     void check(Take& t);
-    void compose(Take& t, bool final);
+    bool follow(Take& t, QString* error);
+    bool compose(Take& t, bool now = false);
+    void finish(Take& t, bool checked);
     void run(const QString& name, const std::function<void()>& work, int priority);
     void post(const Take& t, const std::function<void()>& what);
     void set(State s);
@@ -81,7 +108,7 @@ private:
     QVector<QThread*> m_threads;
     State m_state = State::Idle;
     QString m_error, m_saved;
-    bool m_checking = false, m_checked = false;
+    bool m_checking = false, m_checked = false, m_pianoCheck = true;
 };
 
 }

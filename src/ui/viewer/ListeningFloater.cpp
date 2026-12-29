@@ -1,6 +1,8 @@
 #include "ListeningFloater.h"
 #include "Floaters.h"
+#include "core/Autoplayer.h"
 #include "core/Bus.h"
+#include "core/Midi.h"
 #include "core/SheetStore.h"
 #include "core/audio/AudioMidi.h"
 #include "core/audio/Listen.h"
@@ -208,16 +210,30 @@ ListeningPanel::ListeningPanel(FloaterWindow* w) : m_window(w) {
     m_paper = new ListeningPaper;
     v->addWidget(m_paper, 1);
 
+    m_piano = new CheckBox(QStringLiteral("Piano Check"), m_listener.pianoCheck());
+    m_piano->setObjectName("listeningPianoCheck");
+    m_piano->setFocusPolicy(Qt::NoFocus);
+    m_piano->setToolTip(QStringLiteral("Leaves out what doesn't sound like a piano, such as voices, strings and drums.\nYou can switch it at any time. It also applies to the notes already heard."));
+    m_piano->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_piano->setFixedWidth(m_piano->sizeHint().width() + 4);
+    connect(m_piano, &QAbstractButton::toggled, this, [this](bool on) { m_listener.setPianoCheck(on); });
+    m_above = new QHBoxLayout;
+    v->addLayout(m_above);
+
     auto* row = new QHBoxLayout;
+    m_row = row;
     row->setSpacing(6);
-    m_start = button(row, QStringLiteral("Start listening"), "listen", true, "listeningStart", [this] { start(); });
-    m_pause = button(row, QStringLiteral("Pause"), "pause", false, "listeningPause", [this] {
+    m_start = button(row, QStringLiteral("Start listening"), "listen", Button::Primary, "listeningStart", [this] { start(); });
+    m_pause = button(row, QStringLiteral("Pause"), "pause", Button::Secondary, "listeningPause", [this] {
         if (m_listener.state() == State::Paused) m_listener.resume();
         else m_listener.pause();
     });
-    m_stop = button(row, QStringLiteral("Stop"), "stop", true, "listeningStop", [this] { m_listener.stop(); });
-    m_save = button(row, QStringLiteral("Save to library"), "library", true, "listeningSave", [this] { save(); });
-    m_play = button(row, QStringLiteral("Play"), "play", false, "listeningPlay", [this] { play(); });
+    m_stop = button(row, QStringLiteral("Stop"), "stop", Button::Primary, "listeningStop", [this] { m_listener.stop(); });
+    row->addSpacing(4);
+    row->addWidget(m_piano);
+    m_save = button(row, QStringLiteral("Save to library"), "library", Button::Primary, "listeningSave", [this] { save(); });
+    m_load = button(row, QStringLiteral("Load in Autoplayer"), "play", Button::Tinted, "listeningLoad", [this] { load(); });
+    m_load->setToolTip(QStringLiteral("Opens the notes in the Autoplayer. They play when you press Start there."));
     m_hear = new IconButton("sound", QStringLiteral("Listen to the notes"), 28, 15);
     m_hear->setObjectName("listeningHear");
     m_hear->setFocusPolicy(Qt::NoFocus);
@@ -235,7 +251,7 @@ ListeningPanel::ListeningPanel(FloaterWindow* w) : m_window(w) {
     m_again->setFocusPolicy(Qt::NoFocus);
     connect(m_again, &QAbstractButton::clicked, this, [this] { if (settled()) start(); });
     row->addWidget(m_again);
-    m_steps << Step{m_again, QStringLiteral("Listen again"), "refresh", false};
+    m_steps << Step{m_again, QStringLiteral("Listen again"), "refresh"};
     v->addLayout(row);
 
     m_tick.setInterval(200);
@@ -277,19 +293,20 @@ QString ListeningPanel::count() const { return m_count->text(); }
 QString ListeningPanel::problem() const { return m_problem->text(); }
 bool ListeningPanel::idle() const { return m_listener.state() == State::Idle; }
 
-Button* ListeningPanel::button(QHBoxLayout* row, const QString& text, const QString& icon, bool primary, const char* name, const std::function<void()>& go) {
-    auto* b = new Button(text, icon, primary ? Button::Primary : Button::Secondary, true);
+Button* ListeningPanel::button(QHBoxLayout* row, const QString& text, const QString& icon, int look, const char* name, const std::function<void()>& go) {
+    auto* b = new Button(text, icon, Button::Variant(look), true);
     b->setObjectName(name);
     b->setFocusPolicy(Qt::NoFocus);
     connect(b, &QAbstractButton::clicked, this, go);
     row->addWidget(b);
-    m_steps << Step{b, {}, icon, primary};
+    m_steps << Step{b, {}, icon};
     return b;
 }
 
 void ListeningPanel::start() {
     hear(false);
     m_name.clear();
+    m_loaded.clear();
     m_listener.start(nullptr);
 }
 
@@ -307,28 +324,49 @@ void ListeningPanel::changed() {
 
 void ListeningPanel::refresh() {
     const State s = m_listener.state();
-    const bool live = m_listener.listening(), done = s == State::Done, some = done && m_listener.notes() > 0;
+    const bool live = m_listener.listening(), busy = s == State::Finishing, some = s == State::Done && m_listener.notes() > 0;
     const bool kept = some && SheetStore::instance().find(m_listener.savedSheet());
-    m_start->setVisible(!live && s != State::Finishing && !some);
+    m_start->setVisible(!live && !busy && !some);
     m_start->setText(s == State::Failed ? QStringLiteral("Try again") : QStringLiteral("Start listening"));
     m_pause->setVisible(live);
     m_pause->setEnabled(s != State::Starting);
     m_pause->setText(s == State::Paused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
     setIcon(m_pause, s == State::Paused ? "play" : "pause");
-    m_stop->setVisible(live || s == State::Finishing);
+    m_stop->setVisible(live || (busy && !m_listener.checking()));
     m_stop->setEnabled(s == State::Listening || s == State::Paused);
-    m_save->setVisible(some && !kept);
-    m_save->setToolTip(m_listener.checking() ? QStringLiteral("Save the notes as they are now. The check ends then.") : QStringLiteral("Make a sheet of the notes, under a name you choose"));
-    m_play->setVisible(kept);
-    m_play->setToolTip(QStringLiteral("Load the sheet into the Autoplayer"));
+    m_save->setVisible(some);
+    m_save->setEnabled(!kept);
+    m_save->setText(kept ? QStringLiteral("Saved") : QStringLiteral("Save to library"));
+    m_save->setToolTip(kept ? QStringLiteral("It's in your library") : QStringLiteral("Make a sheet of the notes, under a name you choose"));
+    setIcon(m_save, kept ? "check" : "library");
+    m_load->setVisible(some);
     m_hear->setVisible(some);
     m_hear->setIconName(m_preview.playing() ? "stop" : "sound");
     m_hear->setToolTip(m_preview.playing() ? QStringLiteral("Stop") : QStringLiteral("Listen to the notes"));
-    m_skip->setVisible(some && !kept && m_listener.checking());
+    m_skip->setVisible(busy && m_listener.checking());
     m_again->setVisible(some);
-    m_progress->setVisible(some && m_listener.checking());
+    m_progress->setVisible(busy);
+    m_piano->setCheckedSilently(m_listener.pianoCheck());
+    placePiano();
     say();
     emit refreshed();
+}
+
+void ListeningPanel::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    if (m_row) placePiano();
+}
+
+void ListeningPanel::placePiano() {
+    int need = m_piano->width() + 16;
+    for (const Button* b : {m_start, m_pause, m_stop, m_skip})
+        if (!b->isHidden()) need += b->sizeHint().width() + m_row->spacing();
+    const bool above = !m_save->isHidden() || need > m_window->width() - 14;
+    const bool now = m_above->indexOf(m_piano) >= 0;
+    if (above == now) return;
+    (now ? m_above : m_row)->removeWidget(m_piano);
+    if (above) m_above->addWidget(m_piano, 1, Qt::AlignLeft);
+    else m_row->insertWidget(m_row->indexOf(m_stop) + 2, m_piano);
 }
 
 void ListeningPanel::setIcon(Button* b, const QString& icon) {
@@ -339,7 +377,7 @@ void ListeningPanel::setIcon(Button* b, const QString& icon) {
 void ListeningPanel::say() {
     const State s = m_listener.state();
     const int n = m_listener.notes();
-    QString text, problem;
+    QString text, problem, left;
     const char* tone = "2";
     switch (s) {
     case State::Idle: text = QStringLiteral("Ready to listen"); break;
@@ -353,22 +391,26 @@ void ListeningPanel::say() {
         }
         break;
     case State::Paused: text = QStringLiteral("Paused"); break;
-    case State::Finishing: text = QStringLiteral("Writing the last notes"); break;
+    case State::Finishing:
+        text = QStringLiteral("Finalizing transcription");
+        if (m_listener.checking()) {
+            text += QStringLiteral(", %1%").arg(int(m_listener.checkedPart() * 100));
+            left = m_listener.checkLeft();
+        }
+        m_progress->setValue(m_listener.checkedPart());
+        break;
     case State::Failed: text = QStringLiteral("Couldn't listen"); problem = m_listener.error(); break;
     case State::Done:
         tone = "1";
         if (!n) text = QStringLiteral("No piano notes were heard");
         else if (const SheetEntry* e = SheetStore::instance().find(m_listener.savedSheet())) text = QStringLiteral("Saved as “%1”").arg(e->name);
-        else if (m_listener.checking()) {
-            const QString left = m_listener.checkLeft();
-            text = QStringLiteral("Checking the notes, %1%").arg(int(m_listener.checkedPart() * 100)) + (left.isEmpty() ? QString() : QStringLiteral(" · ") + left);
-            m_progress->setValue(m_listener.checkedPart());
-        } else text = m_listener.checked() ? QStringLiteral("Heard and checked") : QStringLiteral("Heard");
+        else text = QStringLiteral("Transcription completed");
         problem = m_listener.remark();
         break;
     }
     QStringList count;
-    if (s != State::Idle && s != State::Failed) {
+    if (!left.isEmpty()) count << left;
+    else if (s != State::Idle && s != State::Failed) {
         if (n) count << counted(n);
         count << Audio::clockText(m_listener.seconds());
     }
@@ -382,22 +424,46 @@ void ListeningPanel::say() {
     if (other) emit said();
 }
 
+QString ListeningPanel::usualName() const {
+    return QStringLiteral("Heard on %1").arg(QLocale().toString(m_listener.begun(), QStringLiteral("d MMMM, H:mm")));
+}
+
+bool ListeningPanel::inAutoplayer() const {
+    const auto& ap = Autoplayer::instance();
+    return !m_loaded.isEmpty() && ap.hasDraft() && ap.text() == m_loaded;
+}
+
 bool ListeningPanel::save() {
     if (!m_listener.unsaved()) return true;
-    const QString usual = SheetStore::instance().uniqueName(QStringLiteral("Heard on %1").arg(QLocale().toString(QDateTime::currentDateTime(), QStringLiteral("d MMMM, H:mm"))));
+    const QString usual = SheetStore::instance().uniqueName(usualName());
     const auto name = Library::askText(m_window, QStringLiteral("Save to library"), QStringLiteral("Sheet name"), m_name.isEmpty() ? usual : m_name, QStringLiteral("Save"));
     if (!name) return false;
     m_name = name->isEmpty() ? usual : *name;
     const Transcribe::SheetConversion c = m_listener.save(m_name);
     if (!c.ok) { notifyError(c.error); return false; }
-    toast(QStringLiteral("Saved as the sheet “%1”%2").arg(c.name, c.folded ? QStringLiteral(" · %1 moved by octaves to fit").arg(counted(c.folded)) : QString()), "library");
+    if (inAutoplayer()) Autoplayer::instance().keepDraftAs(c.sheetId);
+    if (c.replaced) toast(QStringLiteral("These notes are in your library already, as “%1”").arg(c.name), "library");
+    else {
+        QStringList more;
+        if (c.folded) more << QStringLiteral("%1 moved by octaves to fit").arg(counted(c.folded));
+        if (c.dropped) more << QStringLiteral("%1 left out, outside the keys you chose").arg(counted(c.dropped));
+        toast(QStringLiteral("Saved as the sheet “%1”%2").arg(c.name, more.isEmpty() ? QString() : QStringLiteral(" · ") + more.join(QStringLiteral(" · "))), "library");
+    }
     refresh();
     return true;
 }
 
-void ListeningPanel::play() {
+void ListeningPanel::load() {
     hear(false);
-    if (const QString id = m_listener.savedSheet(); SheetStore::instance().find(id)) Library::loadIntoAutoplayer(id, m_window, false);
+    if (const QString id = m_listener.savedSheet(); SheetStore::instance().find(id)) {
+        if (!Library::loadIntoAutoplayer(id, m_window, false)) return;
+    } else {
+        const Midi::Conversion c = m_listener.sheet();
+        if (c.text.isEmpty()) { notifyError(QStringLiteral("There are no notes to load")); return; }
+        if (!Library::loadUnsavedIntoAutoplayer(m_name.isEmpty() ? usualName() : m_name, c.text, c.timing, m_window)) return;
+        m_loaded = Autoplayer::instance().text();
+    }
+    emit Bus::instance().showAutoplayer();
 }
 
 void ListeningPanel::hear(bool on) {
@@ -412,7 +478,7 @@ void ListeningPanel::hear(bool on) {
 bool ListeningPanel::settled() {
     if (m_closing) return false;
     const bool live = m_listener.listening() && m_listener.notes() > 0;
-    if (!live && !m_listener.unsaved()) return true;
+    if (!live && (!m_listener.unsaved() || inAutoplayer())) return true;
     if (live) m_listener.pause();
     const int answer = Library::choose(m_window, QStringLiteral("Unsaved notes"), QStringLiteral("Save the notes shhh heard?"),
                                        QStringLiteral("%1 in %2").arg(counted(m_listener.notes()), Audio::clockText(m_listener.seconds())),
@@ -422,7 +488,7 @@ bool ListeningPanel::settled() {
         if (live) m_listener.resume();
         return false;
     }
-    if (!live) return save();
+    if (m_listener.state() == State::Done) return save();
     m_closing = true;
     m_listener.stop();
     return false;

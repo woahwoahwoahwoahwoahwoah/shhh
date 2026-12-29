@@ -103,7 +103,8 @@ struct Autoplayer::Engine {
         qint64 lastUs = -1, ringUntilUs = 0, liftEndsUs = 0;
         quint64 repedal = 0;
     } pedal;
-    bool pedalAlways() const { return live.sustainMode == Preferences::SustainMode::Always; }
+    bool pedalAlways() const { return live.sustainMode != Preferences::SustainMode::Pedal; }
+    bool pedalTaps() const { return live.sustainMode == Preferences::SustainMode::Toggle; }
     bool pedalWanted() const { return live.sustain && live.active && (live.mode != Mode::Natural || pedalAlways()); }
     bool pedalKeyWanted() const {
         if (!pedal.session || !live.pedalVk || !route()) return false;
@@ -111,7 +112,7 @@ struct Autoplayer::Engine {
     }
     void pedalSync() {
         const quint32 want = pedalKeyWanted() ? live.pedalVk : 0;
-        if (sender.pedalKey() != want) sender.setPedal(want);
+        if (sender.pedalKey() != want || (want && sender.pedalTaps() != pedalTaps())) sender.setPedal(want, pedalTaps());
         if (MidiDevices* const midi = MidiDevices::made()) {
             const bool ring = !pedal.session || pedalAlways() || pedal.down;
             if (midi->pedal.exchange(ring) && !ring) midi->endSustain();

@@ -71,10 +71,14 @@ public:
     void releaseHeld(quint64 generation, const QString& only = {});
     void releaseAll();
     void releaseNotes();
-    void setPedal(quint32 vk);
+    void setPedal(quint32 vk, bool taps = false);
     void keepPedal();
-    bool pedalOwed() const { return m_owedWindow != 0; }
+    bool pedalOwed() const;
     quint32 pedalKey() const { return m_pedalVk; }
+    bool pedalTaps() const { return m_pedalTaps; }
+    static constexpr int kTapMs = 25;
+    std::function<quintptr()> testFront;
+    std::function<void(quint32 vk, bool up)> testTap;
     std::atomic<bool> pedalHeld{false};
     QStringList pedalLog;
     void flush() { deliver(); }
@@ -118,6 +122,14 @@ private:
     quint32 m_pedalVk = 0, m_pedalSent = 0, m_owedKey = 0;
     quintptr m_pedalWindow = 0, m_owedWindow = 0;
     qint64 m_owedUntilUs = 0, m_pedalSentUs = 0;
+    struct Tapped { quint32 vk = 0; qint64 untilUs = 0; };
+    QHash<quintptr, Tapped> m_tapped;
+    bool m_pedalTaps = false, m_tapSoon = false;
+    quint32 m_tapVk = 0;
+    qint64 m_tapUs = 0;
+    bool tapKey(quint32 vk, bool up);
+    void endTap();
+    void settleTaps(bool targetInFront);
     std::atomic<int> m_count{0};
     static int waitFor(int key, int holdMs, const QVector<int>& each);
     void liftKey(quint16 scan);

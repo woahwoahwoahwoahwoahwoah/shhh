@@ -782,6 +782,7 @@ SheetsPage::SheetsPage() : Page("sheets", "Sheets", "Your library: browse, edit,
     });
     connect(m_editor, &SheetEditor::cleaned, this, &SheetsPage::showClean);
     connect(m_name, &QLineEdit::textEdited, this, edited);
+    for (QLineEdit* l : {m_name, m_author, m_tags}) connect(l, &QLineEdit::textChanged, l, [l] { if (l->isReadOnly()) l->setCursorPosition(0); });
     connect(&SheetStore::instance(), &SheetStore::changed, this, &SheetsPage::syncFromStore);
     connect(&CollectionStore::instance(), &CollectionStore::changed, this, [this] {
         refreshDetails();
@@ -1207,6 +1208,7 @@ void SheetsPage::setEditing(bool on) {
         m_clickMenu->setVisible(mode == EditMode::InteractiveText);
     }
     m_name->setReadOnly(!on);
+    if (!on) for (QLineEdit* l : {m_name, m_author, m_tags}) l->setCursorPosition(0);
     m_name->setFocusPolicy(on ? Qt::StrongFocus : Qt::ClickFocus);
     for (QLineEdit* l : {m_author, m_tags}) {
         l->setReadOnly(!on);

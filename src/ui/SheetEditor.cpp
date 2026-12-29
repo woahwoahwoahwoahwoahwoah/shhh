@@ -529,9 +529,10 @@ void SheetEditor::applySelections() {
         sel.cursor.setPosition(m_spanStart);
         sel.cursor.setPosition(std::min(m_spanStart + std::max(1, m_spanLength), document()->characterCount() - 1),
                                QTextCursor::KeepAnchor);
-        sel.format.setBackground(withAlpha(th.accent, th.dark ? 0.16 : 0.10));
+        const QColor mark = m_currentColor.isValid() ? m_currentColor : th.accent;
+        sel.format.setBackground(withAlpha(mark, m_currentColor.isValid() ? 0.26 : th.dark ? 0.16 : 0.10));
         sel.format.setUnderlineStyle(QTextCharFormat::SingleUnderline);
-        sel.format.setUnderlineColor(th.accent);
+        sel.format.setUnderlineColor(mark);
         all << sel;
     }
     setExtraSelections(all);

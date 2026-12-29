@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QThread>
+#include <algorithm>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -569,7 +570,7 @@ void KeySender::release(quint16 scan, quint64 generation) {
 
 #ifdef Q_OS_WIN
 namespace {
-constexpr qint64 kOwedForUs = 600 * 1000000LL, kSettleUs = 30000;
+constexpr qint64 kOwedForUs = 600 * 1000000LL, kSettleUs = 30000, kTapBackUs = 30 * 1000000LL;
 
 bool extendedKey(quint32 vk) {
     switch (vk) {
@@ -631,6 +632,60 @@ bool KeySender::sendPedal(bool up) {
 #endif
 }
 
+bool KeySender::pedalOwed() const {
+    if (m_owedWindow || m_tapVk) return true;
+    const qint64 now = PlaybackThread::nowUs();
+    return std::any_of(m_tapped.cbegin(), m_tapped.cend(), [now](const Tapped& t) { return now < t.untilUs; });
+}
+
+bool KeySender::tapKey(quint32 vk, bool up) {
+    if (testTap) { testTap(vk, up); return true; }
+#ifdef Q_OS_WIN
+    return sendKey(vk, up);
+#else
+    return false;
+#endif
+}
+
+void KeySender::endTap() {
+    if (!m_tapVk) return;
+    tapKey(std::exchange(m_tapVk, 0), true);
+    m_tapUs = PlaybackThread::nowUs();
+}
+
+void KeySender::settleTaps(bool targetInFront) {
+#ifdef Q_OS_WIN
+    if (!m_pedalTaps && m_tapped.isEmpty() && !m_tapVk) return;
+    const qint64 now = PlaybackThread::nowUs(), rest = kTapMs * 1000LL;
+    const auto soon = [this, rest](qint64 from) {
+        if (std::exchange(m_tapSoon, true)) return;
+        PlaybackThread::instance().at(from + rest, PlaybackThread::Release, [this] { m_tapSoon = false; settleTaps(false); });
+    };
+    if (m_tapUs && now < m_tapUs + rest) return soon(m_tapUs);
+    if (m_tapVk) {
+        endTap();
+        return soon(m_tapUs);
+    }
+    if (!testFront) m_tapped.removeIf([](const auto& it) { return !IsWindow(reinterpret_cast<HWND>(it.key())); });
+    const quintptr front = testFront ? testFront() : reinterpret_cast<quintptr>(GetForegroundWindow());
+    if (!front) return;
+    const bool want = m_pedalVk && m_pedalTaps && (testFront || pedalSounds());
+    const auto on = m_tapped.find(front);
+    if (want && on != m_tapped.end() && on->vk == m_pedalVk) {
+        on->untilUs = now + kTapBackUs;
+        return;
+    }
+    if (on == m_tapped.end() ? !want || !targetInFront : !want && now >= on->untilUs) return;
+    const quint32 vk = on == m_tapped.end() ? m_pedalVk : on->vk;
+    if (!tapKey(vk, false)) return;
+    if (on == m_tapped.end()) m_tapped.insert(front, {vk, now + kTapBackUs});
+    else m_tapped.erase(on);
+    m_tapVk = vk;
+    m_tapUs = now;
+    soon(now);
+#endif
+}
+
 void KeySender::liftPedal() {
     if (!m_pedalVk) return;
     if (m_pedalSent) sendPedal(true);
@@ -639,24 +694,27 @@ void KeySender::liftPedal() {
     report(Event::Pedal, QStringLiteral("up"));
 }
 
-void KeySender::setPedal(quint32 vk) {
+void KeySender::setPedal(quint32 vk, bool taps) {
     auto& thread = PlaybackThread::instance();
     if (!thread.onThread()) {
-        thread.run([this, vk] { setPedal(vk); });
+        thread.run([this, vk, taps] { setPedal(vk, taps); });
         if (QThread::currentThread() == this->thread()) deliver();
         return;
     }
-    if (vk == m_pedalVk) return;
+    if (vk == m_pedalVk && (!vk || taps == m_pedalTaps)) return;
     liftPedal();
-    if (!vk) return;
+    if (!vk) return settleTaps(false);
     m_pedalVk = vk;
+    m_pedalTaps = taps;
     pedalHeld = true;
-    if (pedalSounds()) sendPedal(false);
+    settleTaps(true);
+    if (!taps && pedalSounds()) sendPedal(false);
     report(Event::Pedal, QStringLiteral("down"));
 }
 
 void KeySender::keepPedal() {
     Q_ASSERT(PlaybackThread::instance().onThread());
+    settleTaps(true);
 #ifdef Q_OS_WIN
     const HWND front = GetForegroundWindow();
     if (m_owedWindow) {
@@ -667,7 +725,7 @@ void KeySender::keepPedal() {
             m_owedWindow = 0;
         }
     }
-    if (!m_pedalVk || !front) return;
+    if (!m_pedalVk || m_pedalTaps || !front) return;
     if (!pedalSounds()) {
         if (m_pedalSent) sendPedal(true);
         return;
@@ -687,6 +745,7 @@ void KeySender::releaseAll() {
         return;
     }
     setPedal(0);
+    endTap();
     releaseNotes();
 }
 

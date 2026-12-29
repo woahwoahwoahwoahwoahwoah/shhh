@@ -34,8 +34,9 @@ export const live = (() => {
   for (let s = 0; s < 4; s += 0.045) body += bar(x(s), 37, 3.4, 11 + (Math.sin(s * 9) + 1) * 6, '#7d7d7d', 1)
   for (let s = 0.4; s <= 4.4; s += 0.4) body += arrow([[x(s), 60], [x(s), 116]], '', { dim: true }) + bar(x(s) - 4, 120, 26, 24, '#f4f4f4', 3)
   body += text(x(0.4) - 4, 163, 'every 0.4 s', { size: 13, fill: '#a8a8a8' }) + line(x(4), 14, x(4), 232, '#666', 1, 'stroke-dasharray="3 4"') + text(x(4) + 8, 24, 'Stop', { size: 13, fill: '#a8a8a8' })
-  body += bar(x(4.1), 203, 270, 26, '#3fb774', 3) + text(x(4.1) + 135, 221, 'Shhh Audio Engine', { anchor: 'middle', size: 13, fill: '#000', weight: 600 })
-  return drawing(w, 246, 'Three lanes. Sound is captured without a break, notes are read from it every 0.4 seconds, and after Stop the Shhh Audio Engine checks everything once more.', body, 'With eight processor threads or more, the check already runs along while the music plays.')
+  for (const s of [1.3, 2.7]) body += bar(x(s), 203, 105, 26, '#3fb774', 3)
+  body += bar(x(4.1), 203, 160, 26, '#3fb774', 3) + text(x(4.1) + 80, 221, 'Shhh Audio Engine', { anchor: 'middle', size: 13, fill: '#000', weight: 600 })
+  return drawing(w, 246, 'Three lanes. Sound is captured without a break, notes are read from it every 0.4 seconds, and the Shhh Audio Engine goes over them in larger steps, the last of them after Stop.', body, 'On a processor without AVX2, the check runs only after Stop.')
 })()
 
 export const attacks = (() => {

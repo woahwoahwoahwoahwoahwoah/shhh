@@ -39,6 +39,7 @@ This is about the [Listening floater](listening-floater.md).
 - It listens to the device Windows plays through. Check in Windows which one that is.
 - *No piano in this sound* means that shhh hears something but no struck, fading notes. Turn up a quiet piano, or read the recording with the [Audio Reader](audio-reader.md) instead.
 - If the page says that the Microsoft Visual C++ Redistributable is missing, install it from the link shown there and start shhh again.
+- When notes go missing, `listening.json` in shhh's data folder tells how the last 20 takes went: how much sound came in, whether any was lost on the way, how long the engines needed, and how many notes were left out as unsure or as another instrument.
 
 ## Reading a recording is slow
 

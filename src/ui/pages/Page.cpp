@@ -2,13 +2,14 @@
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 
+#include <QEvent>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QScrollBar>
 #include <QVBoxLayout>
 
 Page::Page(const QString& key, const QString& title, const QString& subtitle, int maxWidth, QWidget* parent)
-    : SteadyScroll(parent), m_key(key), m_title(title) {
+    : SteadyScroll(parent), m_key(key), m_title(title), m_maxWidth(maxWidth) {
     setWidgetResizable(true);
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -58,6 +59,52 @@ void Page::setTight() {
     m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
 }
 
+void Page::setFull() {
+    m_full = true;
+    m_side = 20;
+    m_top = 16;
+    m_bottom = 14;
+    m_header->hide();
+    m_outer->setStretch(0, 0);
+    m_outer->setStretch(2, 0);
+    m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
+}
+
+QVBoxLayout* Page::addFooter() {
+    m_footer = new QWidget(this);
+    m_footer->setAutoFillBackground(false);
+    m_footerRow = new QHBoxLayout(m_footer);
+    m_footerRow->setContentsMargins(m_side, 0, m_side, 16);
+    auto* column = new QWidget;
+    column->setMaximumWidth(m_maxWidth);
+    m_footerRow->addStretch(1);
+    m_footerRow->addWidget(column, 1000);
+    m_footerRow->addStretch(1);
+    auto* v = new QVBoxLayout(column);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
+    m_bottom = 10;
+    m_outer->setContentsMargins(m_side, m_top, m_side, m_bottom);
+    m_footer->installEventFilter(this);
+    return v;
+}
+
+void Page::placeFooter() {
+    if (!m_footer) return;
+    m_footerRow->setContentsMargins(m_side, 0, m_side, 16);
+    const int least = std::max(1, width() - verticalScrollBar()->sizeHint().width());
+    const int tall = m_footerRow->hasHeightForWidth() ? m_footerRow->totalHeightForWidth(least) : m_footerRow->totalSizeHint().height();
+    m_footer->setGeometry(0, height() - tall, viewport()->width(), tall);
+    if (tall == m_footerHeight) return;
+    m_footerHeight = tall;
+    setViewportMargins(0, 0, 0, tall);
+}
+
+bool Page::eventFilter(QObject* o, QEvent* e) {
+    if (m_footer && o == m_footer && e->type() == QEvent::LayoutRequest) placeFooter();
+    return SteadyScroll::eventFilter(o, e);
+}
+
 void Page::animateIn() {
     m_fx = new QGraphicsOpacityEffect(this);
     m_fx->setOpacity(0.0);
@@ -73,10 +120,12 @@ void Page::setEnter(double v) {
 void Page::resizeEvent(QResizeEvent* e) {
     QScrollArea::resizeEvent(e);
     if (m_compact) return;
-    const int side = width() > 760 ? 40 : width() > 560 ? 24 : 16;
+    placeFooter();
+    const int side = m_full ? (width() > 760 ? 20 : 12) : width() > 760 ? 40 : width() > 560 ? 24 : 16;
     if (side != m_side) {
         m_side = side;
         const QMargins m = m_outer->contentsMargins();
         m_outer->setContentsMargins(side, m.top(), side, m.bottom());
+        placeFooter();
     }
 }

@@ -30,10 +30,12 @@ signals:
     void closeFloatingViewer();
     void floatingSettingsChanged();
     void viewerStyleChanged();
+    void openPianoLook();
     void showNotes(const QList<int>& notes);
     void editNote(int index);
     void openNaturalSettings();
     void showMainWindow();
+    void showAutoplayer();
     void importMidi(const QString& path);
     void searchScores(const QString& query);
     void focusModeChanged(bool on);

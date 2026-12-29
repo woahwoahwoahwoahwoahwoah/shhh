@@ -814,13 +814,52 @@ static void testSheetTextFeatures() {
 }
 
 static void testVisualizerFeatures() {
-    section("Piano Visualizer: the page, key styles, glow, keys held for their notes, the preview, one look with the floaters");
+    section("Piano Visualizer: the page, three styles with settings of their own, Look, Pause, letters, one look with the floaters");
     auto& ap = Autoplayer::instance();
     auto& sk = SoundingKeys::instance();
     auto& sender = KeySender::instance();
-    const ViewerStyle saved = ViewerStyle::current();
+    auto& looks = PianoLooks::instance();
+    auto& pv = PianoPreview::instance();
+    const int chosenBefore = looks.chosen();
+    const PianoLook before[PianoLook::kStyles] = {looks.look(0), looks.look(1), looks.look(2)};
+    for (int i = 0; i < PianoLook::kStyles; ++i) looks.reset(i);
+    looks.choose(PianoLook::Matching);
+
+    {
+        const PianoLook a = PianoLook::defaults(PianoLook::Matching), b = PianoLook::defaults(PianoLook::Night), c = PianoLook::defaults(PianoLook::Letters);
+        CHECK(a.noteColors == PianoLook::ViewerColors && a.keyLight && a.lightColors == PianoLook::NoteLight && a.beams && a.beamIntensity == 35
+              && a.beamFade == PianoLook::SmoothFade && a.octaveLabels && a.soundingLabels && !a.otherLabels && !a.glow && a.glowIntensity == 20
+              && a.fadeIn && a.fadeInMs == 180 && a.line && !a.sparks);
+        CHECK(b.keyColors == PianoLook::Dark && b.noteWidth < 70 && b.glow && b.glowIntensity == 55 && b.line && b.lineBrightness >= 80 && b.lineThickness == 2
+              && b.sparks && b.sparkIntensity == 30 && b.sparkCount == PianoLook::FewSparks && b.keyLight && !b.beams && !b.noteLabels && b.fadeIn
+              && b.fadeInMs == 180 && b.bloom == PianoLook::SubtleBloom);
+        CHECK(c.noteLabels && c.noteLabelNames == PianoLook::KeyToPress && c.noteLabelWeight == PianoLook::Semibold && c.noteLabelSize == 100
+              && !c.noteLabelColor.isValid() && !c.soundingLabels && !c.otherLabels && !c.beams && !c.glow && c.glowIntensity == 15 && c.line && c.fadeIn
+              && c.fadeInMs == 180 && !c.sparks);
+    }
+    {
+        QTemporaryDir dir;
+        QSettings old(dir.filePath("old.ini"), QSettings::IniFormat);
+        CHECK(PianoLook::fromOldSettings(old) == PianoLook::defaults(PianoLook::Matching));
+        old.setValue("piano/keyStyle", 2);
+        old.setValue("viewer/keyColors", 1);
+        old.setValue("piano/whiteKeyColor", "#334455");
+        old.setValue("viewer/keyboardSize", 84);
+        old.setValue("viewer/keyLight", "#ff8800");
+        old.setValue("viewer/floaterKeyLight", "#22cc66");
+        old.setValue("piano/fallSpeed", 140);
+        old.setValue("viewer/keyLabels", 3);
+        PianoLook moved = PianoLook::fromOldSettings(old);
+        CHECK(moved.keyStyle == PianoLook::Glass && moved.keyColors == PianoLook::Classic && moved.whiteKeys == QColor("#334455") && moved.keySize == 150
+              && moved.lightColor == QColor("#22cc66") && moved.fallSpeed == 140);
+        CHECK(moved.lightColors == PianoLook::NoteLight && moved.beams && !moved.otherLabels && moved.glowIntensity == 20);
+        moved.write(old);
+        CHECK(PianoLook::read(old, PianoLook::Matching) == moved && PianoLook::read(old, PianoLook::Night) == PianoLook::defaults(PianoLook::Night));
+        CHECK(old.value("piano/keyStyle").toInt() == 2 && old.value("viewer/keyboardSize").toInt() == 84);
+    }
+
     QString err;
-    const QString id = SheetStore::instance().create("Visualizer test", "t [uo] {asd} y\np - [qe] r", &err);
+    const QString id = SheetStore::instance().create("Visualizer test", "t [uo] {asd} y\np - [qe] r\nt y u i o p a s d f", &err);
     CHECK(ap.loadSheet(id, &err));
     MainWindow window;
     window.askRecover = [](const RecoveryDraft&) { return 1; };
@@ -836,75 +875,156 @@ static void testVisualizerFeatures() {
     CHECK(page && page->piano() && page->piano()->isVisible());
     if (!page) return;
     PianoKeyboard* piano = page->piano();
-    wait(100);
-    CHECK(piano->height() >= 380 && !piano->stripRect().isEmpty() && piano->keysRect().bottom() <= piano->stripRect().top() + 0.5);
+    wait(300);
+    CHECK(piano->height() > page->height() * 0.7 && piano->width() > page->width() * 0.9);
+    CHECK(piano->stripRect().isEmpty() && std::abs(piano->keysRect().bottom() - piano->height()) < 0.5);
+    CHECK(piano->keysRect().height() >= 90 && piano->keysRect().height() <= piano->height() * 0.45 + 1);
+    CHECK(page->verticalScrollBar()->maximum() == 0 && page->horizontalScrollBar()->maximum() == 0);
+    for (QWidget* w : page->findChildren<PageHeader*>()) CHECK(!w->isVisible());
+    CHECK(page->findChild<QLabel*>("pianoSheetName")->text() == "Visualizer test");
+    for (const QSize& size : {QSize(1000, 700), QSize(860, 600), QSize(1440, 960)}) {
+        window.resize(size);
+        wait(150);
+        CHECK(page->horizontalScrollBar()->maximum() == 0 && piano->height() > page->height() * 0.55 && piano->keysRect().height() >= 24);
+    }
 
     FloaterWindow* floater = FloaterManager::instance().open("piano");
     CHECK(floater);
     PianoKeyboard* small = floater ? floater->findChild<PianoKeyboard*>("floaterPiano") : nullptr;
     if (floater) { floater->present(); wait(100); }
-    auto* styleBox = page->findChild<Dropdown*>("pianoKeyStyle");
+
+    auto* lookButton = page->findChild<QAbstractButton*>("pianoLook");
+    CHECK(lookButton && !window.findChild<LookPanel*>());
+    struct Windows : QObject {
+        int shown = 0;
+        bool eventFilter(QObject* o, QEvent* e) override {
+            shown += e->type() == QEvent::Show && o->isWidgetType() && static_cast<QWidget*>(o)->isWindow();
+            return false;
+        }
+    } windows;
+    auto brightest = [](const QImage& img) {
+        int most = 0;
+        for (int y = 0; y < img.height(); ++y) for (int x = 0; x < img.width(); ++x) most = std::max(most, qGray(img.pixel(x, y)));
+        return most;
+    };
+    const QImage lookIdle = lookButton->grab().toImage();
+    qApp->installEventFilter(&windows);
+    lookButton->click();
+    wait(300);
+    qApp->removeEventFilter(&windows);
+    CHECK_EQ(windows.shown, 0);
+    auto* panel = window.findChild<LookPanel*>("lookPanel");
+    CHECK(panel && panel->isVisible());
+    if (!panel) return;
+    const QImage lookOpen = lookButton->grab().toImage();
+    CHECK(brightest(lookOpen) > brightest(lookIdle) + 40);
+    CHECK(lookOpen.pixel(3, lookOpen.height() / 2) == lookIdle.pixel(3, lookIdle.height() / 2) && lookOpen.pixel(lookOpen.width() / 2, 1) == lookIdle.pixel(lookIdle.width() / 2, 1));
+    for (QLabel* l : panel->findChildren<QLabel*>()) CHECK(l->text() != "Look");
+    CHECK(panel->findChildren<SegmentedControl*>().isEmpty());
+    CHECK(window.rect().adjusted(-20, -20, 20, 20).contains(panel->geometry()));
+    auto card = [&](int style) { return panel->findChild<QAbstractButton*>("lookStyle-" + PianoLook::styleKey(style)); };
+    auto shown = [&](const char* name) {
+        const QWidget* w = panel->findChild<QWidget*>(name);
+        for (int up = 0; w && up < 3; ++up, w = w->parentWidget()) if (w->isHidden()) return false;
+        return w != nullptr;
+    };
+    auto slide = [&](const char* name, int v) { if (auto* s = panel->findChild<SliderField*>(name)) s->setValue(v, true); };
+    CHECK(card(0)->isChecked() && !card(1)->isChecked());
+    CHECK(shown("lookBeamIntensity") && !shown("lookSparkIntensity") && !shown("lookBloom") && !shown("lookNoteLabelSize") && !shown("lookNoteColor"));
+    slide("lookBeamIntensity", 80);
+    CHECK(looks.current().beamIntensity == 80 && looks.look(1).beamIntensity == 35 && looks.look(2).beamIntensity == 35);
+    card(PianoLook::Night)->click();
+    wait(40);
+    CHECK(looks.chosen() == PianoLook::Night && looks.current() == PianoLook::defaults(PianoLook::Night) && card(1)->isChecked());
+    CHECK(piano->look().style == PianoLook::Night && (!small || small->look().style == PianoLook::Night));
+    CHECK(!shown("lookBeamIntensity") && shown("lookSparkIntensity") && shown("lookBloom"));
+    slide("lookGlowIntensity", 90);
+    card(PianoLook::Letters)->click();
+    CHECK(looks.current() == PianoLook::defaults(PianoLook::Letters) && shown("lookNoteLabelSize"));
+    card(PianoLook::Matching)->click();
+    wait(40);
+    CHECK(looks.current().beamIntensity == 80 && looks.current().glowIntensity == 20 && looks.look(1).glowIntensity == 90);
+    looks.flush();
+    CHECK(onDisk("piano/style").toString() == "matching" && onDisk("piano/matching/beamIntensity").toInt() == 80 && onDisk("piano/night/glowIntensity").toInt() == 90);
+    looks.choose(PianoLook::Night);
+    looks.reload();
+    CHECK(looks.chosen() == PianoLook::Night && looks.look(0).beamIntensity == 80 && looks.look(1).glowIntensity == 90 && looks.isDefault(2));
+    looks.choose(PianoLook::Matching);
+    auto* reset = panel->findChild<Button*>("lookReset");
+    CHECK(reset && reset->isEnabled());
+    reset->click();
+    CHECK(looks.isDefault(0) && looks.look(1).glowIntensity == 90 && reset->text() == "Undo");
+    reset->click();
+    CHECK(looks.look(0).beamIntensity == 80);
+    reset->click();
+    CHECK(looks.isDefault(0) && looks.look(1).glowIntensity == 90);
+    looks.flush();
+    CHECK(!onDisk("piano/matching/beamIntensity").isValid() && onDisk("piano/night/glowIntensity").toInt() == 90);
+
+    auto* styleBox = panel->findChild<Dropdown*>("lookKeyStyle");
     CHECK(styleBox);
-    QImage looks[5];
+    QImage pictures[5];
     const PianoLayout L = piano->layout();
     for (int s = 0; s < 5 && styleBox; ++s) {
-        styleBox->setCurrent(ViewerStyle::keyStyleNames()[s]);
+        styleBox->setCurrent(PianoLook::keyStyleNames()[s]);
         wait(40);
-        CHECK(ViewerStyle::current().keyStyle == ViewerStyle::KeyStyle(s) && Paths::settings().value("piano/keyStyle").toInt() == s);
-        looks[s] = piano->grab(piano->keysRect().toAlignedRect()).toImage();
-        if (small) {
-            CHECK(small->grab().toImage().size().isValid());
-        }
+        CHECK(looks.current().keyStyle == s);
+        pictures[s] = piano->grab(piano->keysRect().toAlignedRect()).toImage();
     }
     int distinct = 0;
     for (int a = 0; a < 5; ++a) {
         bool unique = true;
-        for (int b = 0; b < a; ++b) unique &= looks[a] != looks[b];
+        for (int b = 0; b < a; ++b) unique &= pictures[a] != pictures[b];
         distinct += unique;
     }
     CHECK(distinct == 5);
-    styleBox->setCurrent(ViewerStyle::keyStyleNames()[0]);
-    wait(30);
-    if (small) {
-        const QImage a = piano->grab(piano->keysRect().toAlignedRect()).toImage();
-        const PianoLayout sl = small->layout();
-        const QImage b = small->grab(small->keysRect().toAlignedRect()).toImage();
-        const int pitch = Notation::pitchOf('t');
-        const QColor ca = a.pixelColor(int(L.center(pitch)), 12), cb = b.pixelColor(int(sl.center(pitch)), 12);
-        CHECK(std::abs(ca.red() - cb.red()) + std::abs(ca.green() - cb.green()) + std::abs(ca.blue() - cb.blue()) < 30);
-    }
-    if (auto* glow = page->findChild<Toggle*>("pianoGlow")) {
-        glow->click();
-        CHECK(!ViewerStyle::current().glow && !Paths::settings().value("piano/glow").toBool());
-        glow->click();
-        CHECK(ViewerStyle::current().glow);
-    }
-    if (auto* intensity = page->findChild<ValueControl*>("pianoGlowIntensity")) {
-        intensity->setValue(90, true);
-        CHECK(ViewerStyle::current().glowIntensity == 90);
-    }
+    if (styleBox) styleBox->setCurrent(PianoLook::keyStyleNames()[0]);
     {
-        ViewerStyle v = ViewerStyle::current();
-        v.whiteKeyColor = QColor("#334455");
-        v.save();
+        PianoLook l = looks.current();
+        l.whiteKeys = QColor("#334455");
+        looks.set(l);
         wait(30);
         const QImage img = piano->grab(piano->keysRect().toAlignedRect()).toImage();
-        const QColor c = img.pixelColor(int(L.center(Notation::pitchOf('t'))), img.height() - 8);
-        CHECK(std::abs(c.red() - 0x33) < 40 && std::abs(c.blue() - 0x55) < 40);
-        auto* back = page->findChild<Button*>("pianoWhiteKeysReset");
-        CHECK(back && back->isVisible());
+        const QColor c = img.pixelColor(int(L.center(Notation::pitchOf('y'))), img.height() / 2);
+        CHECK(std::abs(c.red() - 0x33) < 20 && std::abs(c.blue() - 0x55) < 20);
+        auto* back = panel->findChild<Button*>("lookWhiteKeysReset");
+        CHECK(back && !back->isHidden());
+        if (back) back->click();
+        CHECK(!looks.current().whiteKeys.isValid());
     }
-    if (auto* reset = page->findChild<Button*>("pianoResetLook")) {
-        reset->click();
-        const ViewerStyle d;
-        CHECK(!ViewerStyle::current().whiteKeyColor.isValid() && ViewerStyle::current().glowIntensity == d.glowIntensity
-              && ViewerStyle::current().keyStyle == ViewerStyle::Realistic);
+    {
+        auto press = [](QWidget* w) {
+            const QPointF at(8, 8);
+            QMouseEvent down(QEvent::MouseButtonPress, at, w->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(w, &down);
+            QMouseEvent up(QEvent::MouseButtonRelease, at, w->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(w, &up);
+        };
+        auto* play = page->findChild<QAbstractButton*>("pianoPause");
+        press(play);
+        CHECK(pv.playing() && !panel->closing());
+        press(play);
+        pv.stop();
+        CHECK(!panel->closing());
+        press(piano);
+        CHECK(panel->closing());
+        wait(250);
+        CHECK(!window.findChild<LookPanel*>());
+        emit Bus::instance().openPianoLook();
+        wait(250);
+        panel = window.findChild<LookPanel*>();
+        CHECK(panel && panel->isVisible() && window.current() == "piano");
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        if (panel) QApplication::sendEvent(panel, &escape);
+        wait(250);
+        CHECK(!window.findChild<LookPanel*>());
     }
 
     sender.simulate = true;
+    sender.sent.clear();
     sk.clear();
     {
-        CHECK(ViewerStyle::current().keyHold == ViewerStyle::NoteLength);
+        CHECK(looks.current().keyHold == PianoLook::NoteLength);
         const int len = PianoKeys::soundingMs(ap.plan(), 0);
         CHECK(len >= 120);
         sender.press("t", 30);
@@ -914,15 +1034,15 @@ static void testVisualizerFeatures() {
         CHECK(!sk.easing());
         wait(len / 2 + 200);
         CHECK(!sk.isActive(Notation::pitchOf('t')));
-        ViewerStyle v = ViewerStyle::current();
-        v.keyHold = ViewerStyle::KeyDown;
-        v.save();
+        PianoLook l = looks.current();
+        l.keyHold = PianoLook::KeyDown;
+        looks.set(l);
         sender.press("t", 30);
         emit ap.noteStarted(0);
         wait(130);
         CHECK(!sk.isActive(Notation::pitchOf('t')));
-        v.keyHold = ViewerStyle::NoteLength;
-        v.save();
+        l.keyHold = PianoLook::NoteLength;
+        looks.set(l);
         sender.press("y", 30);
         emit ap.noteStarted(3);
         wait(40);
@@ -934,60 +1054,184 @@ static void testVisualizerFeatures() {
     wait(300);
     CHECK(!sk.easing());
 
+    auto* pause = page->findChild<QAbstractButton*>("pianoPause");
+    auto* where = page->findChild<QLabel*>("pianoWhere");
+    auto* sound = page->findChild<QAbstractButton*>("pianoSound");
+    {
+        auto* start = page->findChild<QAbstractButton*>("pianoStart");
+        auto* open = page->findChild<QAbstractButton*>("pianoOpenFloater");
+        CHECK(sound && start && open && sound->parentWidget() == pause->parentWidget() && open->parentWidget() == pause->parentWidget() && start->parentWidget() != pause->parentWidget());
+        CHECK(sound->isVisible() && sound->x() < pause->x() && pause->x() < lookButton->x() && lookButton->x() < open->x());
+        CHECK(std::abs(open->geometry().right() - piano->geometry().right()) <= 2 && open->geometry().bottom() < piano->y());
+        const bool heard = pv.sound();
+        sound->click();
+        CHECK(pv.sound() == !heard && sound->isChecked() == !heard);
+        sound->click();
+        CHECK(pv.sound() == heard);
+    }
+    auto alike = [](const QColor& a, const QColor& b, int off) {
+        return std::abs(a.red() - b.red()) <= off && std::abs(a.green() - b.green()) <= off && std::abs(a.blue() - b.blue()) <= off;
+    };
     {
         sender.sent.clear();
-        auto& pv = PianoPreview::instance();
-        CHECK(!pv.playing());
-        CHECK(pv.start(0, &err) && pv.playing());
-        wait(60);
+        ap.seek(0);
+        CHECK(pause && pause->text() == "Play" && !pv.playing());
+        pause->click();
+        CHECK(pv.moving() && pause->text() == "Pause" && where->text().startsWith("Playing only here"));
+        wait(140);
         CHECK(!sk.active().isEmpty() && sender.sent.isEmpty());
-        CHECK(page->findChild<Button*>("pianoPreview")->text() == "Stop preview");
-        CHECK(!page->nowPlaying().isEmpty());
-        const double t0 = pv.nowMs();
-        wait(200);
-        CHECK(pv.nowMs() > t0 + 150);
+        pause->click();
+        CHECK(pv.playing() && pv.paused() && pause->text() == "Play" && where->text().startsWith("Paused"));
+        const double held = pv.nowMs();
+        wait(60);
+        struct Count : QObject { int n = 0; bool eventFilter(QObject*, QEvent* e) override { n += e->type() == QEvent::Paint; return false; } } paints;
+        const QImage still = piano->grab().toImage();
+        piano->installEventFilter(&paints);
+        wait(300);
+        CHECK(paints.n <= 1 && pv.nowMs() == held);
+        piano->removeEventFilter(&paints);
+        CHECK(piano->grab().toImage() == still);
+        for (int style = 0; style < PianoLook::kStyles; ++style) {
+            looks.choose(style);
+            wait(30);
+            const PianoPainter::Scene s = piano->scene();
+            const int pitch = Notation::pitchOf('t');
+            CHECK(s.lit.contains(pitch) && s.lit[pitch].down && s.lit[pitch].level == 1.0);
+            const auto note = std::find_if(s.notes.begin(), s.notes.end(), [&](const PianoPainter::Note& n) { return n.pitch == pitch; });
+            CHECK(note != s.notes.end() && note->color == s.lit[pitch].color && note->key == 't');
+            if (style != PianoLook::Matching || note == s.notes.end()) continue;
+            const QImage img = piano->grab().toImage();
+            const int x = int(s.layout.center(pitch));
+            CHECK(alike(img.pixelColor(x, int(s.keys.top() + s.keys.height() * 0.5)), note->color, 2));
+            CHECK(note->bottom < s.lane.bottom() || alike(img.pixelColor(x, int(s.lane.bottom()) - 5), note->color, 2));
+        }
+        looks.choose(PianoLook::Matching);
+        pause->click();
+        wait(120);
+        CHECK(pv.moving() && pv.nowMs() > held + 60);
+        auto* start = page->findChild<QAbstractButton*>("pianoStart");
+        CHECK(start && start->text() == "Stop");
+        start->click();
+        CHECK(!pv.playing() && start->text() == "Start" && pause->text() == "Play");
+    }
+    {
         ap.allowSelfTarget = true;
-        CHECK(ap.start(&err));
-        CHECK(!pv.playing());
+        const auto mode = ap.mode();
+        ap.setMode(Autoplayer::Mode::Automatic);
+        ap.seek(0);
+        CHECK(pv.start(0, &err));
+        CHECK(ap.start(&err) && !pv.playing());
+        wait(200);
+        CHECK(pause->text() == "Pause" && where->text().startsWith("Playing, note") && !sound->isVisible());
+        pause->click();
+        CHECK(piano->frozen() && ap.active() && pause->text() == "Play" && where->text().startsWith("Picture paused"));
+        const int at = ap.position();
+        const double held = piano->nowMs();
+        const QImage still = piano->grab().toImage();
+        wait(700);
+        CHECK(ap.position() > at && piano->nowMs() == held && piano->grab().toImage() == still);
+        if (small) CHECK(!small->frozen());
+        pause->click();
+        CHECK(!piano->frozen() && pause->text() == "Pause" && piano->nowMs() > held + 400);
+        ap.pause();
+        CHECK(pause->text() == "Play" && where->text().startsWith("Paused"));
+        pause->click();
+        CHECK(ap.active());
+        pause->click();
+        CHECK(piano->frozen());
         ap.stop();
+        CHECK(!piano->frozen() && pause->text() == "Play" && sound->isVisible());
+        ap.setMode(mode);
+        sk.clear();
+    }
+    {
+        looks.choose(PianoLook::Letters);
+        const int transpose = Preferences::instance().transpose();
+        for (int by : {0, 2}) {
+            Preferences::instance().setTranspose(by);
+            ap.seek(0);
+            wait(30);
+            QStringList letters;
+            const auto& events = ap.sheet().events;
+            const PianoPainter::Scene s = piano->scene();
+            int matching = 0;
+            for (const PianoPainter::Note& n : s.notes) matching += Notation::keyAt(n.pitch - 12 * n.octave) == n.key;
+            CHECK(!s.notes.isEmpty() && matching == s.notes.size());
+            for (const PianoPainter::Note& n : s.notes) letters << QString(n.key);
+            QStringList pressed;
+            for (int i = 0; i < events.size() && pressed.size() < letters.size(); ++i)
+                for (const Notation::Step& step : events[i].steps) for (const QChar c : step.keys) pressed << QString(c);
+            CHECK(letters == pressed.mid(0, letters.size()));
+            sender.sent.clear();
+            const auto mode = ap.mode();
+            ap.setMode(Autoplayer::Mode::Automatic);
+            CHECK(ap.start(&err));
+            wait(500);
+            ap.stop();
+            ap.setMode(mode);
+            sender.flush();
+            const QString sent = sender.sent.join(QString());
+            CHECK(sent.size() >= 2 && letters.join(QString()).startsWith(sent.left(2)));
+        }
+        Preferences::instance().setTranspose(transpose);
+        sk.clear();
+        looks.choose(PianoLook::Matching);
+    }
+    if (floater && small) {
+        auto pick = [&](const QString& menu, const QString& entry) {
+            bool done = false;
+            QTimer::singleShot(80, &window, [&] {
+                auto* m = qobject_cast<Menu*>(QApplication::activePopupWidget());
+                if (!m) return;
+                for (QAction* a : m->actions()) {
+                    if (!a->menu() || a->menu()->title() != menu) continue;
+                    for (QAction* b : a->menu()->actions()) if (b->text() == entry) { b->trigger(); done = true; }
+                }
+                m->close();
+            });
+            QContextMenuEvent e(QContextMenuEvent::Mouse, QPoint(20, 8), floater->mapToGlobal(QPoint(20, 8)));
+            QApplication::sendEvent(floater, &e);
+            return done;
+        };
+        CHECK(pick("Style", "Night") && small->look().style == PianoLook::Night && looks.chosen() == PianoLook::Matching);
+        CHECK(onDisk("floaters/" + floater->instanceId() + "/pianoStyle").toString() == "night" || Paths::settings().value("floaters/" + floater->instanceId() + "/pianoStyle").toString() == "night");
+        looks.choose(PianoLook::Letters);
+        CHECK(small->look().style == PianoLook::Night && piano->look().style == PianoLook::Letters);
+        CHECK(pick("Style", "Same as the Piano Visualizer") && small->look().style == PianoLook::Letters);
+        looks.choose(PianoLook::Matching);
+        CHECK(small->look().style == PianoLook::Matching);
+    }
+    if (auto* bpm = page->findChild<NumberField*>("pianoBpm")) {
+        const int usual = ap.bpm();
+        if (usual > 0 && bpm->isVisible()) {
+            bpm->setValue(usual * 2);
+            CHECK(Preferences::instance().speedPercent() >= 190 && Preferences::instance().speedPercent() <= 210);
+            Preferences::instance().setSpeedPercent(100);
+        }
+    }
+    {
         CHECK(pv.start(0, &err));
         const qint64 total = ap.plan().totalMs;
         QElapsedTimer clock;
         clock.start();
         while (pv.playing() && clock.elapsed() < total + 3000) wait(30);
-        CHECK(!pv.playing() && sender.sent.isEmpty());
-        wait(250);
+        CHECK(!pv.playing());
+        wait(700);
         CHECK(sk.active().isEmpty());
-        ap.allowSelfTarget = false;
-    }
-    if (auto* bpm = page->findChild<NumberField*>("pianoBpm")) {
-        const int before = ap.bpm();
-        if (before > 0 && bpm->isVisible()) {
-            bpm->setValue(before * 2);
-            CHECK(Preferences::instance().speedPercent() >= 190 && Preferences::instance().speedPercent() <= 210);
-            Preferences::instance().setSpeedPercent(100);
-        }
     }
     shootPage(window, "after_piano_visualizer");
-    {
-        sender.press("tuoqe", 2500);
-        emit ap.noteStarted(1);
-        wait(120);
-        for (int s : {0, 2, 3}) {
-            ViewerStyle v = ViewerStyle::current();
-            v.keyStyle = ViewerStyle::KeyStyle(s);
-            v.save();
-            wait(60);
-            shootWidget(page->findChild<Card*>("pianoVisualizerCard"), QStringLiteral("after_piano_style_%1").arg(ViewerStyle::keyStyleNames()[s].toLower()));
-        }
-        if (floater) shootWidget(floater, "after_piano_floater");
-        sender.releaseAll();
+    if (floater) {
+        shootWidget(floater, "after_piano_floater");
+        floater->close();
     }
-    if (floater) floater->close();
+    Paths::settings().remove("piano/floaterStyle");
     sender.simulate = false;
     sender.sent.clear();
-    saved.save();
+    for (const PianoLook& l : before) looks.set(l);
+    looks.choose(chosenBefore);
+    looks.flush();
     sk.clear();
+    ap.allowSelfTarget = false;
     SheetStore::instance().remove(id);
 }
 
@@ -1148,6 +1392,10 @@ static void testLayoutFeatures(const QString& tmp) {
             ap.setMode(Autoplayer::Mode::Manual);
             wait(80);
             auto* choice = window.findChild<SegmentedControl*>("autoplayerLayout");
+            auto* views = window.findChild<AutoplayerPage*>();
+            CHECK(choice && views && !views->fullView() && choice->index() == 1);
+            if (views) views->setFullView(true);
+            wait(400);
             auto* sessionBox = window.findChild<QWidget*>("sessionBox");
             auto* player = window.findChild<QWidget*>("playerBox");
             CHECK(choice && sessionBox && player);
@@ -1187,6 +1435,15 @@ static void testLayoutFeatures(const QString& tmp) {
                 choice->setIndex(0);
                 wait(150);
                 CHECK(Paths::settings().value("autoplayer/layout").toString() == "side");
+                page->setFullView(false);
+                wait(400);
+                CHECK(choice->index() == 1 && sessionBox->mapTo(&window, QPoint(0, 0)).y() > player->mapTo(&window, QPoint(0, player->height())).y() - 1);
+                CHECK((window.height() < 800 || page->verticalScrollBar()->maximum() == 0) && Paths::settings().value("autoplayer/layout").toString() == "side");
+                page->setFullView(true);
+                wait(400);
+                CHECK(choice->index() == 0 && sessionBox->mapTo(&window, QPoint(0, 0)).x() > player->mapTo(&window, QPoint(0, 0)).x() + player->width() - 1);
+                page->setFullView(false);
+                wait(400);
             }
             auto* tabs = window.findChild<TabBar*>("sessionTabs");
             CHECK(tabs && tabs->count() == 5);

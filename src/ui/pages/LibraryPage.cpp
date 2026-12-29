@@ -384,6 +384,7 @@ LibraryPage::LibraryPage()
     fe->addWidget(m_count);
     m_grid = Paths::settings().value("library/view", "grid").toString() != QLatin1String("list");
     m_viewToggle = new SegmentedControl({"Grid", "List"}, m_grid ? 0 : 1);
+    m_viewToggle->setBare(true);
     m_viewToggle->setObjectName("libraryView");
     m_viewToggle->setAccessibleName("Grid or list");
     m_viewToggle->setIcons({"grid", "list"});

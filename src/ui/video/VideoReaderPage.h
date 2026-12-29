@@ -101,7 +101,6 @@ private:
     void showTime(double seconds);
 
     EngineChoice* m_engines = nullptr;
-    QLabel* m_engineLine = nullptr;
     Button* m_choose = nullptr;
     Video::Viewer* m_viewer = nullptr;
     Audio::Playback* m_sound = nullptr;

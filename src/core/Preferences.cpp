@@ -475,12 +475,12 @@ void Preferences::setPedalKey(quint32 vk) {
     if (vk > 255) return;
     if (vk != m_pedalKey) { m_pedalKey = vk; save(); }
 }
-QString Preferences::sustainModeName(SustainMode m) { return m == SustainMode::Always ? QStringLiteral("Always") : QStringLiteral("Pedal"); }
-QString Preferences::sustainModeKey(SustainMode m) { return m == SustainMode::Always ? QStringLiteral("always") : QStringLiteral("pedal"); }
+QString Preferences::sustainModeName(SustainMode m) { return m == SustainMode::Toggle ? QStringLiteral("Toggle") : m == SustainMode::Always ? QStringLiteral("Always") : QStringLiteral("Pedal"); }
+QString Preferences::sustainModeKey(SustainMode m) { return m == SustainMode::Toggle ? QStringLiteral("toggle") : m == SustainMode::Always ? QStringLiteral("always") : QStringLiteral("pedal"); }
 Preferences::SustainMode Preferences::sustainModeFromKey(const QString& key) {
-    return key == QLatin1String("always") ? SustainMode::Always : SustainMode::Pedal;
+    return key == QLatin1String("toggle") ? SustainMode::Toggle : key == QLatin1String("always") ? SustainMode::Always : SustainMode::Pedal;
 }
-QStringList Preferences::sustainModeNames() { return {sustainModeName(SustainMode::Pedal), sustainModeName(SustainMode::Always)}; }
+QStringList Preferences::sustainModeNames() { return {sustainModeName(SustainMode::Pedal), sustainModeName(SustainMode::Always), sustainModeName(SustainMode::Toggle)}; }
 void Preferences::setFullKeyboard(bool on) { if (on != m_fullKeyboard) { m_fullKeyboard = on; save(); } }
 void Preferences::setVelocity(const QJsonObject& v) { if (v != m_velocity) { m_velocity = v; save(); } }
 void Preferences::setKeepMidiPlaying(bool on) { if (on != m_keepMidiPlaying) { m_keepMidiPlaying = on; save(); } }

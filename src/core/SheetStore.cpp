@@ -109,7 +109,7 @@ void SheetStore::reload() {
     const QDir dir(Paths::sheetsDir());
     for (const QFileInfo& fi : dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
         QFile f(fi.absoluteFilePath());
-        if (fi.size() > kMaxBytes * 2 || !f.open(QIODevice::ReadOnly)) continue;
+        if (fi.size() > kMaxFileBytes || !f.open(QIODevice::ReadOnly)) continue;
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
         f.close();
         const QString name = o.value("name").toString().simplified();
@@ -232,7 +232,7 @@ bool SheetStore::write(const SheetEntry& e, QString* error) const {
     const QJsonDocument document(o);
     QByteArray bytes = document.toJson(QJsonDocument::Indented);
     if (bytes.size() > kMaxBytes * 2) bytes = document.toJson(QJsonDocument::Compact);
-    if (bytes.size() > kMaxBytes * 2) {
+    if (bytes.size() > kMaxFileBytes) {
         if (error) *error = QStringLiteral("The sheet and its timing data are too large to reopen");
         return false;
     }
@@ -482,7 +482,7 @@ ImportResult SheetStore::importFile(const QString& path) {
     if (!fi.isFile()) return fail(QStringLiteral("File not found"));
     if (!isImportable(path)) return fail(QStringLiteral("Unsupported file type (use .txt or a shhh .json sheet)"));
     if (fi.size() == 0) return fail(QStringLiteral("The file is empty"));
-    if (fi.size() > kMaxBytes * 2) return fail(QStringLiteral("The file is too large to be a sheet"));
+    if (fi.size() > kMaxFileBytes) return fail(QStringLiteral("The file is too large to be a sheet"));
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return fail(f.errorString());
     return importContent(f.readAll(), fi.suffix().compare("json", Qt::CaseInsensitive) == 0, fi.fileName(), fi.completeBaseName());
@@ -493,7 +493,7 @@ ImportResult SheetStore::importContent(const QByteArray& bytes, bool json, const
     r.file = label;
     auto fail = [&](const QString& m) { r.message = m; return r; };
     if (bytes.isEmpty()) return fail(QStringLiteral("The file is empty"));
-    if (bytes.size() > kMaxBytes * 2) return fail(QStringLiteral("The file is too large to be a sheet"));
+    if (bytes.size() > kMaxFileBytes) return fail(QStringLiteral("The file is too large to be a sheet"));
     const QString base = baseName.simplified().isEmpty() ? QStringLiteral("Imported sheet") : baseName.simplified();
 
     SheetEntry e;

@@ -686,6 +686,7 @@ HumanizerPage::HumanizerPage(bool compact)
       d(std::make_unique<Impl>()) {
     d->q = this;
     d->compact = compact;
+    setProperty("deepBoxes", true);
     if (compact) setCompact();
     if (!compact) setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     d->level = new SegmentedControl({"Basic", "Advanced", "Expert"}, int(Preferences::instance().detailLevel()));

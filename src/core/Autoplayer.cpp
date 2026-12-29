@@ -643,7 +643,7 @@ int Autoplayer::lastPosition() const {
 
 void Autoplayer::rebuild() {
     const SheetEntry* e = m_draft ? nullptr : SheetStore::instance().find(m_sheetId);
-    const SheetPlan::Prepared prep = SheetPlan::prepare(m_text, e ? e->timing : QJsonObject{}, m_shift);
+    const SheetPlan::Prepared prep = SheetPlan::prepare(m_text, e ? e->timing : draftTiming(), m_shift);
     m_muted = e ? SheetPlan::mutedTracks(e->timing) : QSet<int>{};
     bool statuses = false, loop = false, planned = false;
     {
@@ -770,6 +770,7 @@ bool Autoplayer::loadSheet(const QString& id, QString* error) {
     m_sheetName = e->name;
     m_text = e->text;
     m_draft = false;
+    m_draftTiming = {};
     m_position = 0;
     m_lastPlayed = -1;
     m_loopFirst = m_loopLast = -1;
@@ -793,6 +794,7 @@ void Autoplayer::unload() {
     m_sheetName.clear();
     m_text.clear();
     m_draft = false;
+    m_draftTiming = {};
     m_position = 0;
     m_lastPlayed = -1;
     m_loopFirst = m_loopLast = -1;
@@ -819,6 +821,36 @@ void Autoplayer::setDraft(const QString& name, const QString& text) {
     m_heard = Heard{};
     rebuild();
     emit sheetChanged();
+}
+
+void Autoplayer::loadDraft(const QString& name, const QString& text, const QJsonObject& timing) {
+    Edit edit(this);
+    if (m_state != State::Stopped) stop();
+    m_sheetId.clear();
+    m_draftTiming = timing;
+    m_loopFirst = m_loopLast = -1;
+    m_loopOn = false;
+    m_loopCount = 0;
+    setDraft(name, text);
+    emit loopChanged();
+}
+
+bool Autoplayer::keepDraftAs(const QString& id) {
+    const SheetEntry* e = SheetStore::instance().find(id);
+    if (!e || !m_draft || !m_sheetId.isEmpty() || e->text != m_text || e->timing.value("events") != m_draftTiming.value("events")) return false;
+    m_sheetId = e->id;
+    m_sheetName = e->name;
+    m_draft = false;
+    m_draftTiming = {};
+    if (m_recording) {
+        m_record.sheetId = m_sheetId;
+        m_record.sheetName = m_sheetName;
+        m_record.draft = false;
+    }
+    Preferences::instance().setLastSheet(m_sheetId);
+    SheetStore::instance().markOpened(m_sheetId);
+    emit sheetChanged();
+    return true;
 }
 
 void Autoplayer::reloadIfCurrent(const QString& id) {

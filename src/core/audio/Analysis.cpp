@@ -1,4 +1,5 @@
 #include "Analysis.h"
+#include "PianoCheck.h"
 
 #include <QHash>
 
@@ -570,6 +571,55 @@ double startHeard(const Activations& a, int midi, double at, double within) {
     return best / 255.0;
 }
 
+Echo echoOf(const Activations& a, const Note& n) {
+    Echo e;
+    const int key = n.midi - kLowestMidi;
+    const auto at = [](double s) { return int(std::lround(s * kFrameRate)); };
+    if (a.isEmpty() || key < 0 || key >= kKeys || at(n.start + 0.05) >= a.frames) return e;
+    e.known = true;
+    e.onset = startHeard(a, n.midi, n.start, 0.045);
+    const auto mean = [&](int from, int to) {
+        double sum = 0;
+        int count = 0;
+        for (int f = std::max(0, from); f <= std::min(a.frames - 1, to); ++f, ++count) sum += a.noteRow(f)[key];
+        return count ? sum / count / 255.0 : 0.0;
+    };
+    e.sound = mean(at(n.start) + 1, at(std::max(n.start + 0.05, std::min(n.end, n.start + 0.15))));
+    e.before = mean(at(n.start - 0.1), at(n.start - 0.04));
+    return e;
+}
+
+QVector<double> weigh(QVector<Note>* notes, const Activations& second, const QVector<double>& struck) {
+    constexpr double kWith = 0.045, kUsuallyStruck = 0.6;
+    const QVector<Note>& all = *notes;
+    QVector<Echo> echoes;
+    QVector<double> alone;
+    echoes.reserve(all.size());
+    alone.reserve(all.size());
+    for (Note& n : *notes) {
+        Echo e = echoOf(second, n);
+        n.second = e.known ? e.onset : -1;
+        if (!e.known) {
+            e.onset = 0.5;
+            e.sound = 0.35;
+        }
+        alone << PianoCheck::sureCareful(n.attack, e.onset, e.sound);
+        echoes << e;
+    }
+    QVector<double> sure = alone;
+    for (int i = 0; i < all.size(); ++i) {
+        const Note& n = all[i];
+        const Note* below = nullptr;
+        const auto look = [&](int k) {
+            if (alone[k] > PianoCheck::kPlausible && PianoCheck::overtoneOf(n.midi, all[k].midi) && (!below || all[k].velocity > below->velocity)) below = &all[k];
+        };
+        for (int k = i - 1; k >= 0 && all[k].start > n.start - kWith; --k) look(k);
+        for (int k = i + 1; k < all.size() && all[k].start < n.start + kWith; ++k) look(k);
+        if (below) sure[i] = std::min(sure[i], PianoCheck::sureAbove(n.attack, echoes[i].onset, echoes[i].sound, struck.value(i, kUsuallyStruck), n.velocity, below->velocity, n.midi - below->midi == 12));
+    }
+    return sure;
+}
+
 Activations synthesize(const QVector<Note>& notes, double duration) {
     Activations a;
     for (const Note& n : notes) duration = std::max(duration, n.end);
@@ -593,15 +643,34 @@ Activations synthesize(const QVector<Note>& notes, double duration) {
     return a;
 }
 
+Limits::Limits(int detection) {
+    const double fewer = std::max(0, 50 - detection) / 50.0, more = std::max(0, detection - 50) / 50.0;
+    probable = 0.4 - 0.32 * more;
+    asked = probable + 0.5 * fewer;
+    backed = 0.4 - 2.7 * more;
+}
+
 Found choose(const Heard& heard, const Activations& second, const Settings& s, int* leftUnsure) {
     Found out;
     int unsure = 0;
-    const double atLeast = s.detection < 50 ? 0.9 * (50 - s.detection) / 50.0 : 0.0, shortest = s.shortestSureMs / 1000.0;
-    for (Note n : heard.notes) {
+    const double shortest = s.shortestSureMs / 1000.0;
+    const Limits limits(s.detection);
+    QVector<Note> all = heard.notes;
+    const QVector<double> sure = weigh(&all, second);
+    QHash<int, int> last;
+    QHash<int, QVector<QPair<double, double>>> sounding;
+    for (int i = 0; i < all.size(); ++i) {
+        Note& n = all[i];
         if (n.midi < s.lowest || n.midi > s.highest) continue;
+        if (!limits.passes(n.attack, sure[i])) {
+            unsure += limits.likely(n.attack, sure[i]);
+            if (const int before = last.value(n.midi, -1); before >= 0 && out.notes[before].end >= n.start - 0.03) out.notes[before].end = std::max(out.notes[before].end, n.end);
+            continue;
+        }
+        sounding[n.midi] << qMakePair(n.start, n.end);
         if (n.length() < shortest) { ++out.leftShort; continue; }
         n.second = second.isEmpty() ? -1 : startHeard(second, n.midi, n.start);
-        if (n.attack < atLeast) { ++unsure; continue; }
+        last.insert(n.midi, int(out.notes.size()));
         out.notes << n;
     }
     if (s.detection > 50 && !second.isEmpty()) {
@@ -609,8 +678,6 @@ Found choose(const Heard& heard, const Activations& second, const Settings& s, i
         legacy.detection = 50;
         legacy.attackless = false;
         const double clear = 0.95 - 0.45 * (s.detection - 50) / 50.0;
-        QHash<int, QVector<QPair<double, double>>> sounding;
-        for (const Note& n : heard.notes) sounding[n.midi] << qMakePair(n.start, n.end);
         for (Note n : findNotes(second, legacy).notes) {
             if (n.attack < clear) continue;
             bool known = false;

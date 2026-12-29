@@ -1984,18 +1984,7 @@ void ReaderPage::updateSheetPreview() {
         m_sheetInfo->setText(QStringLiteral("No notes yet"));
         return;
     }
-    MidiOptions o;
-    o.followBeat = m_settings.followBeat;
-    o.title = nameFor(m_record);
-    Midi::File f;
-    QString err;
-    if (!Midi::parse(toMidi(m_t, o), &f, &err)) { m_sheetInfo->setText(err); return; }
-    Midi::Options mo;
-    mo.foldOutOfRange = m_settings.foldOutOfRange;
-    mo.keys = m_settings.keys;
-    mo.transpose = m_settings.transpose;
-    mo.brackets = m_settings.brackets;
-    const Midi::Conversion c = Midi::convert(f, mo, m_record.sourceName);
+    const Midi::Conversion c = written(m_t, m_record, m_settings);
     const int scroll = m_sheetView->verticalScrollBar()->value();
     m_sheetTiming = c.timing;
     m_sheetView->setPlainText(c.text);

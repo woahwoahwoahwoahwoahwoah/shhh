@@ -13,7 +13,7 @@
 using TranscribeUi::label;
 
 namespace {
-constexpr Button::Variant kLooks[] = {Button::Secondary, Button::Secondary, Button::Primary, Button::Primary, Button::Secondary, Button::Ghost};
+constexpr Button::Variant kLooks[] = {Button::Secondary, Button::Secondary, Button::Primary, Button::Primary, Button::Tinted, Button::Ghost};
 }
 
 ListenBox::ListenBox(QWidget* parent) : Card(QMargins(24, 28, 24, 24), false, 8, parent) {

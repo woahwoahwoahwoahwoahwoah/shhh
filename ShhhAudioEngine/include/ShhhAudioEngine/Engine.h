@@ -46,6 +46,21 @@ class Transcriber {
     std::unique_ptr<State> state;
 };
 
+class Listener {
+  public:
+    explicit Listener(const TranscriptionOptions& options, float least = 0.5f);
+    ~Listener();
+    int sampleRate() const;
+    int64_t window() const;
+    void listen(const float* samples, int channels, double from);
+    double until() const;
+    Notes notes() const;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state;
+};
+
 void createDataset(const Path& root, const Path& csv, const Path& out, bool extendSustain);
 struct EvaluationOptions {
     bool extendReference = true, extendEstimate = false, alignOnset = false;

@@ -15,9 +15,9 @@ static void testSustainModes() {
     sender.simulate = true;
     ap.allowSelfTarget = true;
     CHECK(prefs.sustainMode() == Preferences::SustainMode::Pedal && !prefs.sustainInverted() && prefs.pedalKey() == Keys::kSpace);
-    CHECK(Preferences::sustainModeNames() == (QStringList{"Pedal", "Always"}));
+    CHECK(Preferences::sustainModeNames() == (QStringList{"Pedal", "Always", "Toggle"}));
     CHECK(Preferences::sustainModeFromKey("hold") == Preferences::SustainMode::Pedal && Preferences::sustainModeFromKey("nonsense") == Preferences::SustainMode::Pedal);
-    CHECK(Preferences::sustainModeFromKey("always") == Preferences::SustainMode::Always);
+    CHECK(Preferences::sustainModeFromKey("always") == Preferences::SustainMode::Always && Preferences::sustainModeFromKey("toggle") == Preferences::SustainMode::Toggle);
     QString err;
     const QString id = SheetStore::instance().create("Sustain modes", "t y u [tu] o p a s", &err);
     CHECK(ap.loadSheet(id, &err));
@@ -136,6 +136,100 @@ static void testSustainModes() {
     prefs.setPedalKey(Keys::kSpace);
     prefs.setSimulateSustain(false);
     prefs.setSustainCutoffMs(4000);
+    SheetStore::instance().remove(id);
+    ap.allowSelfTarget = false;
+    sender.sent.clear();
+    sender.pedalLog.clear();
+    sender.simulate = simulated;
+}
+
+static void testSustainToggle() {
+    section("Sustain, Toggle: one tap of the pedal key at the first note and one at the end, each in the window it belongs to");
+    auto& ap = Autoplayer::instance();
+    auto& prefs = Preferences::instance();
+    auto& sender = KeySender::instance();
+    const bool simulated = sender.simulate;
+    sender.simulate = true;
+    ap.allowSelfTarget = true;
+    std::atomic<quintptr> front{1};
+    std::atomic<bool> inFront{true};
+    QMutex guard;
+    QStringList taps;
+    QList<qint64> at;
+    const auto seen = [&] { QMutexLocker lock(&guard); return taps; };
+    sender.testFront = [&] { return front.load(); };
+    sender.testTap = [&](quint32 vk, bool up) {
+        QMutexLocker lock(&guard);
+        taps << QStringLiteral("%1 %2 %3").arg(up ? "up" : "down").arg(vk).arg(front.load());
+        at << PlaybackThread::nowUs();
+    };
+    ap.testTargetFocused = [&] { return inFront.load(); };
+    const bool resumes = prefs.autoResume();
+    prefs.setAutoResume(false);
+    prefs.setKeepMidiPlaying(false);
+    prefs.setSustainMode(Preferences::SustainMode::Toggle);
+    prefs.setSustainInverted(true);
+    prefs.setSimulateSustain(true);
+    QString err;
+    const QString id = SheetStore::instance().create("Sustain toggle", "t y u [tu] o p a [as] d f g h", &err);
+    CHECK(ap.loadSheet(id, &err));
+    ap.setMode(Autoplayer::Mode::Automatic);
+    const QStringList once{"down 32 1", "up 32 1"};
+
+    CHECK(ap.start(&err));
+    CHECK(waitUntil([&] { return ap.position() >= 6; }, 5000));
+    CHECK(seen() == once);
+    {
+        QMutexLocker lock(&guard);
+        CHECK(at.size() == 2 && at[1] - at[0] >= KeySender::kTapMs * 1000LL && at[1] - at[0] < 200000);
+    }
+    ap.pause();
+    CHECK(waitUntil([&] { return seen() == once + once; }, 1000));
+    wait(200);
+    CHECK(seen().size() == 4);
+    CHECK(ap.resume(&err));
+    CHECK(waitUntil([&] { return seen() == once + once + once; }, 2000));
+
+    front = 2;
+    inFront = false;
+    wait(250);
+    ap.stop();
+    wait(250);
+    CHECK(seen().size() == 6);
+    front = 1;
+    CHECK(waitUntil([&] { return seen() == once + once + once + once; }, 2000));
+    wait(250);
+    CHECK(seen().size() == 8);
+
+    inFront = true;
+    prefs.setPedalKey(0x78);
+    CHECK(ap.start(&err));
+    CHECK(waitUntil([&] { return seen().size() == 10; }, 2000) && seen().last() == "up 120 1");
+    prefs.setSustainMode(Preferences::SustainMode::Always);
+    CHECK(waitUntil([&] { return seen().size() == 12; }, 1000) && sender.pedalHeld.load());
+    ap.stop();
+    CHECK(waitUntil([&] { return !sender.pedalHeld.load(); }, 1000));
+    wait(200);
+    CHECK(seen().size() == 12);
+
+    prefs.setPedalKey(Keys::kSpace);
+    prefs.setSustainMode(Preferences::SustainMode::Toggle);
+    ap.setMode(Autoplayer::Mode::Natural);
+    CHECK(sustainWarning().isEmpty());
+    CHECK(ap.start(&err));
+    CHECK(waitUntil([&] { return seen().size() == 14; }, 2000));
+    ap.stop();
+    CHECK(waitUntil([&] { return seen().size() == 16 && !sender.pedalOwed(); }, 2000));
+
+    ap.setMode(Autoplayer::Mode::Automatic);
+    prefs.setSustainMode(Preferences::SustainMode::Pedal);
+    prefs.setSustainInverted(false);
+    prefs.setSimulateSustain(false);
+    prefs.setKeepMidiPlaying(true);
+    prefs.setAutoResume(resumes);
+    ap.testTargetFocused = nullptr;
+    sender.testFront = nullptr;
+    sender.testTap = nullptr;
     SheetStore::instance().remove(id);
     ap.allowSelfTarget = false;
     sender.sent.clear();
@@ -833,6 +927,10 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         kind->setIndex(1);
         CHECK(prefs.sustainMode() == Preferences::SustainMode::Always);
         CHECK(view->findChild<QLabel*>("compactSustainText")->text() == "The pedal stays down until playing stops");
+        prefs.setSustainMode(Preferences::SustainMode::Pedal);
+        kind->setIndex(2);
+        CHECK(prefs.sustainMode() == Preferences::SustainMode::Toggle && view->findChild<QLabel*>("compactSustainText")->text().startsWith("One press"));
+        checkFits(view, "play with toggled sustain");
         prefs.setSustainMode(Preferences::SustainMode::Pedal);
         CHECK(kind->index() == 0 && view->findChild<QLabel*>("compactSustainText")->text() == "The pedal key follows the music and lifts at each chord");
         clickButton(full);
@@ -1646,6 +1744,7 @@ static void testV070(const QString& tmp, bool compactOnly = false) {
         testCurvePresets();
         testViewerMigration();
         testSustainModes();
+        testSustainToggle();
         testOriginalPlays();
         testMenuWidth();
         testViewerOpensFull();

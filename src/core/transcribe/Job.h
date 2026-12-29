@@ -99,7 +99,7 @@ struct SheetConversion {
 };
 SheetConversion convertToSheet(const Score& score, const QString& recordId, const Settings& settings, bool replaceExisting = false);
 SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName, const QString& name, bool foldOutOfRange,
-                              int transpose, const QString& replaceSheetId = {}, const Midi::Brackets& brackets = {}, int keys = 61);
+                              int transpose, const QString& replaceSheetId = {}, const Midi::Brackets& brackets = {}, int keys = 61, int togetherMs = 10);
 bool buildScore(const QStringList& musicXml, const QString& bookPath, const Record& record, const Settings& settings,
                 Score* out, int* placed, QString* error);
 bool canReinterpret(const QString& recordId);

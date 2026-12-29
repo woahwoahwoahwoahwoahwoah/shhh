@@ -11,7 +11,9 @@ class QGridLayout;
 class ChipFlow;
 class SectionLabel;
 
-void headStrip(QPainter& p, const QRectF& r, double corner = 0);
+bool deepBoxes(const QWidget* w);
+QColor headFill(const QWidget* w);
+void headStrip(QPainter& p, const QWidget* on, const QRectF& r, double corner = 0);
 
 class IconView : public QWidget {
     Q_OBJECT
@@ -87,12 +89,16 @@ public:
     void setText(const QString& text);
     QString text() const { return m_text; }
     void setTone(Tone t) { m_tone = t; update(); }
+    Tone tone() const { return m_tone; }
+    void setBare(bool on) { m_bare = on; setText(m_text); }
+    void setDotColor(const QColor& c) { m_dotColor = c; update(); }
 protected:
     void paintEvent(QPaintEvent*) override;
 private:
     QString m_text;
     Tone m_tone;
-    bool m_dot;
+    bool m_dot, m_bare = false;
+    QColor m_dotColor;
 };
 
 class Kbd : public QWidget {
@@ -136,7 +142,8 @@ class PageHeader : public QWidget {
 public:
     PageHeader(const QString& crumb, const QString& title, const QString& subtitle, QWidget* parent = nullptr);
     void add(QWidget* w);
-    QLabel* subtitle() const { return m_subtitle; }
+    ElidedLabel* useName();
+    void showSide(bool on);
     QSize minimumSizeHint() const override;
 protected:
     void resizeEvent(QResizeEvent* e) override;
@@ -145,7 +152,10 @@ private:
     void place();
     QBoxLayout* m_row;
     ChipFlow* m_side;
+    QVBoxLayout* m_text;
+    QWidget* m_crumbs;
     QLabel *m_heading, *m_subtitle;
+    bool m_named = false;
 };
 
 class ResponsiveGrid : public QWidget {
@@ -352,6 +362,8 @@ public:
     void addPlain(QWidget* w);
     QLabel* addNote(const QString& text = {});
     void setSubtitle(const QString& text);
+    void setPlain(bool first);
+    bool plain() const { return m_plain; }
     QLabel* titleLabel() const { return m_title; }
     QLabel* subtitleLabel() const { return m_subtitle; }
 protected:
@@ -362,4 +374,5 @@ private:
     QVBoxLayout* m_body;
     QLabel* m_title;
     QLabel* m_subtitle;
+    bool m_plain = false, m_lined = false;
 };

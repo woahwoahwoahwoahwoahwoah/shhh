@@ -57,7 +57,7 @@ ${drift}</section>
 ${source('src/core/Input.cpp')}</div></section>
 
 <section class="page grid piece-of"><h2>The pedal</h2><div class="prose">
-<p>Many games let notes ring while a pedal key is held. With Sustain on, shhh holds that key down along with the music. It goes down with a note and comes up for 40 milliseconds when a new chord begins, as a pianist would change the pedal. After a silence it is let go.</p>
+<p>Many games let notes ring while a pedal key is held. With Sustain on, shhh holds that key down along with the music. It goes down with a note and comes up for 40 milliseconds when a new chord begins, as a pianist would change the pedal. After a silence it is let go. For games where one press turns sustain on and the next one off, shhh presses the key once at the start and once at the end.</p>
 <p>If you switch to another window, the key is lifted there and pressed again when you come back.</p></div>
 ${pedal}</section>
 

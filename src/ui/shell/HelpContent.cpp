@@ -36,9 +36,9 @@ QVector<Topic> topics() {
                         "open the pages in order, Ctrl+0 Settings.</p><p>The window can be as small as 520 × 400. In a narrow window the "
                         "sidebar shows icons, and when you open it, it slides over the page until you pick a page or click beside it.</p>")},
         {start, QStringLiteral("The Autoplayer and its tabs"),
-         QStringLiteral("<p>The <b>Autoplayer</b> is where sheets are played. On the left, the player: the mode (Automatic, Manual, "
-                        "Natural), Start, Pause and Stop, the timeline, and the sheet in a <b>Partial</b> or <b>Full</b> view. On the "
-                        "right, the <b>Session</b> box, in five tabs: <b>Playing</b> (how keys are pressed, timing, the playback "
+         QStringLiteral("<p>The <b>Autoplayer</b> is where sheets are played. The name of the sheet is at the top, with what shhh is doing below it. "
+                        "Then come the mode (Automatic, Manual, Natural) and the sheet in a <b>Partial</b> or <b>Full</b> view. The timeline, Start, Pause "
+                        "and Stop stay at the bottom. Beside the sheet or below it is the <b>Session</b> box, in five tabs: <b>Playing</b> (how keys are pressed, timing, the playback "
                         "profile), <b>Sound</b> (speed and pitch), <b>MIDI</b> (devices, MIDI playback, velocity, sustain, tracks), "
                         "<b>Sheet</b> (the sheet, the queue, presets) and <b>Target</b> (where the notes go). ← and → move between the "
                         "tabs.</p>")},
@@ -93,8 +93,8 @@ QVector<Topic> topics() {
                         "<b>Auto Resume</b>, it goes on once your game is back in front.</p>")},
 
         {session, QStringLiteral("The Session box"),
-         QStringLiteral("<p>Beside the player in the Autoplayer, in five tabs. Each tab has its settings in boxes, with a short "
-                        "description under each one. Point at a name to read more:</p><ul>"
+         QStringLiteral("<p>Beside the player in the Autoplayer, in five tabs. Each setting has a short "
+                        "description under it. Point at a name to read more:</p><ul>"
                         "<li><b>Playing</b>: Hold \\ to play, Play with any keys, 88 Keys, No Doubles and, in Manual Mode, Key presses, then Note "
                         "Configuration (configured, or original: the sheet as written) and the playback profile</li>"
                         "<li><b>Sound</b>: speed (a slider), tempo, then Pitch: transpose, octave and Smart Transpose, then Sustain</li>"
@@ -173,11 +173,14 @@ QVector<Topic> topics() {
          QStringLiteral("<p>Session › Sound › <b>Sustain</b> makes notes ring on after their keys come up, like a held piano pedal. "
                         "Choose how in the list beside the switch:</p><p><b>Pedal</b> (the default) holds your game's pedal key, Space unless you choose "
                         "another, while the music needs it. It lifts for a moment at each chord so chords don't blur, and after the "
-                        "<b>cutoff</b> of silence. <b>Always</b> holds the pedal key from the first note to the end. <b>Inverted</b>, beside the "
+                        "<b>cutoff</b> of silence. <b>Always</b> holds the pedal key from the first note to the end. "
+                        "<b>Toggle</b> is for games where one press of the pedal key turns sustain on and the next one turns it off: shhh presses it "
+                        "once at the first note, and once more when playing pauses, stops or ends. Have sustain off in the game when you start.</p><p>"
+                        "<b>Inverted</b>, beside the "
                         "pedal key, holds the key while the pedal is up instead, for games that sustain unless it's down.</p><p>The key "
                         "is really held down in your game, and pressed again when you come back to the game after switching windows. "
                         "Pausing, stopping, the sheet ending or another sheet loading lets it go. With a MIDI output connected, notes "
-                        "ring on there instead and no key is pressed. In Natural Mode you play the notes, so only Always applies.</p>")},
+                        "ring on there instead and no key is pressed. In Natural Mode you play the notes, so only Always and Toggle apply.</p>")},
         {session, QStringLiteral("88 Keys"),
          QStringLiteral("<p>A game has 61 keys, a piano 88. With <b>88 Keys</b> (Session › Playing) on, the MIDI output plays a sheet imported from a MIDI "
                         "file at its own pitch: the notes that were moved by octaves to fit the 61 keys sound where they were "
@@ -325,11 +328,18 @@ QVector<Topic> topics() {
         {views, QStringLiteral("Piano Visualizer"),
          QStringLiteral("<p>Notes falling onto a piano keyboard as they play, each key lit as it sounds. When a sheet has notes that "
                         "sound beyond the game's 61 keys, the keyboard widens to show them where they sound. The Visual Viewer keeps "
-                        "its own range.</p>")},
+                        "its own range.</p><p><b>Look</b> at the top right has three styles: <b>Matching Colors</b>, where each key lights up "
+                        "in the color of its note, <b>Night</b>, with dark keys and glowing notes, and <b>Letters on Notes</b>, where every note "
+                        "shows the key to press. Each one keeps its own settings, and <b>Reset to Defaults</b> resets only the one you're on. "
+                        "Piano floaters look the same, unless you choose another style in their ⋯ menu.</p><p><b>Play</b> plays the sheet only "
+                        "on this piano, and <b>Sound</b> beside it lets you hear it. While shhh plays in your game, <b>Pause</b> only stops "
+                        "the picture and your game keeps playing.</p>")},
         {views, QStringLiteral("Partial and Full views"),
-         QStringLiteral("<p>The Autoplayer shows the sheet in a <b>Partial</b> view (the notes around the one you're on) or a <b>Full</b> "
-                        "view (the whole sheet, notes already played faded). Click any note to make it the next one played.</p><p>Drag the lower "
-                        "edge of the Full view to make it taller or shorter. A double-click on the edge gives the usual height back.</p>")},
+         QStringLiteral("<p>The Autoplayer shows the sheet in a <b>Partial</b> view (the notes around the one you're on, in one row) or a <b>Full</b> "
+                        "view (the whole sheet, notes already played faded). Click any note to make it the next one played.</p><p>Tick <b>Large note</b> "
+                        "in the Partial view to see the next note big above the others. Full fills the page. Drag its lower edge to make it taller or "
+                        "shorter, and double-click the edge to fill the page again.</p><p>Each view remembers its own layout, with the Session box "
+                        "beside the sheet or below it.</p>")},
         {views, QStringLiteral("Visual Viewer floater"),
          QStringLiteral("<p><b>Float</b> (Autoplayer) or <b>Viewer</b> in the Control Panel opens a Visual Viewer floater over your game "
                         "that never takes the keyboard from it: a playback bar, a mini sheet or the expanded note view, with the controls and "
@@ -338,10 +348,10 @@ QVector<Topic> topics() {
         {views, QStringLiteral("Listening floater"),
          QStringLiteral("<p>Hears the piano music this PC plays and writes it down as a sheet while it plays. Open <b>Listening</b> under "
                         "Settings › Visual Viewer › Floaters, or use <b>Listen to this PC</b> in the Audio Reader. Start the music in a video, a player or a game, and press <b>Start "
-                        "listening</b>. The notes appear about a second after they sound. <b>Pause</b> leaves out what plays until you "
-                        "resume.</p><p>After <b>Stop</b>, the Shhh Audio Engine checks the notes once more. You can wait for it, skip it, or "
-                        "save right away. <b>Save to library</b> makes a sheet with the timing and lengths of the notes, and <b>Play</b> "
-                        "loads it.</p><p>Only piano notes are written: speech, singing, organ, strings, winds and drums are left out. A guitar, a harp "
+                        "listening</b>. The notes appear within a second after they sound, and more exact ones take their place a little later. <b>Pause</b> leaves "
+                        "out what plays until you resume.</p><p>After <b>Stop</b>, the last seconds are gone over once more. Then you can choose <b>Save to library</b>, "
+                        "which makes a sheet with the timing and lengths of the notes, or <b>Load in Autoplayer</b>, which opens the notes there without "
+                        "saving them, or both.</p><p>With <b>Piano Check</b> on, only piano notes are written: speech, singing, organ, strings, winds and drums are left out. Switch it off to write other instruments too, at any time and also afterwards. A guitar, a harp "
                         "or a music box sounds close to a piano, so their notes can come through. The sound never leaves this PC.</p>")},
         {views, QStringLiteral("Compact window"),
          QStringLiteral("<p>The <b>compact</b> button in the top bar, Compact window in the Control Panel or the tray, or Ctrl+Shift+M "
@@ -437,6 +447,36 @@ QVector<Topic> search(const QString& query) {
 
 QVector<Release> changelog() {
     return {
+        {QStringLiteral("0.8.3"), QStringLiteral("Three looks for the Piano Visualizer, a Listening floater that hears more, and a calmer Autoplayer page"),
+         {QStringLiteral("The Piano Visualizer comes in three styles. Matching Colors lights up every key in the color of its note, Night has dark keys, glowing notes and a few sparks, and Letters on Notes writes the key to press on every note, so you can read ahead"),
+          QStringLiteral("Look, at the top right of the Piano Visualizer, has everything about a style in one box: the notes, the letters, the lights and the keys. Each style keeps its own settings, and Reset to Defaults only resets the one you're on"),
+          QStringLiteral("Pause in the Piano Visualizer stops only the picture while your game keeps playing. When nothing is playing, Play plays the sheet just on this piano, and Sound beside it lets you hear it"),
+          QStringLiteral("Every Piano floater can have a style of its own, in its ⋯ menu"),
+          QStringLiteral("Piano Check, in the Listening floater, decides if only piano notes are written. Switch it off to write other instruments too. You can change it at any time, and it also applies to the notes already heard"),
+          QStringLiteral("Load in Autoplayer, in the Listening floater, opens the notes right away without saving them. Save to library is beside it, and you can use both"),
+          QStringLiteral("Sustain has a third mode, Toggle, for games where one press of the pedal key turns sustain on and the next press turns it off"),
+          QStringLiteral("Large note, in the Autoplayer's Partial view, shows the next note big above the others")},
+         {QStringLiteral("The Listening floater writes more of the notes: fast and repeated ones, quiet ones, and those at both ends of the keyboard. It also hears music that is turned down low"),
+          QStringLiteral("The Shhh Audio Engine now follows along while the music plays and puts its more exact notes in place. After Stop only the last seconds are left to check, not the whole piece. A processor with AVX2 is needed for that"),
+          QStringLiteral("The Audio Reader needs about 40 percent less time with the Shhh Audio Engine, and misses fewer notes than before"),
+          QStringLiteral("Keys pressed together in a recording become one chord, even if the fingers weren't down at exactly the same moment. Each key still plays at its own time"),
+          QStringLiteral("Detection in the Audio Reader, set higher, also adds notes the Shhh Audio Engine wasn't sure of, and marks them for you to check"),
+          QStringLiteral("Reading and listening keep their full speed on battery, also when shhh is in the background"),
+          QStringLiteral("Long recordings fit into one sheet more easily. The file of a sheet may be 4 MB now instead of 1 MB"),
+          QStringLiteral("When you press early in Manual mode, the notes in the Piano Visualizer glide to their place instead of jumping")},
+         {QStringLiteral("The Autoplayer's page is calmer. The name of the sheet and what shhh is doing are at the top, the sheet is in the middle, and the timeline and the buttons stay at the bottom. Most of the boxes around them are gone"),
+          QStringLiteral("Partial shows its notes in one centered row, and Full fills the page until you drag it to a height of your own. Each view remembers its own layout, side by side or standard"),
+          QStringLiteral("The Piano Visualizer gives its whole page to the piano, with Play, Look and Floater at the top right and only Start and the tempo below"),
+          QStringLiteral("Falling notes fade in at the top, and the keys light up in the color of their notes instead of blue"),
+          QStringLiteral("The note panel in the Visual Viewer slides open and closed, and its settings have no boxes around them"),
+          QStringLiteral("The piano beside the notes has all its settings together in Settings › Visual Viewer › Visual Viewer piano"),
+          QStringLiteral("The search field at the top no longer shows Ctrl K. The shortcut still opens it")},
+         {QStringLiteral("The Listening floater took fast and repeated piano notes for something else and left them out, sometimes whole passages"),
+          QStringLiteral("When Windows handed over the sound a little late, the Listening floater could put a short silence into it"),
+          QStringLiteral("A long sheet name in Sheets shows its beginning, not its end")},
+         {QStringLiteral("The Piano Visualizer and the Piano floaters draw about a third faster than before, and a paused picture takes no work at all"),
+          QStringLiteral("The Shhh Audio Engine rests in between while it listens along, so your PC stays responsive"),
+          QStringLiteral("How the last 20 takes of the Listening floater went is kept in listening.json in shhh's data folder, to find out why notes are missing. It holds no sound and no notes")}},
         {QStringLiteral("0.8.0"), QStringLiteral("Updates that install themselves, a Listening floater, MuseScore scores, and a cleaner look"),
          {QStringLiteral("shhh updates itself. When a new release is out, an Update button shows at the top of the window. One click downloads it, checks it against the checksum GitHub gives for it and unpacks it. It's installed when shhh restarts, and shhh opens again as you left it"),
           QStringLiteral("An update can always be taken back. The files of the version you had are kept until the new one has opened. If it doesn't start, or the PC goes off in the middle, shhh puts them back by itself"),

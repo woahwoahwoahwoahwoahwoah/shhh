@@ -1,7 +1,5 @@
 #include "PianoKeyboard.h"
-#include "RollView.h"
 #include "ViewerStyle.h"
-#include "OctaveMarkPaint.h"
 #include "core/MidiDevices.h"
 #include "core/Preferences.h"
 #include "core/Autoplayer.h"
@@ -19,52 +17,25 @@
 #include <QLinearGradient>
 #include <QPaintEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QSet>
 #include <algorithm>
 #include <climits>
 #include <cmath>
 
 namespace {
-constexpr int kMinLitMs = 90;
 constexpr int kFrameMs = 16;
-constexpr double kPressMs = 45;
 constexpr double kLookAheadMs = 2600;
-constexpr int kStripPx = 18;
-constexpr double kHeldPx = 26;
 constexpr double kHeldInMs = 120;
-}
+constexpr double kBeamInMs = 80;
+constexpr double kGlideMs = 900;
+constexpr double kGlideDecayMs = 55;
+constexpr int kUsualHeight = 216;
+constexpr int kMostBursts = 28;
 
-PianoLayout PianoLayout::make(int lo, int hi, double left, double width) {
-    PianoLayout l;
-    const int lowest = Notation::kPianoLowest - Notation::kMidiOffset, highest = Notation::kPianoHighest - Notation::kMidiOffset;
-    lo = std::clamp(lo, lowest, highest);
-    hi = std::clamp(hi, lo, highest);
-    if (Notation::isSharp(lo) && lo > lowest) --lo;
-    if (Notation::isSharp(hi) && hi < highest) ++hi;
-    l.lo = lo;
-    l.hi = hi;
-    l.left = left;
-    l.width = width;
-    int whites = 0;
-    for (int p = lo; p <= hi; ++p) whites += !Notation::isSharp(p);
-    l.whiteW = width / std::max(1, whites);
-    l.blackW = l.whiteW * 0.58;
-    l.m_x.resize(hi - lo + 1);
-    double x = left;
-    for (int p = lo; p <= hi; ++p) {
-        if (Notation::isSharp(p)) {
-            l.m_x[p - lo] = x - l.blackW / 2;
-        } else {
-            l.m_x[p - lo] = x;
-            x += l.whiteW;
-        }
-    }
-    return l;
+SyntaxRole roleOf(const Notation::Event& e, const Notation::Step& s) {
+    return e.run ? SyntaxRole::RunNote : s.keys.size() > 1 ? SyntaxRole::ChordNote : SyntaxRole::Note;
 }
-
-double PianoLayout::x(int pitch) const { return contains(pitch) ? m_x[pitch - lo] : left; }
-double PianoLayout::w(int pitch) const { return Notation::isSharp(pitch) ? blackW : whiteW; }
+}
 
 SoundingKeys& SoundingKeys::instance() {
     static SoundingKeys s;
@@ -110,14 +81,25 @@ SoundingKeys::SoundingKeys() {
         releaseAll();
     });
     connect(&ap, &Autoplayer::sheetChanged, this, &SoundingKeys::clear);
-    connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this] {
-        if (ViewerStyle::current().keyHold == ViewerStyle::KeyDown)
-            for (Press& pr : m_history) pr.sustain = 0;
-        recompute();
-    });
+    connect(&PianoLooks::instance(), &PianoLooks::changed, this, &SoundingKeys::recompute);
+}
+
+void SoundingKeys::hold(bool on) {
+    if (on == held()) return;
+    if (on) {
+        m_heldAt = nowMs();
+        m_tick.stop();
+        m_wake.stop();
+        return;
+    }
+    m_skipped = m_clock.elapsed() - m_heldAt;
+    m_heldAt = -1;
+    m_lastTick = nowMs();
+    recompute();
 }
 
 void SoundingKeys::clear() {
+    hold(false);
     m_history.clear();
     m_level.clear();
     m_role.clear();
@@ -133,7 +115,6 @@ void SoundingKeys::clear() {
 }
 
 int SoundingKeys::sustainFor(int index, int pitch) const {
-    if (ViewerStyle::current().keyHold == ViewerStyle::KeyDown) return 0;
     const auto& ap = Autoplayer::instance();
     const Timing::Plan& plan = ap.plan();
     if (index < 0 || index >= plan.notes.size() || index >= ap.sheet().events.size()) return 0;
@@ -152,7 +133,7 @@ void SoundingKeys::started(int index) {
     if (index < 0 || index >= ap.total() || index >= ap.sheet().events.size()) return;
     if (index != m_lastIndex + 1) m_started.clear();
     m_lastIndex = index;
-    m_lastAt = m_clock.elapsed();
+    m_lastAt = nowMs();
     m_sustainIndex = index;
     for (auto it = m_started.begin(); it != m_started.end();) it = it->until < m_lastAt ? m_started.erase(it) : std::next(it);
     const Timing::Plan& plan = ap.plan();
@@ -161,7 +142,7 @@ void SoundingKeys::started(int index) {
     const Notation::Event& e = ap.sheet().events[index];
     const int role = int(e.run ? SyntaxRole::RunNote
                                : (!e.steps.isEmpty() && e.steps.first().keys.size() > 1 ? SyntaxRole::ChordNote : SyntaxRole::Note));
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (const Notation::Step& step : e.steps)
         for (const QChar c : step.keys) {
             const int pitch = Notation::pitchOf(c);
@@ -184,7 +165,7 @@ void SoundingKeys::started(int index) {
 }
 
 void SoundingKeys::keysDown(const QString& keys, quint32 vk) {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (const QChar c : keys) {
         const int pitch = Notation::pitchOf(c);
         if (pitch < 0) continue;
@@ -199,7 +180,7 @@ void SoundingKeys::keysDown(const QString& keys, quint32 vk) {
 
 void SoundingKeys::keyUp(int pitch, quint32 vk) {
     if (vk && vk != kPreviewSource) m_physical.remove(vk);
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (int i = int(m_history.size()) - 1; i >= 0; --i) {
         Press& pr = m_history[i];
         if (pr.pitch == pitch && pr.up < 0 && pr.vk == vk) { pr.up = now; break; }
@@ -208,7 +189,7 @@ void SoundingKeys::keyUp(int pitch, quint32 vk) {
 }
 
 void SoundingKeys::releaseAll() {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (Press& pr : m_history) {
         if (pr.up < 0) pr.up = now;
         pr.sustain = std::min(pr.sustain, now);
@@ -224,7 +205,7 @@ void SoundingKeys::previewNote(int index) { started(index); }
 void SoundingKeys::previewDown(int pitch) {
     if (pitch < 0 || pitch >= Notation::keyCount()) return;
     const auto note = m_noteOf.value(pitch, {-1, int(SyntaxRole::Note)});
-    m_history.push_back({pitch, note.second, note.first, m_clock.elapsed(), -1, kPreviewSource, 0});
+    m_history.push_back({pitch, note.second, note.first, nowMs(), -1, kPreviewSource, 0});
     m_role.insert(pitch, note.second);
     recompute();
 }
@@ -232,7 +213,7 @@ void SoundingKeys::previewDown(int pitch) {
 void SoundingKeys::previewUp(int pitch) { keyUp(pitch, kPreviewSource); }
 
 void SoundingKeys::previewEnded() {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (Press& pr : m_history)
         if (pr.vk == kPreviewSource && pr.up < 0) pr.up = now;
     m_lastIndex = -1;
@@ -250,41 +231,46 @@ bool SoundingKeys::heldBy(int pitch, int index) const {
 }
 
 bool SoundingKeys::ringing() const {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     return std::any_of(m_started.cbegin(), m_started.cend(), [now](const Started& s) { return s.until > now; });
 }
 
 bool SoundingKeys::playedWithin(qint64 ms) const {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     for (int i = int(m_history.size()) - 1; i >= 0; --i)
         if (m_history[i].up < 0 || now - m_history[i].up < ms) return true;
     return false;
 }
 
-qint64 SoundingKeys::litUntil(const Press& pr) const {
-    return pr.up < 0 ? LLONG_MAX : std::max(pr.down + kMinLitMs, pr.sustain);
+qint64 SoundingKeys::litUntil(const Press& pr, int keyHold) {
+    if (pr.up < 0) return LLONG_MAX;
+    return std::max<qint64>(pr.down + kMinLitMs, keyHold == PianoLook::KeyDown ? 0 : pr.sustain);
 }
 
 void SoundingKeys::recompute() {
-    const qint64 now = m_clock.elapsed();
+    const qint64 now = nowMs();
     const double dt = m_tick.isActive() ? std::clamp(double(now - m_lastTick), 0.0, 100.0) : double(kFrameMs);
     m_lastTick = now;
     if (m_history.size() > 48 && now - m_lastPrune >= 250) {
         m_lastPrune = now;
-        const ViewerStyle& style = ViewerStyle::current();
-        const qint64 keepMs = style.pianoMotion == ViewerStyle::Ascending ? qint64(kLookAheadMs * 100.0 / std::max(1, style.fallSpeed)) + 400 : 1000;
+        qint64 keepMs = 1200;
+        for (int i = 0; i < PianoLook::kStyles; ++i) {
+            const PianoLook& look = PianoLooks::instance().look(i);
+            if (look.motion == PianoLook::Ascending) keepMs = std::max(keepMs, qint64(kLookAheadMs * 100.0 / std::max(1, look.fallSpeed)) + 400);
+        }
         m_history.removeIf([&](const Press& pr) { return pr.up >= 0 && now - std::max(pr.up, pr.sustain) > keepMs; });
     }
     QHash<int, int> next;
     qint64 nextLetGo = -1;
+    const PianoLook& look = PianoLook::current();
     for (const Press& pr : m_history) {
-        const qint64 until = litUntil(pr);
+        const qint64 until = litUntil(pr, look.keyHold);
         if (now >= until) continue;
         if (pr.up >= 0) nextLetGo = nextLetGo < 0 ? until : std::min(nextLetGo, until);
         next.insert(pr.pitch, pr.role);
     }
     const bool smooth = Theme::motion();
-    const double releaseMs = std::max(1, ViewerStyle::current().releaseMs);
+    const double releaseMs = std::max(1, look.releaseMs);
     for (auto it = next.begin(); it != next.end(); ++it) {
         m_role.insert(it.key(), it.value());
         if (!m_level.contains(it.key())) m_level.insert(it.key(), 0.0);
@@ -302,7 +288,10 @@ void SoundingKeys::recompute() {
     }
     const bool changedKeys = next != m_active;
     m_active = next;
-    if (moving) {
+    if (held()) {
+        m_tick.stop();
+        m_wake.stop();
+    } else if (moving) {
         if (!m_tick.isActive()) m_tick.start();
         m_wake.stop();
     } else {
@@ -329,12 +318,37 @@ PianoPreview::PianoPreview() {
     connect(&ap, &Autoplayer::planChanged, this, [this] {
         if (!m_playing) return;
         const int at = m_position;
+        const bool still = m_paused;
         stop();
-        if (at < Autoplayer::instance().total()) start(at);
+        if (at < Autoplayer::instance().total() && start(at) && still) pause();
     });
 }
 
-double PianoPreview::nowMs() const { return m_playing ? m_fromMs + double(m_clock.elapsed()) : m_fromMs; }
+double PianoPreview::nowMs() const { return moving() ? m_fromMs + double(m_clock.elapsed()) : m_fromMs; }
+
+void PianoPreview::pause() {
+    if (!moving()) return;
+    m_fromMs = nowMs();
+    m_paused = true;
+    m_timer.stop();
+    silence();
+    SoundingKeys::instance().hold(true);
+    emit changed();
+}
+
+void PianoPreview::resume() {
+    if (!m_playing || !m_paused) return;
+    m_paused = false;
+    m_clock.start();
+    SoundingKeys::instance().hold(false);
+    emit changed();
+    tick();
+}
+
+void PianoPreview::silence() {
+    if (m_out) for (const int midi : std::as_const(m_soundDown)) m_out->noteOff(midi);
+    m_soundDown.clear();
+}
 
 bool PianoPreview::start(int fromIndex, QString* error) {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
@@ -342,7 +356,7 @@ bool PianoPreview::start(int fromIndex, QString* error) {
     if (ap.inSession()) return fail(QStringLiteral("Stop playback first: the pianos are showing it already"));
     const Timing::Plan& plan = ap.plan();
     const auto& events = ap.sheet().events;
-    if (plan.notes.isEmpty() || events.isEmpty()) return fail(QStringLiteral("Load a sheet to preview it"));
+    if (plan.notes.isEmpty() || events.isEmpty()) return fail(QStringLiteral("Load a sheet to play it here"));
     stop();
     const int total = int(std::min(plan.notes.size(), events.size()));
     int from = fromIndex >= 0 ? fromIndex : (ap.state() == Autoplayer::State::Finished ? 0 : ap.position());
@@ -369,7 +383,7 @@ bool PianoPreview::start(int fromIndex, QString* error) {
     if (m_sound) {
         if (!m_out) m_out = new Transcribe::Preview(this);
         QString why;
-        if (!m_out->openOutput(&why) && error) *error = why + QStringLiteral(". The preview plays without sound");
+        if (!m_out->openOutput(&why) && error) *error = why + QStringLiteral(". The sheet plays here without sound");
     }
     m_next = 0;
     m_position = from;
@@ -382,7 +396,7 @@ bool PianoPreview::start(int fromIndex, QString* error) {
 }
 
 void PianoPreview::tick() {
-    if (!m_playing) return;
+    if (!moving()) return;
     const double now = nowMs();
     auto& sk = SoundingKeys::instance();
     const bool heard = m_sound && m_out && m_out->outputOpen();
@@ -412,12 +426,11 @@ void PianoPreview::tick() {
 void PianoPreview::stop() {
     if (!m_playing) return;
     m_timer.stop();
-    m_playing = false;
-    if (m_out) {
-        for (const int midi : std::as_const(m_soundDown)) m_out->noteOff(midi);
-        m_out->closeOutput();
-    }
-    m_soundDown.clear();
+    m_fromMs = nowMs();
+    m_playing = m_paused = false;
+    silence();
+    if (m_out) m_out->closeOutput();
+    SoundingKeys::instance().hold(false);
     SoundingKeys::instance().previewEnded();
     emit changed();
 }
@@ -431,299 +444,12 @@ void PianoPreview::setSound(bool on) {
         if (!m_out) m_out = new Transcribe::Preview(this);
         m_out->openOutput();
     } else if (m_out) {
-        for (const int midi : std::as_const(m_soundDown)) m_out->noteOff(midi);
-        m_soundDown.clear();
+        silence();
         m_out->closeOutput();
     }
 }
 
-namespace {
-struct KeyColors { QColor white, black, line, bed; };
-
-KeyColors keyColors(bool own = true) {
-    const Palette& t = Theme::p();
-    const ViewerStyle& st = ViewerStyle::current();
-    KeyColors c;
-    if (st.keyColors == ViewerStyle::Classic)
-        c = {QColor(0xF6, 0xF3, 0xEA), QColor(0x19, 0x19, 0x1C), QColor(0x8F, 0x8B, 0x82), QColor(0x0E, 0x0E, 0x10)};
-    else if (t.dark) c = {mix(t.text, t.panel, 0.10), mix(t.bg, Qt::black, 0.35), mix(t.borderStrong, t.text3, 0.4), mix(t.bg, Qt::black, 0.5)};
-    else c = {mix(Qt::white, t.sheet, 0.4), mix(t.text, t.sheet, 0.10), t.borderHover, mix(t.text, t.sheet, 0.35)};
-    if (!own) return c;
-    if (st.whiteKeyColor.isValid()) c.white = st.whiteKeyColor;
-    if (st.blackKeyColor.isValid()) c.black = st.blackKeyColor;
-    if (st.keyStyle == ViewerStyle::Neon) {
-        c.bed = mix(t.bg, Qt::black, 0.6);
-        c.white = mix(c.bed, st.whiteKeyColor.isValid() ? st.whiteKeyColor : QColor(Qt::white), 0.07);
-        c.black = mix(c.bed, st.blackKeyColor.isValid() ? st.blackKeyColor : QColor(Qt::black), 0.4);
-    }
-    return c;
-}
-
-QColor visibleOn(const QColor& light, const QColor& key) {
-    constexpr double kMinContrast = 1.9;
-    if (Theme::contrast(light, key) >= kMinContrast) return light;
-    const bool lightKey = key.lightnessF() >= 0.5;
-    QColor c = light.toHsl();
-    for (int i = 0; i < 14 && Theme::contrast(c, key) < kMinContrast; ++i) {
-        float h, sat, l, a;
-        c.getHslF(&h, &sat, &l, &a);
-        if (h < 0) h = 0;
-        c.setHslF(h, sat, std::clamp(l + (lightKey ? -0.06f : 0.06f), 0.0f, 1.0f), a);
-    }
-    return c.toRgb();
-}
-
-QString keyName(int pitch) { return Notation::midiName(pitch + Notation::kMidiOffset); }
-
-QColor litColor(int pitch, bool floater, const QColor& key, int role = -1) {
-    const ViewerStyle& style = ViewerStyle::current();
-    const QColor light = style.keyHighlight == ViewerStyle::NoteColors
-        ? SyntaxColors::instance().color(SyntaxRole(role >= 0 ? role : SoundingKeys::instance().role(pitch)))
-        : style.keyLightFor(floater);
-    return visibleOn(light, key);
-}
-
-QColor inkOn(const QColor& bg) {
-    return Theme::contrast(bg, QColor(0x1C, 0x1C, 0x20)) >= Theme::contrast(bg, Qt::white) ? QColor(0x1C, 0x1C, 0x20) : QColor(Qt::white);
-}
-
-double glowAmount() {
-    const ViewerStyle& st = ViewerStyle::current();
-    return st.glow ? st.glowIntensity / 60.0 : 0.0;
-}
-
-struct Labels { bool note = false, key = false; };
-Labels labelsWanted() {
-    switch (ViewerStyle::current().keyLabels) {
-    case ViewerStyle::NotesAndKeys: return {true, true};
-    case ViewerStyle::KeyLetters: return {false, true};
-    case ViewerStyle::NoteNames: return {true, false};
-    default: return {};
-    }
-}
-
-struct KeyPaint {
-    const PianoLayout& L;
-    QRectF area;
-    KeyColors c;
-    const ViewerStyle& st;
-    Labels labels;
-    double top = 0, h = 0, bh = 0, radius = 0, depth = 1, glow = 1;
-    QFont mono;
-    double namePx = 8;
-    KeyPaint(const PianoLayout& layout, const QRectF& a) : L(layout), area(a), c(keyColors()), st(ViewerStyle::current()), labels(labelsWanted()) {
-        const Palette& t = Theme::p();
-        top = area.top() + 3;
-        h = area.bottom() - top;
-        bh = h * 0.62;
-        radius = std::clamp(L.whiteW * 0.14, 1.5, 5.0) * t.radius * st.keyRoundness / 100.0;
-        depth = st.pressDepth / 100.0;
-        glow = glowAmount();
-        mono = sheetFont(int(std::clamp(L.whiteW * 0.46, 7.0, 13.0)));
-        namePx = std::clamp(L.whiteW * 0.30, 6.0, 10.0);
-    }
-    QColor face(bool black, double lv, const QColor& lit) const {
-        const QColor base = black ? c.black : c.white;
-        if (lv <= 0 || !lit.isValid()) return base;
-        switch (st.keyStyle) {
-        case ViewerStyle::Flat: return mix(base, lit, (black ? 0.7 : 0.55) * lv);
-        case ViewerStyle::Neon: return mix(base, lit, 0.32 * lv * std::max(0.4, glow));
-        case ViewerStyle::Minimal: return mix(base, lit, 0.8 * lv);
-        default: return mix(base, lit, (black ? 0.62 : 0.42) * lv);
-        }
-    }
-    QRectF whiteRect(int pitch, double lv) const {
-        const double sink = 1.2 * lv * depth;
-        return {L.x(pitch) + 0.6, top + sink, L.whiteW - 1.2, h - sink - 0.5};
-    }
-    QRectF blackRect(int pitch, double lv) const { return {L.x(pitch), top, L.blackW, bh - 1.5 * lv * depth}; }
-
-    void bed(QPainter& p) const {
-        const Palette& t = Theme::p();
-        p.fillRect(area, c.bed);
-        if (st.keyStyle == ViewerStyle::Minimal) p.fillRect(area, withAlpha(t.text, 0.02));
-    }
-    void lip(QPainter& p) const {
-        if (st.keyStyle == ViewerStyle::Flat || st.keyStyle == ViewerStyle::Minimal) return;
-        const Palette& t = Theme::p();
-        QLinearGradient shade(QPointF(0, area.top()), QPointF(0, area.top() + 9));
-        shade.setColorAt(0, withAlpha(Qt::black, t.dark ? 0.45 : 0.22));
-        shade.setColorAt(1, withAlpha(Qt::black, 0.0));
-        p.fillRect(QRectF(area.left(), area.top(), area.width(), 9), shade);
-    }
-
-    void white(QPainter& p, int pitch, double lv, const QColor& lit) const {
-        const QRectF k = whiteRect(pitch, lv);
-        const QColor f = face(false, lv, lit);
-        QPainterPath body;
-        body.addRoundedRect(k.adjusted(0, -radius, 0, 0), radius, radius);
-        p.save();
-        p.setClipRect(k.adjusted(-0.5, 0, 0.5, 0.5));
-        switch (st.keyStyle) {
-        case ViewerStyle::Realistic: {
-            QLinearGradient g(k.topLeft(), k.bottomLeft());
-            g.setColorAt(0.0, mix(f, Qt::black, 0.07 + 0.08 * lv));
-            g.setColorAt(0.18, f);
-            g.setColorAt(0.86, mix(f, Qt::black, 0.04));
-            g.setColorAt(1.0, mix(f, Qt::black, 0.16 - 0.08 * lv));
-            p.fillPath(body, g);
-            if (lv > 0 && lit.isValid()) {
-                QLinearGradient light(k.topLeft(), QPointF(k.left(), k.top() + k.height() * 0.6));
-                light.setColorAt(0, withAlpha(lit, std::min(1.0, 0.55 * lv * std::max(0.35, glow))));
-                light.setColorAt(1, withAlpha(lit, 0.0));
-                p.fillPath(body, light);
-            }
-            p.setPen(QPen(withAlpha(c.line, 0.85), 1));
-            break;
-        }
-        case ViewerStyle::Flat:
-            p.fillPath(body, f);
-            p.setPen(QPen(withAlpha(c.line, 0.7), 1));
-            break;
-        case ViewerStyle::Glass: {
-            QLinearGradient g(k.topLeft(), k.bottomLeft());
-            g.setColorAt(0.0, withAlpha(f, 0.86));
-            g.setColorAt(1.0, mix(f, Qt::black, 0.14));
-            p.fillPath(body, g);
-            if (lv > 0 && lit.isValid()) {
-                QLinearGradient light(k.bottomLeft(), k.topLeft());
-                light.setColorAt(0, withAlpha(lit, std::min(1.0, 0.7 * lv * std::max(0.35, glow))));
-                light.setColorAt(1, withAlpha(lit, 0.08 * lv));
-                p.fillPath(body, light);
-            }
-            QLinearGradient shine(k.topLeft(), QPointF(k.left(), k.top() + k.height() * 0.4));
-            shine.setColorAt(0, withAlpha(Qt::white, 0.38));
-            shine.setColorAt(1, withAlpha(Qt::white, 0.0));
-            p.fillRect(QRectF(k.left() + 1.5, k.top(), k.width() - 3, k.height() * 0.4), shine);
-            p.setPen(QPen(lv > 0 && lit.isValid() ? withAlpha(lit, 0.5 + 0.4 * lv) : withAlpha(c.line, 0.7), 1));
-            break;
-        }
-        case ViewerStyle::Neon: {
-            p.fillPath(body, f);
-            const QColor edge = lit.isValid() && lv > 0 ? lit : ViewerStyle::current().keyLightFor(true);
-            p.setPen(QPen(withAlpha(edge, lv > 0 ? std::min(1.0, 0.55 + 0.45 * lv) : 0.32), lv > 0 ? 1.6 : 1.0));
-            break;
-        }
-        case ViewerStyle::Minimal:
-            if (lv > 0 && lit.isValid()) p.fillPath(body, withAlpha(lit, std::min(1.0, 0.85 * lv)));
-            p.setPen(QPen(withAlpha(Theme::p().text, Theme::p().dark ? 0.22 : 0.28), 1));
-            break;
-        }
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(body);
-        p.restore();
-    }
-
-    void black(QPainter& p, int pitch, double lv, const QColor& lit) const {
-        const Palette& t = Theme::p();
-        const QRectF k = blackRect(pitch, lv);
-        const double r = radius * 0.8;
-        const QColor f = face(true, lv, lit);
-        QPainterPath body;
-        body.addRoundedRect(k.adjusted(0, -r, 0, 0), r, r);
-        p.save();
-        p.setClipRect(QRectF(k.left() - 2, top, k.width() + 6, bh + 4));
-        switch (st.keyStyle) {
-        case ViewerStyle::Realistic: {
-            p.fillPath(body.translated(1.4, 1.8 - lv), withAlpha(Qt::black, (t.dark ? 0.55 : 0.32) * (1.0 - 0.5 * lv)));
-            QLinearGradient g(k.topLeft(), k.bottomLeft());
-            g.setColorAt(0.0, mix(f, Qt::white, 0.10));
-            g.setColorAt(0.25, f);
-            const double bevel = std::clamp(1.0 - (0.14 - 0.08 * lv), 0.8, 0.97);
-            g.setColorAt(bevel - 0.01, mix(f, Qt::black, 0.15));
-            g.setColorAt(bevel, mix(f, Qt::white, 0.20 + 0.15 * lv));
-            g.setColorAt(1.0, mix(f, Qt::white, 0.10));
-            p.fillPath(body, g);
-            if (lv > 0 && lit.isValid()) {
-                QLinearGradient light(k.topLeft(), k.bottomLeft());
-                light.setColorAt(0, withAlpha(lit, std::min(1.0, 0.6 * lv * std::max(0.35, glow))));
-                light.setColorAt(0.7, withAlpha(lit, 0.0));
-                p.fillPath(body, light);
-            }
-            p.setPen(QPen(withAlpha(Qt::white, 0.08), 1));
-            p.drawLine(QPointF(k.left() + 1, k.top() + 1), QPointF(k.left() + 1, k.bottom() - 3));
-            break;
-        }
-        case ViewerStyle::Flat:
-            p.fillPath(body, f);
-            break;
-        case ViewerStyle::Glass: {
-            p.fillPath(body.translated(1.0, 1.4), withAlpha(Qt::black, t.dark ? 0.4 : 0.22));
-            QLinearGradient g(k.topLeft(), k.bottomLeft());
-            g.setColorAt(0.0, mix(f, Qt::white, 0.06));
-            g.setColorAt(1.0, mix(f, Qt::black, 0.2));
-            p.fillPath(body, g);
-            if (lv > 0 && lit.isValid()) {
-                QLinearGradient light(k.bottomLeft(), k.topLeft());
-                light.setColorAt(0, withAlpha(lit, std::min(1.0, 0.75 * lv * std::max(0.35, glow))));
-                light.setColorAt(1, withAlpha(lit, 0.1 * lv));
-                p.fillPath(body, light);
-            }
-            QLinearGradient shine(k.topLeft(), QPointF(k.left(), k.top() + k.height() * 0.35));
-            shine.setColorAt(0, withAlpha(Qt::white, 0.24));
-            shine.setColorAt(1, withAlpha(Qt::white, 0.0));
-            p.fillRect(QRectF(k.left() + 1, k.top(), k.width() - 2, k.height() * 0.35), shine);
-            break;
-        }
-        case ViewerStyle::Neon: {
-            p.fillPath(body, f);
-            const QColor edge = lit.isValid() && lv > 0 ? lit : ViewerStyle::current().keyLightFor(true);
-            p.setPen(QPen(withAlpha(edge, lv > 0 ? std::min(1.0, 0.6 + 0.4 * lv) : 0.38), lv > 0 ? 1.6 : 1.0));
-            p.setBrush(Qt::NoBrush);
-            p.drawPath(body);
-            break;
-        }
-        case ViewerStyle::Minimal:
-            p.fillPath(body, lv > 0 && lit.isValid() ? mix(withAlpha(t.text, 0.25), lit, std::min(1.0, 0.9 * lv)) : withAlpha(t.text, t.dark ? 0.22 : 0.3));
-            break;
-        }
-        p.restore();
-    }
-
-    void label(QPainter& p, int pitch, double lv, const QColor& lit) const {
-        if (!labels.note && !labels.key) return;
-        const bool isBlack = Notation::isSharp(pitch);
-        const double kw = L.w(pitch);
-        QColor bg = face(isBlack, lv, lit);
-        if (st.keyStyle == ViewerStyle::Minimal && !(lv > 0 && lit.isValid())) bg = isBlack ? mix(c.bed, Theme::p().text, 0.25) : c.bed;
-        const QColor ink = inkOn(bg);
-        double y = (isBlack ? top + bh - 1.5 * lv * depth : area.bottom()) - (isBlack ? 0.16 * bh : 4.0);
-        if (labels.note && !isBlack && kw >= 10) {
-            const QFont f = uiFont(int(namePx), QFont::Medium);
-            p.setFont(f);
-            const QString name = keyName(pitch);
-            if (QFontMetricsF(f).horizontalAdvance(name) <= kw - 1) {
-                p.setPen(withAlpha(ink, pitch % 12 == 0 ? 0.8 : 0.5));
-                p.drawText(QRectF(L.x(pitch), y - namePx - 1, kw, namePx + 2), Qt::AlignHCenter | Qt::AlignBottom, name);
-            }
-            y -= namePx + 3;
-        }
-        if (labels.key && kw >= 7 && !Notation::keyAt(pitch).isNull()) {
-            p.setFont(isBlack ? sheetFont(int(std::clamp(kw * 0.6, 6.0, 11.0))) : mono);
-            const QString key(Notation::keyAt(pitch));
-            const QFontMetricsF fm(p.font());
-            if (fm.horizontalAdvance(key) <= kw - 1) {
-                const QRectF box(L.x(pitch) + (kw - std::max(fm.horizontalAdvance(key) + 6, 10.0)) / 2, y - fm.height(),
-                                 std::max(fm.horizontalAdvance(key) + 6, 10.0), fm.height());
-                if (!isBlack && box.width() < kw) {
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(withAlpha(ink, 0.08));
-                    p.drawRoundedRect(box, 3, 3);
-                }
-                p.setPen(withAlpha(ink, isBlack ? 0.85 : 0.9));
-                p.drawText(box, Qt::AlignCenter, key);
-            }
-        }
-    }
-};
-}
-
 namespace PianoKeys {
-QColor themeKeyColor(bool black) {
-    const KeyColors c = keyColors(false);
-    return black ? c.black : c.white;
-}
-
 int soundingMs(const Timing::Plan& plan, int i) {
     if (i < 0 || i >= plan.notes.size()) return 0;
     const auto& n = plan.notes[i];
@@ -741,143 +467,20 @@ int keySoundingMs(const Timing::Plan& plan, const Notation::Event& e, int i, int
     return e.steps.size() > 1 ? std::max(40, n.automatic.stepOffsetMs.value(step + 1, whole) - n.automatic.stepOffsetMs.value(step)) : whole;
 }
 
-void paintHorizontal(QPainter& p, const PianoLayout& L, const QRectF& area, bool playing, Cache* cache, const Lit* lit) {
-    if (L.width < 8 || area.height() < 8) return;
-    const SoundingKeys& sk = SoundingKeys::instance();
-    const KeyPaint k(L, area);
-    p.save();
-    p.setOpacity(p.opacity() * k.st.keyboardOpacity / 100.0);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setClipRect(area.adjusted(-1, 0, 1, 1));
-    auto level = [&](int pitch) { return playing ? (lit ? lit->level.value(pitch) : sk.level(pitch)) : 0.0; };
-    auto lightOf = [&](int pitch, double lv) {
-        return lv > 0 ? litColor(pitch, true, Notation::isSharp(pitch) ? k.c.black : k.c.white, lit ? lit->role.value(pitch, -1) : -1) : QColor();
-    };
-
-    if (cache) {
-        const qreal dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
-        const QSize size = area.size().toSize();
-        if (cache->size != size || cache->dpr != dpr || cache->white.isNull() || cache->lo != L.lo || cache->hi != L.hi) {
-            cache->size = size;
-            cache->dpr = dpr;
-            cache->lo = L.lo;
-            cache->hi = L.hi;
-            cache->white = QPixmap(size * dpr);
-            cache->white.setDevicePixelRatio(dpr);
-            cache->white.fill(Qt::transparent);
-            cache->black = QPixmap(size * dpr);
-            cache->black.setDevicePixelRatio(dpr);
-            cache->black.fill(Qt::transparent);
-            {
-                QPainter w(&cache->white);
-                w.setRenderHint(QPainter::Antialiasing);
-                w.translate(-area.topLeft());
-                k.bed(w);
-                for (int pitch = L.lo; pitch <= L.hi; ++pitch) if (!Notation::isSharp(pitch)) k.white(w, pitch, 0, {});
-                k.lip(w);
-                for (int pitch = L.lo; pitch <= L.hi; ++pitch) if (!Notation::isSharp(pitch)) k.label(w, pitch, 0, {});
-            }
-            {
-                QPainter b(&cache->black);
-                b.setRenderHint(QPainter::Antialiasing);
-                b.translate(-area.topLeft());
-                for (int pitch = L.lo; pitch <= L.hi; ++pitch) if (Notation::isSharp(pitch)) { k.black(b, pitch, 0, {}); k.label(b, pitch, 0, {}); }
-            }
-        }
-        p.drawPixmap(area.topLeft(), cache->white);
-        QPainterPath litWhites;
-        for (int pitch = L.lo; pitch <= L.hi; ++pitch) {
-            if (Notation::isSharp(pitch)) continue;
-            const double lv = level(pitch);
-            if (lv <= 0) continue;
-            const QColor lit = lightOf(pitch, lv);
-            p.fillRect(QRectF(L.x(pitch), k.top, L.whiteW, k.h + 1), k.c.bed);
-            k.white(p, pitch, lv, lit);
-            k.label(p, pitch, lv, lit);
-            litWhites.addRect(QRectF(L.x(pitch), area.top(), L.whiteW, 10));
-        }
-        if (!litWhites.isEmpty()) {
-            p.save();
-            p.setClipPath(litWhites, Qt::IntersectClip);
-            k.lip(p);
-            p.restore();
-        }
-        p.drawPixmap(area.topLeft(), cache->black);
-        for (int pitch = L.lo; pitch <= L.hi; ++pitch) {
-            if (!Notation::isSharp(pitch)) continue;
-            const double lv = level(pitch);
-            if (lv <= 0) continue;
-            const QColor lit = lightOf(pitch, lv);
-            k.black(p, pitch, lv, lit);
-            k.label(p, pitch, lv, lit);
-        }
-        p.restore();
-        return;
-    }
-    k.bed(p);
-    for (int pitch = L.lo; pitch <= L.hi; ++pitch) if (!Notation::isSharp(pitch)) k.white(p, pitch, level(pitch), lightOf(pitch, level(pitch)));
-    k.lip(p);
-    for (int pitch = L.lo; pitch <= L.hi; ++pitch) if (Notation::isSharp(pitch)) k.black(p, pitch, level(pitch), lightOf(pitch, level(pitch)));
-    for (int pitch = L.lo; pitch <= L.hi; ++pitch) k.label(p, pitch, level(pitch), lightOf(pitch, level(pitch)));
-    p.restore();
-}
-
-void paintNoteStrip(QPainter& p, const PianoLayout& L, const QRectF& strip, bool playing, const Lit* shown) {
-    if (strip.height() < 6 || L.width < 8) return;
-    const Palette& t = Theme::p();
-    const KeyColors c = keyColors();
-    const SoundingKeys& sk = SoundingKeys::instance();
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setClipRect(strip);
-    p.fillRect(strip, mix(c.bed, Qt::black, 0.25));
-    const QFont small = uiFont(9, QFont::Medium);
-    p.setFont(small);
-    const QFontMetricsF fm(small);
-    for (int pitch = L.lo; pitch <= L.hi; ++pitch) {
-        if (pitch % 12 != 0) continue;
-        const double x = L.x(pitch);
-        p.fillRect(QRectF(x, strip.top() + 3, 1, strip.height() - 6), withAlpha(t.text, 0.12));
-        const QString name = keyName(pitch);
-        if (L.whiteW * 2 >= fm.horizontalAdvance(name) + 4) {
-            p.setPen(withAlpha(t.text, 0.28));
-            p.drawText(QRectF(x + 3, strip.top(), L.whiteW * 2, strip.height()), Qt::AlignLeft | Qt::AlignVCenter, name);
-        }
-    }
-    if (playing) {
-        QVector<int> lit;
-        const QHash<int, int>& active = shown ? shown->active : sk.active();
-        for (auto it = active.begin(); it != active.end(); ++it) if (L.contains(it.key())) lit << it.key();
-        std::sort(lit.begin(), lit.end());
-        const QFont bold = uiFont(10, QFont::DemiBold);
-        const QFontMetricsF bm(bold);
-        p.setFont(bold);
-        double lastRight = -1e9;
-        for (const int pitch : lit) {
-            const QString name = keyName(pitch);
-            const double w = bm.horizontalAdvance(name) + 8;
-            const QRectF pill(L.center(pitch) - w / 2, strip.top() + 2, w, strip.height() - 4);
-            if (pill.left() < lastRight + 2) continue;
-            lastRight = pill.right();
-            const QColor fill = litColor(pitch, true, c.bed, shown ? shown->role.value(pitch, -1) : -1);
-            const double lv = shown ? shown->level.value(pitch) : sk.level(pitch);
-            p.setPen(Qt::NoPen);
-            p.setBrush(withAlpha(fill, 0.35 + 0.6 * lv));
-            p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
-            p.setPen(inkOn(mix(c.bed, fill, 0.35 + 0.6 * lv)));
-            p.drawText(pill, Qt::AlignCenter, name);
-        }
-    }
-    p.restore();
-}
-
 void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::function<QRectF(int)>& rowFor, bool playing, bool facingRight) {
     if (hi < lo || area.width() < 6 || !rowFor) return;
     const ViewerStyle& style = ViewerStyle::current();
-    const KeyColors c = keyColors();
+    const Faces c = faces(style.keyColors, style.whiteKeyColor, style.blackKeyColor);
     const SoundingKeys& sk = SoundingKeys::instance();
-    const Labels labels = labelsWanted();
-    const double glow = std::max(0.35, glowAmount());
+    const bool showKeys = style.keyLabels == ViewerStyle::NotesAndKeys || style.keyLabels == ViewerStyle::KeyLetters;
+    const bool showNotes = style.keyLabels == ViewerStyle::NotesAndKeys || style.keyLabels == ViewerStyle::NoteNames;
+    auto litColor = [&](int pitch, const QColor& key) {
+        return visibleOn(style.keyHighlight == ViewerStyle::NoteColors ? SyntaxColors::instance().color(SyntaxRole(sk.role(pitch))) : style.keyLightOrTheme(), key);
+    };
+    auto inkFor = [](const QColor& bg) {
+        static const QColor dark(0x1C, 0x1C, 0x20);
+        return Theme::contrast(bg, dark) >= Theme::contrast(bg, Qt::white) ? dark : QColor(Qt::white);
+    };
     p.save();
     p.setOpacity(p.opacity() * style.keyboardOpacity / 100.0);
     p.setRenderHint(QPainter::Antialiasing);
@@ -889,7 +492,7 @@ void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::f
         const QRectF r(area.left(), row.top(), area.width(), row.height());
         const double lv = playing ? sk.level(pitch) : 0.0;
         if (!Notation::isSharp(pitch)) {
-            const QColor face = lv > 0 ? mix(c.white, litColor(pitch, false, c.white), 0.45 * lv) : c.white;
+            const QColor face = lv > 0 ? mix(c.white, litColor(pitch, c.white), 0.45 * lv) : c.white;
             QLinearGradient g(facingRight ? r.topLeft() : r.topRight(), facingRight ? r.topRight() : r.topLeft());
             g.setColorAt(0, mix(face, Qt::black, 0.10));
             g.setColorAt(0.25, face);
@@ -897,8 +500,8 @@ void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::f
             p.fillRect(r, g);
             if (lv > 0) {
                 QLinearGradient light(facingRight ? r.topRight() : r.topLeft(), facingRight ? r.topLeft() : r.topRight());
-                light.setColorAt(0, withAlpha(litColor(pitch, false, c.white), std::min(1.0, 0.55 * lv * glow)));
-                light.setColorAt(0.6, withAlpha(litColor(pitch, false, c.white), 0.0));
+                light.setColorAt(0, withAlpha(litColor(pitch, c.white), 0.55 * lv));
+                light.setColorAt(0.6, withAlpha(litColor(pitch, c.white), 0.0));
                 p.fillRect(r, light);
             }
         }
@@ -911,7 +514,7 @@ void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::f
         const double kw = bw - 1.5 * lv;
         const QRectF k(facingRight ? area.left() : area.right() - kw, row.top() + 0.5, kw, std::max(1.0, row.height() - 1));
         p.fillRect(k.translated(facingRight ? 1.2 : -1.2, 1.2), withAlpha(Qt::black, 0.35));
-        const QColor face = lv > 0 ? mix(c.black, litColor(pitch, false, c.black), 0.62 * lv) : c.black;
+        const QColor face = lv > 0 ? mix(c.black, litColor(pitch, c.black), 0.62 * lv) : c.black;
         QLinearGradient g(facingRight ? k.topLeft() : k.topRight(), facingRight ? k.topRight() : k.topLeft());
         g.setColorAt(0, mix(face, Qt::white, 0.08));
         g.setColorAt(0.85, face);
@@ -924,13 +527,13 @@ void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::f
         if (row.height() < 8) break;
         const bool black = Notation::isSharp(pitch);
         const double lv = playing ? sk.level(pitch) : 0.0;
-        const QColor bg = black ? (lv > 0 ? mix(c.black, litColor(pitch, false, c.black), 0.62 * lv) : c.black)
-                                : (lv > 0 ? mix(c.white, litColor(pitch, false, c.white), 0.45 * lv) : c.white);
-        const QColor ink = inkOn(bg);
+        const QColor bg = black ? (lv > 0 ? mix(c.black, litColor(pitch, c.black), 0.62 * lv) : c.black)
+                                : (lv > 0 ? mix(c.white, litColor(pitch, c.white), 0.45 * lv) : c.white);
+        const QColor ink = inkFor(bg);
         const int px = int(std::clamp(row.height() * 0.72, 7.0, 11.0));
         const double keyFront = facingRight ? (black ? area.left() + bw - 3 : area.right() - 4) : (black ? area.right() - bw + 3 : area.left() + 4);
         double at = keyFront;
-        if (labels.key) {
+        if (showKeys) {
             p.setFont(sheetFont(px));
             p.setPen(withAlpha(ink, 0.9));
             const QString key(Notation::keyAt(pitch));
@@ -938,7 +541,7 @@ void paintVertical(QPainter& p, const QRectF& area, int lo, int hi, const std::f
             p.drawText(QRectF(facingRight ? at - kw : at, row.top(), kw + 1, row.height()), Qt::AlignVCenter | (facingRight ? Qt::AlignRight : Qt::AlignLeft), key);
             at += facingRight ? -(kw + 4) : kw + 4;
         }
-        if (labels.note && !black) {
+        if (showNotes && !black) {
             p.setFont(uiFont(px - 1, QFont::Medium));
             const QString name = Notation::noteName(pitch);
             const double room = facingRight ? at - area.left() - 2 : area.right() - at - 2;
@@ -971,28 +574,45 @@ PianoKeyboard::PianoKeyboard(QWidget* parent) : QWidget(parent), m_doc(&SheetDoc
     setObjectName("pianoKeyboard");
     setAccessibleName("Piano keyboard with falling notes");
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_wall.start();
     m_frame.setInterval(kFrameMs);
     m_frame.setTimerType(Qt::PreciseTimer);
-    connect(&m_frame, &QTimer::timeout, this, [this] { update(); syncFrames(); });
+    connect(&m_frame, &QTimer::timeout, this, [this] {
+        if (m_lightsOnly) update(lightsRect());
+        else update();
+        syncFrames();
+    });
     applyStyle();
     auto& ap = Autoplayer::instance();
     connect(&SoundingKeys::instance(), &SoundingKeys::changed, this, &PianoKeyboard::keysChanged);
     connect(&ap, &Autoplayer::progressChanged, this, [this] {
-        if (!onScreen()) return;
+        if (!onScreen() || m_frozen) return;
         syncFrames();
-        if (!m_frame.isActive()) update();
+        if (!m_frame.isActive() || m_lightsOnly) update();
     });
     connect(&ap, &Autoplayer::stateChanged, this, [this] { if (onScreen()) { update(); syncFrames(); } });
     connect(&ap, &Autoplayer::planChanged, this, &PianoKeyboard::rangeChanged);
-    connect(&ap, &Autoplayer::sheetChanged, this, &PianoKeyboard::rangeChanged);
+    connect(&ap, &Autoplayer::sheetChanged, this, [this] { setFrozen(false); rangeChanged(); });
     connect(&MidiDevices::instance(), &MidiDevices::changed, this, &PianoKeyboard::marksChanged);
     connect(&Preferences::instance(), &Preferences::changed, this, &PianoKeyboard::rangeChanged);
     setDocument(nullptr);
-    auto& preview = PianoPreview::instance();
-    connect(&preview, &PianoPreview::changed, this, [this] { if (onScreen()) { update(); syncFrames(); } });
+    connect(&PianoPreview::instance(), &PianoPreview::changed, this, [this] { if (onScreen()) { update(); syncFrames(); } });
     connect(&Theme::instance(), &Theme::changed, this, &PianoKeyboard::applyStyle);
     connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, qOverload<>(&QWidget::update));
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, &PianoKeyboard::applyStyle);
+    connect(&PianoLooks::instance(), &PianoLooks::changed, this, &PianoKeyboard::applyStyle);
+}
+
+const PianoLook& PianoKeyboard::look() const {
+    const PianoLooks& looks = PianoLooks::instance();
+    return looks.look(m_style < 0 ? looks.chosen() : m_style);
+}
+
+void PianoKeyboard::setStyleChoice(int style) {
+    if (style >= PianoLook::kStyles) style = -1;
+    if (style == m_style) return;
+    m_style = style;
+    applyStyle();
 }
 
 void PianoKeyboard::setDocument(SheetDocument* doc) {
@@ -1004,6 +624,17 @@ void PianoKeyboard::setDocument(SheetDocument* doc) {
     rangeChanged();
 }
 
+void PianoKeyboard::setFrozen(bool on) {
+    if (on == m_frozen) return;
+    if (on) {
+        m_still = moment();
+        m_stillTotal = m_doc ? m_doc->plan().totalMs : 0;
+    }
+    m_frozen = on;
+    update();
+    syncFrames();
+}
+
 void PianoKeyboard::marksChanged() {
     if (OctaveMarks::Context::current() != m_octave) rangeChanged();
 }
@@ -1012,45 +643,22 @@ void PianoKeyboard::rangeChanged() {
     m_octave = OctaveMarks::Context::current();
     m_rangeStale = true;
     m_endStale = true;
-    m_cache.invalidate();
+    m_easedAt = -1;
+    m_glide = 0;
+    if (m_frozen && m_doc && m_stillTotal > 0 && m_doc->plan().totalMs != m_stillTotal) {
+        m_still.now *= double(m_doc->plan().totalMs) / double(m_stillTotal);
+        m_stillTotal = m_doc->plan().totalMs;
+    }
     update();
-}
-
-PianoKeys::Lit PianoKeyboard::litKeys() const {
-    PianoKeys::Lit out;
-    const SoundingKeys& sk = SoundingKeys::instance();
-    QHash<int, int> shift;
-    QSet<int> need;
-    for (auto it = sk.levels().cbegin(); it != sk.levels().cend(); ++it) need.insert(it.key());
-    for (auto it = sk.active().cbegin(); it != sk.active().cend(); ++it) need.insert(it.key());
-    const auto& events = Autoplayer::instance().sheet().events;
-    const OctaveMarks::Context octave = OctaveMarks::Context::current();
-    const auto& history = sk.history();
-    for (int i = int(history.size()) - 1; i >= 0 && !need.isEmpty(); --i) {
-        const SoundingKeys::Press& pr = history[i];
-        if (!need.remove(pr.pitch)) continue;
-        if (pr.index >= 0 && pr.index < events.size()) shift.insert(pr.pitch, 12 * OctaveMarks::offsetForPitch(events[pr.index], pr.pitch, octave));
-    }
-    for (auto it = sk.levels().cbegin(); it != sk.levels().cend(); ++it) {
-        const int pitch = it.key() + shift.value(it.key());
-        out.level.insert(pitch, std::max(out.level.value(pitch), it.value()));
-        out.role.insert(pitch, sk.role(it.key()));
-    }
-    for (auto it = sk.active().cbegin(); it != sk.active().cend(); ++it) {
-        const int pitch = it.key() + shift.value(it.key());
-        out.active.insert(pitch, it.value());
-        out.role.insert(pitch, it.value());
-    }
-    return out;
 }
 
 void PianoKeyboard::applyStyle() {
-    const ViewerStyle& s = ViewerStyle::current();
-    m_cache.invalidate();
-    const QColor back = s.background.isValid() ? s.background : Theme::p().sheet;
-    setAttribute(Qt::WA_OpaquePaintEvent, back.alpha() == 255 && s.keyboardOpacity >= 100 && keyColors().bed.alpha() == 255);
-    if (!m_fill) setFixedHeight(s.keyboardSize + s.fallHeight + (s.noteStrip ? kStripPx : 0));
+    const PianoLook& l = look();
+    m_painter.invalidate();
+    setAttribute(Qt::WA_OpaquePaintEvent, PianoPainter::laneColor(l).alpha() == 255 && l.keyOpacity >= 100);
+    if (!m_fill) setFixedHeight(kUsualHeight + (l.noteStrip ? PianoPainter::kStripPx : 0));
     update();
+    syncFrames();
 }
 
 void PianoKeyboard::setFill(bool on) {
@@ -1063,17 +671,20 @@ void PianoKeyboard::setFill(bool on) {
     applyStyle();
 }
 
-QSize PianoKeyboard::sizeHint() const {
-    const ViewerStyle& s = ViewerStyle::current();
-    return {600, s.keyboardSize + s.fallHeight + (s.noteStrip ? kStripPx : 0)};
+QSize PianoKeyboard::sizeHint() const { return {600, kUsualHeight + (look().noteStrip ? PianoPainter::kStripPx : 0)}; }
+
+void PianoKeyboard::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    m_easedAt = -1;
+    m_glide = 0;
+    syncFrames();
 }
 
-void PianoKeyboard::showEvent(QShowEvent* e) { QWidget::showEvent(e); syncFrames(); }
 void PianoKeyboard::hideEvent(QHideEvent* e) { QWidget::hideEvent(e); m_frame.stop(); }
 
 void PianoKeyboard::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::DevicePixelRatioChange) m_cache.invalidate();
+    if (e->type() == QEvent::DevicePixelRatioChange) m_painter.invalidate();
 }
 
 bool PianoKeyboard::onScreen() const { return isVisible() && !(window() && window()->isMinimized()); }
@@ -1110,25 +721,24 @@ PianoLayout PianoKeyboard::layout() const {
 }
 
 QRectF PianoKeyboard::stripRect() const {
-    if (!ViewerStyle::current().noteStrip || height() < kStripPx * 3) return {};
-    return QRectF(0, height() - kStripPx, width(), kStripPx);
+    if (!look().noteStrip || height() < PianoPainter::kStripPx * 3) return {};
+    return QRectF(0, height() - PianoPainter::kStripPx, width(), PianoPainter::kStripPx);
 }
 
 QRectF PianoKeyboard::keysRect() const {
-    const int size = ViewerStyle::current().keyboardSize;
     const double bottom = height() - stripRect().height();
-    const int keyH = m_fill ? std::max(24, std::min(size, int(bottom * 0.45))) : std::min(int(bottom), size);
+    const double keyH = std::min(bottom, PianoPainter::keyHeight(look(), layout(), bottom));
     return QRectF(0, bottom - keyH, width(), keyH);
 }
 
-double PianoKeyboard::pxPerMs() const {
-    const double ahead = kLookAheadMs * 100.0 / std::max(1, ViewerStyle::current().fallSpeed);
-    return std::max(1.0, keysRect().top()) / ahead;
-}
+double PianoKeyboard::aheadMs() const { return kLookAheadMs * 100.0 / std::max(1, look().fallSpeed); }
+
+double PianoKeyboard::pxPerMs() const { return std::max(1.0, keysRect().top()) / aheadMs(); }
 
 int PianoKeyboard::noteDurationMs(int i) const { return PianoKeys::soundingMs(m_doc->plan(), i); }
 
 double PianoKeyboard::nowMs() const {
+    if (m_frozen) return m_still.now;
     if (!m_doc || m_doc->plan().notes.isEmpty()) return 0;
     if (PianoPreview::instance().playing() && m_doc->isLive()) return PianoPreview::instance().nowMs();
     return PianoKeys::playbackNowMs(m_doc->plan(), playbackShown(), notesEndMs());
@@ -1156,7 +766,7 @@ bool PianoKeyboard::notesMoving() const {
     if (!m_doc) return false;
     const auto& ap = Autoplayer::instance();
     if (playbackShown() && !m_doc->plan().notes.isEmpty()) {
-        if (PianoPreview::instance().playing() && m_doc->isLive()) return true;
+        if (PianoPreview::instance().moving() && m_doc->isLive()) return true;
         if (shownPosition() > 0 && SoundingKeys::instance().ringing()) return true;
         if (ap.active()) {
             const auto& notes = m_doc->plan().notes;
@@ -1166,46 +776,110 @@ bool PianoKeyboard::notesMoving() const {
             if (running || nowMs() < next - 0.5) return true;
         }
     }
-    const double ahead = kLookAheadMs * 100.0 / std::max(1, ViewerStyle::current().fallSpeed);
-    return ViewerStyle::current().pianoMotion == ViewerStyle::Ascending && playbackShown()
-        && SoundingKeys::instance().playedWithin(qint64(ahead) + 200);
+    return look().motion == PianoLook::Ascending && playbackShown() && SoundingKeys::instance().playedWithin(qint64(aheadMs()) + 200);
+}
+
+bool PianoKeyboard::lightsMoving() const {
+    if (!playbackShown() || !Theme::motion()) return false;
+    const PianoLook& l = look();
+    const SoundingKeys& sk = SoundingKeys::instance();
+    const qint64 now = sk.nowMs();
+    const double tail = std::max(double(l.releaseMs), PianoPainter::beamTailMs(l)) + 2 * kFrameMs;
+    for (const SoundingKeys::Press& pr : sk.history()) {
+        const double since = double(now - pr.down);
+        if (since < kBeamInMs + kFrameMs || (l.sparks && since < PianoPainter::kSparkMs)) return true;
+        const qint64 until = SoundingKeys::litUntil(pr, l.keyHold);
+        if (until != LLONG_MAX && double(now) < double(until) + tail) return true;
+    }
+    return false;
+}
+
+bool PianoKeyboard::settling() const {
+    return m_glide != 0 || (m_easedAt >= 0 && Theme::motion() && m_wall.elapsed() - m_shownFrom < look().fadeInMs + kFrameMs && look().fadeIn);
 }
 
 void PianoKeyboard::syncFrames() {
-    const bool moving = onScreen() && notesMoving();
-    if (moving && !m_frame.isActive()) m_frame.start();
-    else if (!moving) m_frame.stop();
+    const bool still = m_frozen || SoundingKeys::instance().held();
+    const bool notes = onScreen() && ((!still && notesMoving()) || settling());
+    m_lightsOnly = !notes && onScreen() && !still && lightsMoving();
+    if (notes || m_lightsOnly) {
+        if (!m_frame.isActive()) m_frame.start();
+    } else m_frame.stop();
+}
+
+QRect PianoKeyboard::lightsRect() const {
+    const double top = keysRect().top(), above = PianoPainter::reach(look(), layout(), top);
+    return QRectF(0, top - above, width(), height() - top + above).toAlignedRect();
 }
 
 void PianoKeyboard::keysChanged() {
-    if (!onScreen()) return;
+    if (!onScreen() || m_frozen) return;
     syncFrames();
-    if (m_frame.isActive()) return;
+    if (m_frame.isActive() && !m_lightsOnly) return;
     const QList<int> lit = SoundingKeys::instance().active().keys();
     const QSet<int> now(lit.begin(), lit.end());
     if (now != m_litShown) {
         m_litShown = now;
         update();
-        return;
-    }
-    const QRectF keys = keysRect();
-    const double above = std::max<double>(ViewerStyle::current().glowSize, kHeldPx) + 4.0;
-    update(QRectF(0, keys.top() - above, width(), height() - keys.top() + above).toAlignedRect());
+    } else update(lightsRect());
 }
 
-QRectF PianoKeyboard::noteRect(int index, int step, int key) const { return barFor(index, step, key, frame()).rect; }
+PianoKeyboard::Moment PianoKeyboard::moment() const {
+    if (m_frozen) return m_still;
+    const SoundingKeys& sk = SoundingKeys::instance();
+    Moment m;
+    m.now = nowMs();
+    m.position = shownPosition();
+    m.playing = playbackShown();
+    m.clock = sk.nowMs();
+    m.lastIndex = sk.lastIndex();
+    m.started = sk.startedNotes();
+    m.history = sk.history();
+    return m;
+}
 
 PianoKeyboard::Frame PianoKeyboard::frame() const {
     Frame f;
     f.layout = layout();
     f.hit = keysRect().top();
     f.scale = pxPerMs();
-    f.now = nowMs();
-    f.position = shownPosition();
-    f.playing = playbackShown();
     f.octave = OctaveMarks::Context::current();
+    f.at = moment();
     return f;
 }
+
+void PianoKeyboard::ease(Frame& f) {
+    const PianoLook& l = look();
+    const qint64 wall = m_wall.elapsed();
+    if (m_frozen || !Theme::motion()) {
+        m_glide = 0;
+        m_easedAt = -1;
+        return;
+    }
+    if (m_easedAt >= 0) {
+        const double since = double(wall - m_easedAt), step = f.at.now - m_easedNow;
+        if (step < -1 || step > since + 12) {
+            const double off = step < 0 ? step : step - since;
+            if (since < 120 && std::abs(off) < kGlideMs) {
+                m_glide += off;
+                m_glideFrom = off > 0 ? std::max(0, m_easedPosition) : 0;
+            } else {
+                m_glide = 0;
+                m_shownFrom = wall;
+            }
+        }
+        m_glide *= std::exp(-since / kGlideDecayMs);
+        if (std::abs(m_glide) < 0.4) m_glide = 0;
+        if (l.fadeIn) f.shown = std::clamp(double(wall - m_shownFrom + kFrameMs) / std::max(1, l.fadeInMs), 0.0, 1.0);
+    }
+    m_easedAt = wall;
+    m_easedNow = f.at.now;
+    m_easedPosition = f.at.position;
+    f.glide = m_glide;
+    f.glideFrom = m_glideFrom;
+}
+
+QRectF PianoKeyboard::noteRect(int index, int step, int key) const { return barFor(index, step, key, frame()).rect; }
 
 PianoKeyboard::Bar PianoKeyboard::barFor(int index, int step, int key, const Frame& f) const {
     if (!m_doc || index < 0 || index >= m_doc->plan().notes.size() || index >= m_doc->sheet().events.size()) return {};
@@ -1215,163 +889,140 @@ PianoKeyboard::Bar PianoKeyboard::barFor(int index, int step, int key, const Fra
     const int keyPitch = Notation::pitchOf(e.steps[step].keys[key]);
     if (keyPitch < 0) return {};
     const int pitch = keyPitch + 12 * OctaveMarks::offset(e.steps[step], key, f.octave);
-    const PianoLayout& L = f.layout;
-    const double hit = f.hit, scale = f.scale;
-    const double inset = Notation::isSharp(pitch) ? 1.0 : 2.0;
-    auto column = [&](double top, double bottom) {
-        return QRectF(L.x(pitch) + inset, top, L.w(pitch) - 2 * inset, bottom - top).intersected(QRectF(0, 0, width(), hit));
+    auto bar = [&](double top, double bottom, double held) {
+        const QRectF whole = PianoPainter::noteColumn(look(), f.layout, pitch, top, bottom);
+        return Bar{whole.intersected(QRectF(0, 0, width(), f.hit)), top, bottom, held, true};
     };
-    const double length = std::max(6.0 / scale, double(PianoKeys::keySoundingMs(m_doc->plan(), e, index, step, key)));
+    const double length = std::max(6.0 / f.scale, double(PianoKeys::keySoundingMs(m_doc->plan(), e, index, step, key)));
     const double offset = n.automatic.stepOffsetMs.value(step) + n.automatic.keyOffsetMs.value(step).value(key);
+    const double glide = index >= f.glideFrom ? f.glide : 0;
     double ahead = 0;
-    if (const int pos = f.position; index < pos) {
-        const SoundingKeys& sk = SoundingKeys::instance();
-        const auto started = sk.startedNotes().constFind(index);
-        const bool sounds = started != sk.startedNotes().cend() && sk.lastIndex() == pos - 1;
-        ahead = sounds ? offset - double(sk.nowMs() - started->at) : -length;
+    if (const int pos = f.at.position; index < pos) {
+        const auto started = f.at.started.constFind(index);
+        const bool sounds = started != f.at.started.cend() && f.at.lastIndex == pos - 1;
+        ahead = sounds ? offset - double(f.at.clock - started->at) + glide : -length;
         if (ahead <= -length) {
-            if (!f.playing || !sk.heldBy(keyPitch, index)) return {};
-            return {column(hit - kHeldPx, hit), sounds ? std::clamp((-ahead - length) / kHeldInMs, 0.01, 1.0) : 1.0};
+            const bool held = std::any_of(f.at.history.crbegin(), f.at.history.crend(), [&](const SoundingKeys::Press& pr) {
+                return pr.pitch == keyPitch && pr.up < 0 && pr.index == index;
+            });
+            if (!f.at.playing || !held) return {};
+            return bar(f.hit - PianoPainter::kHeldPx, f.hit, sounds ? std::clamp((-ahead - length) / kHeldInMs, 0.01, 1.0) : 1.0);
         }
-    } else ahead = n.startMs + offset - f.now;
-    const double bottom = hit - ahead * scale;
-    return {column(bottom - length * scale, bottom), 0};
+    } else ahead = n.startMs + offset - f.at.now + glide;
+    const double bottom = f.hit - ahead * f.scale;
+    return bar(bottom - length * f.scale, bottom, 0);
 }
+
+PianoPainter::Scene PianoKeyboard::sceneFor(const Frame& f) const {
+    PianoPainter::Scene out;
+    const PianoLook& l = look();
+    const Moment& at = f.at;
+    out.layout = f.layout;
+    out.keys = keysRect();
+    out.strip = stripRect();
+    out.lane = QRectF(0, 0, width(), out.keys.top());
+    out.fadePx = l.fadeIn ? std::min(l.fadeInMs * f.scale, out.lane.height() * 0.5) : 0;
+    out.shown = f.shown;
+    const auto& sounding = Autoplayer::instance().sheet().events;
+    auto shifted = [&](const SoundingKeys::Press& pr) {
+        return pr.index >= 0 && pr.index < sounding.size() ? pr.pitch + 12 * OctaveMarks::offsetForPitch(sounding[pr.index], pr.pitch, f.octave) : pr.pitch;
+    };
+
+    if (at.playing) {
+        const bool smooth = Theme::motion();
+        const double tail = smooth ? PianoPainter::beamTailMs(l) : 0.0;
+        for (const SoundingKeys::Press& pr : at.history) {
+            const qint64 until = SoundingKeys::litUntil(pr, l.keyHold);
+            const bool down = at.clock < until;
+            const double since = double(at.clock - pr.down), gone = down ? 0.0 : double(at.clock - until);
+            const bool sparking = smooth && l.sparks && since < PianoPainter::kSparkMs;
+            if (!down && !sparking && gone > std::max(double(l.releaseMs), tail)) continue;
+            const int pitch = shifted(pr);
+            if (!f.layout.contains(pitch)) continue;
+            const QColor note = PianoPainter::noteColor(l, pitch, SyntaxRole(pr.role));
+            if (sparking) {
+                out.bursts << PianoPainter::Burst{pitch, since, quint32(pr.down * 31 + pitch), note};
+                if (out.bursts.size() > kMostBursts) out.bursts.removeFirst();
+            }
+            const double held = down ? since : double(until - pr.down);
+            const double risen = smooth ? std::clamp(held / SoundingKeys::kPressMs, 0.0, 1.0) : 1.0;
+            const double level = down ? risen : smooth ? std::clamp(risen - gone / std::max(1, l.releaseMs), 0.0, 1.0) : 0.0;
+            const double lit = smooth ? std::clamp(held / kBeamInMs, 0.0, 1.0) : 1.0;
+            const double beam = !l.beams ? 0.0 : down ? lit : tail > 0 && gone < tail ? lit * (1 - gone / tail) * (1 - gone / tail) : 0.0;
+            if (!down && level <= 0 && beam <= 0) continue;
+            PianoPainter::Key& key = out.lit[pitch];
+            if (down || !key.down) {
+                key.color = PianoPainter::keyLight(l, pitch, note);
+                key.age = since;
+            }
+            key.down |= down;
+            key.level = std::max(key.level, level);
+            key.beam = std::max(key.beam, beam);
+        }
+    }
+
+    const double hit = out.lane.bottom();
+    if (l.motion == PianoLook::Ascending) {
+        if (!at.playing) return out;
+        for (const SoundingKeys::Press& pr : at.history) {
+            const int pitch = shifted(pr);
+            if (!f.layout.contains(pitch)) continue;
+            PianoPainter::Note n;
+            n.pitch = pitch;
+            n.bottom = hit - (pr.up < 0 ? 0.0 : double(at.clock - pr.up) * f.scale);
+            if (n.bottom <= -40) continue;
+            n.top = std::min(n.bottom - 4.0, hit - double(at.clock - pr.down) * f.scale);
+            n.color = PianoPainter::noteColor(l, pitch, SyntaxRole(pr.role));
+            n.key = Notation::keyAt(pr.pitch);
+            n.octave = (pitch - pr.pitch) / 12;
+            if (pr.up >= 0) n.alpha = 0.45 + 0.55 * std::clamp(n.bottom / hit, 0.0, 1.0);
+            out.notes << n;
+        }
+        return out;
+    }
+    if (!m_doc || m_doc->plan().notes.isEmpty()) return out;
+    const auto& plan = m_doc->plan();
+    const auto& events = m_doc->sheet().events;
+    const double until = at.now + (out.lane.height() + 24) / f.scale + std::abs(f.glide);
+    const int pos = at.position;
+    QVector<int> inView;
+    if (pos > 0) {
+        QSet<int> ringing;
+        for (auto it = at.started.cbegin(); it != at.started.cend(); ++it) if (it.key() < pos) ringing.insert(it.key());
+        for (const SoundingKeys::Press& pr : at.history) if (pr.up < 0 && pr.index >= 0 && pr.index < pos) ringing.insert(pr.index);
+        inView = QVector<int>(ringing.cbegin(), ringing.cend());
+        std::sort(inView.begin(), inView.end());
+    }
+    for (int i = std::max(0, pos); i < plan.notes.size() && plan.notes[i].startMs <= until; ++i) inView << i;
+    for (const int i : std::as_const(inView)) {
+        if (i >= events.size() || i >= plan.notes.size()) break;
+        const Notation::Event& e = events[i];
+        for (int s = 0; s < e.steps.size(); ++s)
+            for (int k = 0; k < e.steps[s].keys.size(); ++k) {
+                const int keyPitch = Notation::pitchOf(e.steps[s].keys[k]);
+                if (keyPitch < 0) continue;
+                const Bar bar = barFor(i, s, k, f);
+                if (!bar.any || bar.top >= hit || bar.bottom < -40) continue;
+                PianoPainter::Note n;
+                n.octave = OctaveMarks::offset(e.steps[s], k, f.octave);
+                n.pitch = keyPitch + 12 * n.octave;
+                n.top = bar.top;
+                n.bottom = bar.bottom;
+                n.held = bar.held;
+                n.color = PianoPainter::noteColor(l, n.pitch, roleOf(e, e.steps[s]));
+                n.key = e.steps[s].keys[k];
+                out.notes << n;
+            }
+    }
+    return out;
+}
+
+PianoPainter::Scene PianoKeyboard::scene() const { return sceneFor(frame()); }
 
 void PianoKeyboard::paintEvent(QPaintEvent* ev) {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const Palette& t = Theme::p();
-    const ViewerStyle& style = ViewerStyle::current();
-    const PianoLayout L = layout();
-    const QRectF keys = keysRect();
-    const QRectF lane(0, 0, width(), keys.top());
-    const bool playing = playbackShown();
-    const QColor highlight = style.highlightOr(t.accent);
-    const double glow = glowAmount();
-    const PianoKeys::Lit lit = playing ? litKeys() : PianoKeys::Lit{};
-
-    const bool keysOnly = ev->rect().top() > 0;
-    if (lane.height() <= 4 && testAttribute(Qt::WA_OpaquePaintEvent)) p.fillRect(lane, keyColors().bed);
-    if (lane.height() > 4) {
-        const QRectF drawn = keysOnly ? lane.intersected(QRectF(ev->rect())) : lane;
-        p.fillRect(drawn, style.background.isValid() ? style.background : t.sheet);
-        for (int pitch = L.lo; pitch <= L.hi; ++pitch) {
-            if (Notation::isSharp(pitch)) p.fillRect(QRectF(L.x(pitch), drawn.top(), L.blackW, drawn.height()), withAlpha(t.text, t.dark ? 0.03 : 0.035));
-            if (pitch % 12 == 0 && pitch > L.lo) p.fillRect(QRectF(L.x(pitch) - 0.5, drawn.top(), 1, drawn.height()), withAlpha(t.border, 0.9));
-        }
-        const auto& plan = m_doc->plan();
-        const auto& events = m_doc->sheet().events;
-        const SoundingKeys& sk = SoundingKeys::instance();
-        auto colorOf = [&](int pitch, Notation::Syntax kind) {
-            if (style.coloring == ViewerStyle::ByPitch) return QColor::fromHsvF((((pitch % 12) + 12) % 12) / 12.0, t.dark ? 0.45 : 0.6, t.dark ? 0.95 : 0.75);
-            if (style.coloring == ViewerStyle::Single) return style.noteColor.isValid() ? style.noteColor : t.text;
-            return syntaxColor(kind);
-        };
-        auto kindOf = [](int role) {
-            return role == int(SyntaxRole::RunNote) ? Notation::Syntax::CurlyNote
-                 : role == int(SyntaxRole::ChordNote) ? Notation::Syntax::SquareNote : Notation::Syntax::Note;
-        };
-        const QColor keyLight = style.keyLightFor(true);
-        const OctaveMarks::Context octave = OctaveMarks::Context::current();
-        auto drawBar = [&](const QRectF& r, QColor fill, const QColor& edge, bool glowing, bool intoKey) {
-            const double rr = std::min(4.0, r.width() / 3) * t.radius;
-            const QRectF shape = intoKey ? r.adjusted(0, 0, 0, rr + 2) : r;
-            if (glowing && glow > 0) {
-                p.setPen(Qt::NoPen);
-                p.setBrush(withAlpha(highlight, std::min(1.0, 0.25 * glow)));
-                p.drawRoundedRect(shape.adjusted(-2.5, -2.5, 2.5, 2.5), rr + 2, rr + 2);
-            }
-            QLinearGradient g(r.topLeft(), r.bottomLeft());
-            g.setColorAt(0, mix(fill, Qt::white, 0.10));
-            g.setColorAt(1, mix(fill, Qt::black, 0.12));
-            p.setPen(edge.isValid() ? QPen(edge, 1.2) : QPen(withAlpha(Qt::black, 0.25), 1));
-            p.setBrush(g);
-            p.drawRoundedRect(shape, rr, rr);
-        };
-        auto column = [&](int pitch, double top, double bottom) {
-            const double inset = Notation::isSharp(pitch) ? 1.0 : 2.0;
-            return QRectF(L.x(pitch) + inset, top, L.w(pitch) - 2 * inset, bottom - top);
-        };
-        p.save();
-        p.setClipRect(drawn);
-        if (style.pianoMotion == ViewerStyle::Ascending) {
-            if (playing) {
-                const qint64 now = sk.nowMs();
-                const double scale = pxPerMs(), hit = lane.bottom();
-                const auto& played = Autoplayer::instance().sheet().events;
-                for (const SoundingKeys::Press& pr : sk.history()) {
-                    const int pitch = pr.index >= 0 && pr.index < played.size() ? pr.pitch + 12 * OctaveMarks::offsetForPitch(played[pr.index], pr.pitch, octave) : pr.pitch;
-                    if (!L.contains(pitch)) continue;
-                    const double bottom = hit - (pr.up < 0 ? 0.0 : double(now - pr.up) * scale);
-                    if (bottom <= drawn.top()) continue;
-                    const double top = std::min(bottom - 4.0, hit - double(now - pr.down) * scale);
-                    QColor fill = colorOf(pitch, kindOf(pr.role));
-                    if (pr.up >= 0) fill = withAlpha(fill, 0.35 + 0.6 * std::clamp(bottom / hit, 0.0, 1.0));
-                    drawBar(column(pitch, top, bottom), fill, pr.up < 0 ? keyLight : QColor(), false, false);
-                }
-            }
-        } else if (!plan.notes.isEmpty()) {
-            const Frame f = frame();
-            const double until = f.now + lane.height() / f.scale;
-            const double hit = lane.bottom();
-            const int pos = f.position;
-            QVector<int> inView;
-            if (pos > 0) {
-                QSet<int> sounding;
-                for (auto it = sk.startedNotes().cbegin(); it != sk.startedNotes().cend(); ++it) if (it.key() < pos) sounding.insert(it.key());
-                for (const SoundingKeys::Press& pr : sk.history()) if (pr.up < 0 && pr.index >= 0 && pr.index < pos) sounding.insert(pr.index);
-                inView = QVector<int>(sounding.cbegin(), sounding.cend());
-                std::sort(inView.begin(), inView.end());
-            }
-            for (int i = std::max(0, pos); i < plan.notes.size() && plan.notes[i].startMs <= until; ++i) inView << i;
-            for (const int i : std::as_const(inView)) {
-                if (i >= events.size() || i >= plan.notes.size()) break;
-                const Notation::Event& e = events[i];
-                const bool played = pos >= 0 && i < pos, next = i == pos;
-                for (int s = 0; s < e.steps.size(); ++s)
-                    for (int k = 0; k < e.steps[s].keys.size(); ++k) {
-                        const int keyPitch = Notation::pitchOf(e.steps[s].keys[k]);
-                        if (keyPitch < 0) continue;
-                        const int pitch = keyPitch + 12 * OctaveMarks::offset(e.steps[s], k, octave);
-                        if (!L.contains(pitch)) continue;
-                        const Bar bar = barFor(i, s, k, f);
-                        const QRectF& r = bar.rect;
-                        if (r.isEmpty() || r.height() < 1 || !r.intersects(drawn)) continue;
-                        const bool intoKey = r.bottom() >= hit - 0.5;
-                        const bool sounding = playing && played;
-                        const QColor fill = colorOf(pitch, e.run ? Notation::Syntax::CurlyNote
-                                                                 : e.steps[s].keys.size() > 1 ? Notation::Syntax::SquareNote : Notation::Syntax::Note);
-                        if (bar.held > 0) {
-                            QLinearGradient light(r.bottomLeft(), r.topLeft());
-                            light.setColorAt(0, withAlpha(fill, 0.55 * bar.held));
-                            light.setColorAt(1, withAlpha(fill, 0.0));
-                            p.fillRect(r, light);
-                            continue;
-                        }
-                        const QColor edge = sounding ? (lit.active.contains(pitch) ? keyLight : QColor()) : next ? highlight : QColor();
-                        drawBar(r, fill, edge, next && style.glowNotes && !intoKey, intoKey);
-                    }
-            }
-        }
-        p.restore();
-        if (playing && glow > 0) {
-            const double reach = std::min<double>(style.glowSize, lane.height());
-            for (auto it = lit.active.begin(); it != lit.active.end(); ++it) {
-                const int pitch = it.key();
-                if (!L.contains(pitch)) continue;
-                const double lv = lit.level.value(pitch);
-                const QColor lit = style.keyHighlight == ViewerStyle::NoteColors ? SyntaxColors::instance().color(SyntaxRole(it.value())) : keyLight;
-                QLinearGradient light(QPointF(0, lane.bottom()), QPointF(0, lane.bottom() - reach));
-                light.setColorAt(0, withAlpha(lit, std::min(1.0, 0.45 * lv * glow)));
-                light.setColorAt(1, withAlpha(lit, 0.0));
-                const double spread = style.keyStyle == ViewerStyle::Neon || style.keyStyle == ViewerStyle::Glass ? L.whiteW * 0.25 : 0.0;
-                p.fillRect(QRectF(L.x(pitch) - spread, lane.bottom() - reach, L.w(pitch) + 2 * spread, reach), light);
-            }
-        }
-        p.fillRect(QRectF(0, lane.bottom() - 1, width(), 1), withAlpha(highlight, 0.35));
-    }
-    PianoKeys::paintHorizontal(p, L, keys, playing, &m_cache, &lit);
-    const QRectF strip = stripRect();
-    if (!strip.isEmpty()) PianoKeys::paintNoteStrip(p, L, strip, playing, &lit);
+    Frame f = frame();
+    ease(f);
+    m_painter.paint(p, look(), sceneFor(f), QRectF(ev->rect()));
+    if (settling() && (!m_frame.isActive() || m_lightsOnly)) syncFrames();
 }

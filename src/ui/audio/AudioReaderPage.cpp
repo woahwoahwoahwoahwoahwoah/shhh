@@ -80,7 +80,7 @@ QWidget* AudioReaderPage::buildStart() {
         formats->setAlignment(Qt::AlignCenter);
         z->addSpacing(4);
         z->addWidget(formats);
-        m_engineLine = label({}, 11, QFont::Normal, "3", true);
+        m_engineLine = label(QStringLiteral("This engine can't run yet (see below)"), 11, QFont::Normal, "3", true);
         m_engineLine->setAlignment(Qt::AlignCenter);
         z->addWidget(m_engineLine);
         z->addStretch(1);
@@ -143,8 +143,8 @@ void AudioReaderPage::addFinding(QVBoxLayout* v) {
         row(&m_advancedRows, new ControlRow(QStringLiteral("Detection"), QStringLiteral("How sure the Shhh Audio Engine must be of a note"), m_certainty,
             Help{QStringLiteral("The Shhh Audio Engine says how sure it is of every note it hears."),
                  QStringLiteral("Lower: notes it was less sure of are left out (how many is said)."),
-                 QStringLiteral("Higher: notes only the Legacy engine heard are added too, every one marked doubtful for you to check."),
-                 QStringLiteral("The middle: exactly the notes the Shhh Audio Engine heard.")}));
+                 QStringLiteral("Higher: notes it wasn't sure of are added, and those only the Legacy engine heard. They're marked for you to check."),
+                 QStringLiteral("The middle keeps every note that was probably played.")}));
         auto* sustain = new Slider(0, 100, m_settings.sustain, 10);
         sustain->setObjectName("audioSustain");
         sustain->setDefaultValue(50);
@@ -216,9 +216,7 @@ void AudioReaderPage::refreshFinding() {
 void AudioReaderPage::refreshReady() {
     m_engines->refresh();
     const bool there = m_engines->ready();
-    m_engineLine->setText(!there ? QStringLiteral("This engine can't run yet (see below)")
-                          : m_settings.engine == Engine::Advanced ? QStringLiteral("Heard by the Shhh Audio Engine, on this computer · nothing is sent anywhere")
-                                                                  : QStringLiteral("Heard by Basic Pitch, Spotify's open note model, on this computer · nothing is sent anywhere"));
+    m_engineLine->setVisible(!there);
     m_choose->setEnabled(there);
     m_choose->setToolTip(there ? QStringLiteral("An audio file, or a video (its sound is used)") : QStringLiteral("The engine chosen below isn't installed"));
     emit readingChanged();

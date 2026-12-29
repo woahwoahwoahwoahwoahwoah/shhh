@@ -11,7 +11,7 @@
 It plays sheets in Roblox and other piano games, follows you when you play yourself,<br>
 and writes new sheets from MIDI files, scores, recordings and videos.
 
-[![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
+[![Version 0.8.3](https://img.shields.io/badge/version-0.8.3-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-111111)](#system-requirements)
 [![C++20 and Qt 6](https://img.shields.io/badge/C%2B%2B20-Qt%206-111111)](#building-from-source)
 [![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
@@ -125,9 +125,9 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 
 - Small windows that stay on top of your game, so you can see and control shhh without leaving it. Open as many as you like from the Control Panel or with `Ctrl+K`.
 - **Visual Viewer**: the notes around the one playing, as a bar, a mini sheet or the full note view.
-- **Piano**: notes falling onto a 61-key piano.
+- **Piano**: notes falling onto a 61-key piano, in one of three styles.
 - **Sheet Library**: find and load a sheet over your game.
-- **Listening**: writes down the piano music your PC is playing.
+- **Listening**: writes down the piano music your PC is playing, and opens it in the Autoplayer.
 - [All of them](#compact-window-floaters-and-sessions)
 
 </td>
@@ -141,7 +141,7 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 - **Input**: connect a MIDI keyboard and play along in Natural mode.
 - **Bridge MIDI to QWERTY**: your MIDI keyboard presses the matching keys in your game, chords included.
 - **Velocity**: from the sheet, constant, random, dynamic, by playing speed or with a curve you draw. Set it for single notes, or turn it off so every note plays equally hard.
-- **Sustain** (Pedal or Always) with your game's pedal key or on the MIDI output, and **88 Keys** for the full range.
+- **Sustain** (Pedal, Always or Toggle) with your game's pedal key or on the MIDI output, and **88 Keys** for the full range.
 - **Virtual outputs**: a MIDI device of shhh's own for other programs. Needs the loopMIDI driver.
 
 </td>
@@ -175,17 +175,17 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 
 ### Setting it up
 
-1. Download `shhh-0.8.0-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or  [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
+1. Download `shhh-0.8.3-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
 2. Unpack it. In `Program Files`, Windows would keep shhh from updating itself.
 3. Start `shhh.exe`.
 
-The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**.  Make sure you have the original file:
+The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**. Make sure you have the original file:
 
 ```powershell
-Get-FileHash .\shhh-0.8.0-windows-x64.zip
+Get-FileHash .\shhh-0.8.3-windows-x64.zip
 ```
 
-When it firsts starts, it reads the public sheet boards of the community. That takes a few minutes and happens once.
+When it first starts, it reads the public sheet boards of the community. That takes a few minutes and happens once.
 
 **Removing shhh** means deleting its folder. Delete `%LOCALAPPDATA%\shhh` as well if you don't want to keep your sheets.
 
@@ -229,7 +229,7 @@ To play a QWERTY sheet from a website, press **Edit sheet** and paste it.
 | --- | --- | --- |
 | Speed, tempo | Session › Sound | 25 to 400%, at once and also in the middle of a sheet |
 | Transpose, octave | Session › Sound | Moves every note. Notes that fall off the keyboard come back by whole octaves |
-| Sustain | Session › Sound | Holds the game's pedal key along with the music, or all the way through |
+| Sustain | Session › Sound | Holds the game's pedal key along with the music, or all the way through, or switches sustain on and off in games that work that way |
 | Original or Configured | Session › Playing | The sheet as written, or with your Note Configuration |
 | Playback profile | Session › Playing | How long keys stay down and how often each is struck: Normal 30 ms, Slow 60 ms, Fast 20 ms, or your own |
 | No Doubles | Session › Playing | A key that is still down is held on instead of being struck again |
@@ -247,7 +247,7 @@ The loaded sheet, what you opened last, your favorites and quick actions. You ch
 
 ### Autoplayer
 
-The player with its timeline, the sheet in a **Partial** or **Full** view, and the **Session** box with five tabs: Playing, Sound, MIDI, Sheet and Target. Click any note to go on from there. Drag the lower edge of the Full view to see more of the sheet.
+The name of the sheet is at the top, the sheet in the middle, and the timeline with Start, Pause and Stop stays at the bottom. **Partial** shows the next notes in one row, with the next one large if you like. **Full** shows the whole sheet. The **Session** box, beside the sheet or below it, has five tabs: Playing, Sound, MIDI, Sheet and Target. Click any note to go on from there.
 
 ### Visual Viewer
 
@@ -257,9 +257,9 @@ Every note on a timeline, with the whole piece as a waveform above it. In **Edit
 
 ### Piano Visualizer
 
-<img src="docs/screenshots/piano-visualizer.webp" alt="The Piano Visualizer: notes falling onto a labeled keyboard, with the sounding keys lit" width="100%">
+<img src="docs/screenshots/piano-visualizer.webp" alt="The Piano Visualizer: notes falling onto a piano, each key lit in the color of its note" width="100%">
 
-Notes fall onto a piano or rise from it. Choose one of five key styles, your own colors, the glow and the speed. **Preview** plays a sheet only here, without pressing keys.
+Notes fall onto a piano or rise from it, in one of three styles: **Matching Colors**, **Night** and **Letters on Notes**, where every note shows the key to press. Each style keeps its own colors, lights, letters and keys. **Play** plays a sheet only on this piano, without pressing keys.
 
 ### Note Configuration
 
@@ -459,7 +459,7 @@ You can repeat it with the test group `pace`, see [Tests](#tests).
 - **Repeated notes.** A key that is still down when it has to play again is let go first. With No Doubles it is held on instead.
 - **The right window.** Before every note, shhh checks what is in front. If it's shhh itself, or not the program you chose as the target, playback pauses instead of typing into something else.
 
-**Sustain** holds the game's pedal key along with the music. In **Pedal** mode it goes down with a note, comes up for 40 ms when a new chord begins, and is let go after a silence of your choice. **Always** holds it from the first note to the last. If you change windows, the key is let go there and pressed again when you return.
+**Sustain** holds the game's pedal key along with the music. In **Pedal** mode it goes down with a note, comes up for 40 ms when a new chord begins, and is let go after a silence of your choice. **Always** holds it from the first note to the last. **Toggle** presses the key once at the start and once at the end, for games where a press turns sustain on or off. If you change windows, the key is let go there and pressed again when you return.
 
 ### Following a player
 
@@ -514,17 +514,17 @@ flowchart LR
 
 **Decoding.** A recording is read piece by piece, by Windows' own decoders or by FFmpeg for formats Windows doesn't know. It never has to fit into memory as a whole. Up to two hours are read at once.
 
-**The Shhh Audio Engine**, the default, is a transformer network made for piano. It is based on [Transkun](https://github.com/Yujia-Yan/Transkun) by Yujia Yan and reads 16 seconds of sound at a time, with a new window every 8 seconds. For every note it gives the start, the release and the force, and it hears the pedal. The network runs inside shhh, on routines for matrix arithmetic that were written for it, with AVX2 where the processor has it. There is no Python and no second program.
+**The Shhh Audio Engine**, the default, is a transformer network made for piano. It is based on [Transkun](https://github.com/Yujia-Yan/Transkun) by Yujia Yan and reads 16 seconds of sound at a time, with a new window every 14 seconds. Two windows are joined in the middle of the part they share, where both hear well. For every note the engine gives the start, the release and the force, and it hears the pedal. The network runs inside shhh, on routines for matrix arithmetic that were written for it, with AVX2 where the processor has it. There is no Python and no second program.
 
 **The Legacy engine** is [Basic Pitch](https://github.com/spotify/basic-pitch) by Spotify, a small network that ONNX Runtime runs. For every 11.6 ms and each of 88 keys it says how strongly the key sounds and how strongly it starts. shhh makes the notes: one begins where a start is heard clearly, and lasts as long as the key keeps sounding. A faint second start on a key that never stopped counts as the same note.
 
 | | Shhh Audio Engine | Legacy |
 | --- | --- | --- |
 | Accuracy | Much better | For a quick look |
-| Speed | A little over two minutes for a three-minute piece on a small two-core laptop, less on a faster PC | About ten seconds for the same piece |
+| Speed | A little over one minute for a three-minute piece on a small two-core laptop, less on a faster PC | About ten seconds for the same piece |
 | Memory | About 1 GB | Little |
 
-**Confidence.** Every note gets one, with reasons: the start was faint, the note is very short, or it may only be an overtone of a louder note an octave or a twelfth below. Doubtful notes are marked, and shhh asks before they go into a sheet.
+**Confidence.** Every note gets one, with reasons: the start was faint, the note is very short, or it may only be an overtone of a louder note an octave or a twelfth below. Where the Shhh Audio Engine hesitates, what the Legacy engine heard decides whether the note is kept. Doubtful notes are marked, and shhh asks before they go into a sheet.
 
 ### From notes to MIDI to a sheet
 
@@ -532,7 +532,7 @@ flowchart LR
 
 1. **The beat.** The tempo comes from how regularly notes start. Dynamic programming then places each beat where the notes really fall, so the grid can follow a player who speeds up or slows down. Low notes tell whether there are three or four beats to a bar.
 2. **The MIDI file.** shhh writes the notes with a tempo map (format 1) and reads the file back once as a test.
-3. **The sheet.** The MIDI import turns pitches into keys. Notes that start within a few milliseconds of each other become a `[chord]`, and each of its keys keeps its own time. Bars become lines. Notes outside the 61 keys move by whole octaves, and their real pitch is remembered for a MIDI output.
+3. **The sheet.** The MIDI import turns pitches into keys. Notes that start within 10 ms of each other become a `[chord]`, or within 30 ms in a recording, where fingers never land at the same instant. Each key of a chord keeps its own time. Bars become lines. Notes outside the 61 keys move by whole octaves, and their real pitch is remembered for a MIDI output.
 
 That is the same import that reads any `.mid` file, which is why a transcription behaves like every other sheet.
 
@@ -545,12 +545,18 @@ That is the same import that reads any `.mid` file, which is why a transcription
 The Listening floater records what Windows sends to your speakers. Three threads share the work:
 
 - One only collects sound, so nothing is lost when the others are busy.
-- One reads new notes every 0.4 seconds with the quick engine. They appear about a second after they sounded.
-- After **Stop**, a third goes over everything again with the Shhh Audio Engine and puts its notes in place. With eight processor threads or more, it already works along while the music plays.
+- One reads new notes every 0.4 seconds with the quick engine. They appear within a second.
+- A third follows with the Shhh Audio Engine and puts its more exact notes in place. It looks at the last 16 seconds at a time, in stereo, and rests in between so that your PC stays responsive. After **Stop** only the last seconds are left for it.
 
-A video also has speech, and a song has a band. For each note, shhh goes back to the sound and follows the note's overtones for about half a second. It measures how suddenly they start, how evenly they fade and how steady their pitch is. A struck string is sudden, fades by itself and holds its pitch. Notes within four seconds of each other then vote together.
+The windows of the third overlap by at least two seconds and are joined in the middle of that, where both hear well. Notes the engine is unsure about are weighed with the quick engine's opinion, by the same rule as in the Audio Reader. A note ends when its key is let go, also when the pedal lets it ring on.
 
-It has limits. A guitar, a harp or a music box behaves much like a piano, and a quiet piano inside a full band can be missed.
+A video also has speech, and a song has a band. For each note, shhh goes back to the sound and follows the note's overtones. It measures how much they rise when the note starts, how evenly they fade and how steady their pitch is. A struck string is sudden, fades by itself and holds its pitch. Notes within four seconds of each other vote together, and what sounds like a piano is kept unless its surroundings speak clearly against it.
+
+The `accuracy` tests play known notes to the listener and compare: quiet and loud ones, both ends of the keyboard, fast passages, repeated notes, chords, pedal and long recordings.
+
+**Piano Check** in the floater switches this off. Other instruments are then written too: where the Shhh Audio Engine confirms fewer than half of the quick engine's notes, the quick engine's are used.
+
+It has limits. A guitar, a harp or a music box behaves much like a piano, a quiet piano inside a full band can be missed, and so can very quiet notes under much louder ones.
 
 <br clear="right">
 
@@ -664,8 +670,8 @@ cmake --build build
 
 | Result | Where |
 | --- | --- |
-| The release zip | `build\dist\shhh-0.8.0-windows-x64.zip` |
-| The same files unpacked | `build\dist\shhh-0.8.0\` |
+| The release zip | `build\dist\shhh-0.8.3-windows-x64.zip` |
+| The same files unpacked | `build\dist\shhh-0.8.3\` |
 | A copy to work with | `build\shhh.exe` |
 | The test program | `build\shhh_tests.exe` |
 
@@ -708,6 +714,7 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `score-cli` | The bundled LibreScore CLI converting a local MuseScore file, followed by verification, library reload and playback checks |
 | `score-url-live` | A real MuseScore link submitted through the LibreScore page. Set `SHHH_TEST_SCORE_URL` to test another score you may download |
 | `audio`, `listening`, `readers`, `transcribe` | Recordings, live sound, videos and printed music |
+| `accuracy` | How many notes the Listening floater and the Audio Reader hear right, miss or make up, measured against known ones. Takes about 15 minutes |
 | `updater` | Downloads that break off, wrong checksums, damaged archives, interrupted installations, taking an update back |
 | `lag` | Dense sheets with up to 24,000 notes |
 | `pace` | How late notes are, as shown [above](#the-playback-thread) |

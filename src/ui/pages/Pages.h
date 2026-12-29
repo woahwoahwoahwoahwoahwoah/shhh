@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QTimer>
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -164,7 +165,10 @@ public:
     bool fullView() const { return m_full; }
     void setFullView(bool full);
     int fullHeight() const;
+    int usualHeight() const;
+    int ownHeight() const { return m_fullWant; }
     void setFullHeight(int px, bool keep = true);
+    void useUsualHeight();
     bool editing() const { return m_editing; }
     bool editorDirty() const;
     void openEditor();
@@ -186,13 +190,18 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
     void dropEvent(QDropEvent* e) override;
 
 private:
     void showEvent(QShowEvent* e) override;
+    int roomBelow(const QWidget* w) const;
+    bool sideBySide() const;
     void applyLayout(bool animate);
+    void fitHeights();
+    void recolor();
     void refresh();
     void refreshKeys();
     void updateLayout();
@@ -221,7 +230,7 @@ private:
     int m_toolWords = 0;
     void fitToolbar();
     QLabel* m_sheetName;
-    QLabel* m_sheetMeta;
+    std::array<QLabel*, 3> m_meta{};
     SegmentedControl* m_viewMode;
     Button* m_editButton;
     Button* m_focusButton;
@@ -229,6 +238,9 @@ private:
     QWidget* m_viewer;
     EventStrip* m_strip;
     SheetEditor* m_fullView;
+    QWidget* m_player = nullptr;
+    QWidget* m_lead = nullptr;
+    Button* m_largeNote = nullptr;
     QWidget* m_fullEdge = nullptr;
     int m_fullWant = 0;
     Tween* m_viewerTween;
@@ -754,25 +766,25 @@ public:
     PianoVisualizerPage();
     void activated() override;
     PianoKeyboard* piano() const { return m_piano; }
-    QString nowPlaying() const;
+    void showLook();
 private:
-    void refreshTransport();
-    void refreshNow();
-    QWidget* buildSettings();
+    void refresh();
+    void dress();
+    void playOrPause();
+    class PianoStage* m_stage = nullptr;
     PianoKeyboard* m_piano = nullptr;
-    QLabel* m_title = nullptr;
-    QLabel* m_where = nullptr;
-    QLabel* m_now = nullptr;
+    ElidedLabel* m_name = nullptr;
+    ElidedLabel* m_where = nullptr;
+    class StageButton* m_sound = nullptr;
+    class StageButton* m_pause = nullptr;
+    class StageButton* m_look = nullptr;
+    class StageButton* m_floater = nullptr;
+    QPointer<class LookPanel> m_panel;
     Button* m_start = nullptr;
-    Button* m_pause = nullptr;
-    Button* m_preview = nullptr;
-    Button* m_sound = nullptr;
     NumberField* m_bpm = nullptr;
     QLabel* m_bpmLabel = nullptr;
     QLabel* m_speed = nullptr;
     Button* m_speedReset = nullptr;
-    QTimer* m_nowTimer = nullptr;
-    QVector<std::function<void()>> m_syncs;
 };
 
 class HumanizerPage : public Page {

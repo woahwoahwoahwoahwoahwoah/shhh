@@ -1,4 +1,5 @@
 #include "Controls.h"
+#include "Containers.h"
 #include "Access.h"
 #include "Feedback.h"
 #include "FocusKeeper.h"
@@ -231,8 +232,9 @@ QSize Button::sizeHint() const {
     return {w, m_height};
 }
 
-void Button::setCheckStyle(bool on) {
+void Button::setCheckStyle(bool on, bool quiet) {
     m_checkStyle = on;
+    m_quiet = quiet;
     if (on) setCheckable(true);
     updateGeometry();
     update();
@@ -246,7 +248,7 @@ void Button::paintEvent(QPaintEvent*) {
     const double h = m_hover;
     QColor fg;
     const bool on = isCheckable() && isChecked();
-    if (on && m_variant != Primary) {
+    if ((on && m_variant != Primary && !m_quiet) || m_variant == Tinted) {
         roundRect(p, r, Corner::Button, withAlpha(t.accent, (t.dark ? 0.16 : 0.12) + 0.06 * h + (isDown() ? 0.06 : 0.0)), withAlpha(t.accent, 0.55 + 0.2 * h));
         fg = t.dark ? mix(t.accent, t.text, 0.25) : mix(t.accent, t.text, 0.35);
     } else
@@ -270,11 +272,13 @@ void Button::paintEvent(QPaintEvent*) {
             buttonBody(p, r, Corner::Button, withAlpha(t.hover, isDown() ? 0.7 : 1.0), QColor(Qt::transparent), isDown() ? 0.3 : h);
             p.restore();
         }
-        fg = mix(t.text2, t.text, h);
+        fg = mix(t.text2, t.text, m_quiet && on ? 1.0 : h);
         break;
     case Danger:
         roundRect(p, r, Corner::Button, withAlpha(t.danger, 0.10 * h));
         fg = t.danger;
+        break;
+    case Tinted:
         break;
     }
     drawFocus(p, r, Corner::Button, m_variant == Primary ? t.accent : QColor());
@@ -573,8 +577,14 @@ void SegmentedControl::setStretch(bool on) {
 
 double SegmentedControl::segmentWidth() const {
     if (m_options.isEmpty() || width() <= 6) return m_segW;
-    const double fit = (width() - 6.0) / m_options.size();
+    const double fit = (width() - 2.0 * pad()) / m_options.size();
     return m_stretch ? fit : std::min<double>(m_segW, fit);
+}
+
+void SegmentedControl::setBare(bool on) {
+    if (on == m_bare) return;
+    m_bare = on;
+    resizeToFit();
 }
 
 void SegmentedControl::setStacked(bool on) {
@@ -584,7 +594,7 @@ void SegmentedControl::setStacked(bool on) {
 }
 
 QRectF SegmentedControl::segment(double i) const {
-    return m_stacked ? QRectF(3, 3 + i * 30, width() - 6, 30) : QRectF(3 + i * segmentWidth(), 3, segmentWidth(), height() - 6);
+    return m_stacked ? QRectF(3, 3 + i * 30, width() - 6, 30) : QRectF(pad() + i * segmentWidth(), 3 - m_bare, segmentWidth(), height() - 6 + 2 * m_bare);
 }
 
 void SegmentedControl::setIcons(const QStringList& icons, bool compact) {
@@ -649,10 +659,12 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const bool plain = plainControls(this);
     const double trough = cornerFor(this, Corner::Trough, 8), thumb = cornerFor(this, Corner::Thumb, 5.5);
-    if (plain) roundRect(p, r, trough, plainFill(t));
+    if (m_bare) {}
+    else if (plain) roundRect(p, r, trough, plainFill(t));
     else roundRect(p, r, trough, Glass::instance().active() ? controlFill(t.panel, this) : t.dark ? fieldColor(t) : t.raised, t.border);
     if (hasFocus() && m_byKeys) roundRect(p, r, trough, QColor(), withAlpha(t.accent, 0.6));
-    if (plain) roundRect(p, segment(m_pill), thumb, t.dark ? withAlpha(t.text, 0.12) : t.sheet, t.dark ? QColor() : t.border);
+    if (m_bare) roundRect(p, segment(m_pill), thumb, withAlpha(t.text, t.dark ? 0.11 : 0.08));
+    else if (plain) roundRect(p, segment(m_pill), thumb, t.dark ? withAlpha(t.text, 0.12) : t.sheet, t.dark ? QColor() : t.border);
     else buttonBody(p, segment(m_pill), thumb, t.dark ? t.hover : t.sheet, t.borderStrong, 0.5);
     p.setFont(m_font);
     const QFontMetrics fm(m_font);
@@ -1579,12 +1591,13 @@ QSize ChipFlow::sizeHint() const {
 QSize ChipFlow::minimumSizeHint() const {
     int widest = 0;
     for (QWidget* w : m_items) if (!w->isHidden()) widest = std::max(widest, w->sizeHint().expandedTo(w->minimumSize()).width());
-    return {widest, arrange(widest, false)};
+    return {widest, arrange(m_atWidth ? std::max(widest, width()) : widest, false)};
 }
 
 void ChipFlow::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
-    arrange(width(), true);
+    const int tall = arrange(width(), true);
+    if (m_atWidth && std::exchange(m_leastTall, tall) != tall) updateGeometry();
 }
 
 int ChipFlow::arrange(int width, bool apply) const {

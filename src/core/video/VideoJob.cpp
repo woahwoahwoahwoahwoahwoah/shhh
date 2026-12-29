@@ -142,8 +142,9 @@ void Job::work() {
         } else if (m_sound == Engine::Off) {
             set(Step::Listen, StageState::Done, QStringLiteral("For playing it and checking the notes. It isn't listened to"));
         } else {
-            if (m_sound == Engine::Advanced) sound = hearing.advanced;
-            else { Settings usual; usual.lowest = kLowestMidi; usual.highest = kHighestMidi; sound.notes = findNotes(hearing.activations, usual).notes; }
+            const Settings usual;
+            sound = hearing.advanced;
+            sound.notes = m_sound == Engine::Advanced ? choose(hearing.advanced, hearing.activations, usual).notes : findNotes(hearing.activations, usual).notes;
             heard = sound.notes;
             details.sound = engineTitle(m_sound);
             set(Step::Listen, StageState::Done, QStringLiteral("%1 notes heard in %2 (%3)").arg(heard.size()).arg(clockText(clock.elapsed() / 1000.0), engineTitle(m_sound)));

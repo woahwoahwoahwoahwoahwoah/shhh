@@ -24,6 +24,7 @@ public:
 
     bool load(QString* error);
     bool loaded() const { return m_session != nullptr; }
+    static float raise(float loudest) { return loudest > 0 && loudest < 0.1f ? 0.25f / loudest : 1.f; }
     bool run(const float* windows, int count, float* note, float* onset, QString* error);
     static bool missingVcRuntime();
 

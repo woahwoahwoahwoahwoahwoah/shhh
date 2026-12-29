@@ -46,12 +46,12 @@ protected:
 class Button : public Interactive {
     Q_OBJECT
 public:
-    enum Variant { Primary, Secondary, Ghost, Danger };
+    enum Variant { Primary, Secondary, Ghost, Danger, Tinted };
     Button(const QString& text, const QString& icon = {}, Variant v = Secondary, bool small = false, QWidget* parent = nullptr);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
     void setIconName(const QString& icon) { m_icon = icon; updateGeometry(); update(); }
-    void setCheckStyle(bool on);
+    void setCheckStyle(bool on, bool quiet = false);
     bool checkStyle() const { return m_checkStyle; }
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -59,7 +59,7 @@ protected:
     Variant m_variant;
     int m_height;
     QFont m_font;
-    bool m_checkStyle = false;
+    bool m_checkStyle = false, m_quiet = false;
 };
 
 class IconButton : public Interactive {
@@ -159,7 +159,8 @@ public:
     void setStacked(bool on);
     bool stacked() const { return m_stacked; }
     void setStretch(bool on);
-    int besideWidth() const { return m_segW * int(m_options.size()) + 6; }
+    void setBare(bool on);
+    int besideWidth() const { return m_segW * int(m_options.size()) + 2 * pad(); }
     int stackedWidth() const { return m_segW + 6; }
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -178,9 +179,10 @@ private:
     int at(QPointF pos) const;
     QRectF segment(double i) const;
     double segmentWidth() const;
+    int pad() const { return m_bare && !m_stacked ? 0 : 3; }
     void resizeToFit();
     QStringList m_options, m_icons, m_tips;
-    bool m_compact = false, m_stacked = false, m_stretch = false;
+    bool m_compact = false, m_stacked = false, m_stretch = false, m_bare = false;
     int m_index;
     double m_pill;
     int m_hoverIdx = -1;
@@ -337,6 +339,7 @@ public:
     void setSpacing(int horizontal, int vertical = 8) { m_hSpacing = horizontal; m_vSpacing = vertical; updateGeometry(); arrange(width(), true); }
     void setOneRowHint(bool on) { m_oneRow = on; updateGeometry(); }
     void setLastAtRight(bool on) { m_lastRight = on; arrange(width(), true); }
+    void setLeastAtWidth(bool on) { m_atWidth = on; updateGeometry(); }
     int count() const { return int(m_items.size()); }
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int w) const override { return arrange(w, false); }
@@ -352,6 +355,8 @@ private:
     int m_hSpacing = 8, m_vSpacing = 8;
     bool m_oneRow = false;
     bool m_lastRight = false;
+    bool m_atWidth = false;
+    int m_leastTall = -1;
 };
 
 class LogoMark : public QWidget {

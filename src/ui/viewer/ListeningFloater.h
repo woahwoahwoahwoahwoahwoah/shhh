@@ -8,6 +8,7 @@
 #include <functional>
 
 class Button;
+class CheckBox;
 class ElidedLabel;
 class FloaterWindow;
 class IconButton;
@@ -33,7 +34,6 @@ public:
         QAbstractButton* button = nullptr;
         QString text;
         QString icon;
-        bool primary = false;
     };
     const QVector<Step>& steps() const { return m_steps; }
     QAbstractButton* startButton() const { return m_steps.first().button; }
@@ -48,15 +48,21 @@ signals:
     void refreshed();
     void said();
 
+protected:
+    void resizeEvent(QResizeEvent* e) override;
+
 private:
-    Button* button(QHBoxLayout* row, const QString& text, const QString& icon, bool primary, const char* name, const std::function<void()>& go);
+    Button* button(QHBoxLayout* row, const QString& text, const QString& icon, int look, const char* name, const std::function<void()>& go);
     void setIcon(Button* b, const QString& icon);
+    void placePiano();
     void start();
     void changed();
     void refresh();
     void say();
+    QString usualName() const;
+    bool inAutoplayer() const;
     bool save();
-    void play();
+    void load();
     void hear(bool on);
     bool settled();
 
@@ -67,11 +73,13 @@ private:
     ElidedLabel* m_status = nullptr;
     QLabel *m_count = nullptr, *m_problem = nullptr;
     TranscribeUi::ProgressLine* m_progress = nullptr;
-    Button *m_start = nullptr, *m_pause = nullptr, *m_stop = nullptr, *m_save = nullptr, *m_play = nullptr, *m_skip = nullptr;
+    Button *m_start = nullptr, *m_pause = nullptr, *m_stop = nullptr, *m_save = nullptr, *m_load = nullptr, *m_skip = nullptr;
     IconButton *m_hear = nullptr, *m_again = nullptr;
+    CheckBox* m_piano = nullptr;
+    QHBoxLayout *m_above = nullptr, *m_row = nullptr;
     QVector<Step> m_steps;
     QTimer m_tick;
-    QString m_name;
+    QString m_name, m_loaded;
     bool m_closing = false;
 };
 

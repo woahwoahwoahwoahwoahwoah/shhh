@@ -34,7 +34,7 @@ public:
     static void setEditing(bool editing);
     static bool editing() { return s_editing; }
     static QList<SessionBox*> all();
-    static constexpr int kHeight = 540;
+    static constexpr int kHeight = 540, kGutter = 12;
 
 protected:
     void paintEvent(QPaintEvent* e) override;

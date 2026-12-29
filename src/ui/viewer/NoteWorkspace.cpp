@@ -307,10 +307,10 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        if (m_place != Bottom) { headStrip(p, rect(), m_place == Top ? Corner::Card - 1 : 0); return; }
+        if (m_place != Bottom) { headStrip(p, this, rect(), m_place == Top ? Corner::Card - 1 : 0); return; }
         p.translate(0, height());
         p.scale(1, -1);
-        headStrip(p, rect(), Corner::Card - 1);
+        headStrip(p, this, rect(), Corner::Card - 1);
     }
 private:
     Place m_place;
@@ -318,36 +318,98 @@ private:
 
 class PanelHead : public QWidget {
 public:
-    PanelHead(const QString& title, bool first) : m_first(first) {
-        setFixedHeight(35);
+    PanelHead(const QString& title, bool first, bool clean) : m_first(first), m_clean(clean) {
+        const int above = clean ? (first ? 10 : 18) : (first ? 0 : 1);
+        setFixedHeight(clean ? above + 28 : 35);
         auto* h = new QHBoxLayout(this);
-        h->setContentsMargins(16, first ? 0 : 1, 8, 1);
+        h->setContentsMargins(16, above, 8, clean ? 0 : 1);
         h->setSpacing(4);
-        h->addWidget(makeLabel(title, 13, QFont::DemiBold), 1);
+        h->addWidget(makeLabel(title, clean ? 14 : 13, QFont::DemiBold), 1);
     }
     QHBoxLayout* extras() const { return static_cast<QHBoxLayout*>(layout()); }
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        headStrip(p, rect());
+        if (m_clean) {
+            if (!m_first) p.fillRect(QRectF(16, 4, width() - 32, 1), Theme::p().borderStrong);
+            return;
+        }
+        headStrip(p, this, rect());
         if (!m_first) p.fillRect(QRectF(0, 0, width(), 1), Theme::p().border);
     }
 private:
-    bool m_first;
+    bool m_first, m_clean;
 };
 
 class SidePanel : public QWidget {
 public:
-    SidePanel() { setObjectName("noteSidePanel"); }
-    void setBeside(bool on) { m_beside = on; layout()->setContentsMargins(on ? 1 : 0, on ? 0 : 1, 0, 0); update(); }
+    explicit SidePanel(bool clean) : m_inner(new QWidget(this)) {
+        setObjectName("noteSidePanel");
+        setProperty("cleanPanel", clean);
+        m_slide = new Tween(this, [this](double v) { m_open = v; fit(); }, 240);
+        connect(m_slide, &Tween::finished, this, [this] { if (m_open < 0.01) hide(); });
+    }
+    QWidget* inner() const { return m_inner; }
+    void setBeside(bool on) { m_beside = on; fit(); }
+    void setOpen(bool on, bool slide) {
+        if (on) show();
+        if (slide && Theme::motion()) { m_slide->to(m_open, on ? 1.0 : 0.0); return; }
+        m_slide->stop();
+        m_open = on ? 1.0 : 0.0;
+        fit();
+        setVisible(on);
+    }
+    bool hasHeightForWidth() const override { return !m_beside; }
+    int heightForWidth(int w) const override { return 1 + (m_inner->layout()->hasHeightForWidth() ? m_inner->layout()->totalHeightForWidth(w) : m_inner->sizeHint().height()); }
+    QSize sizeHint() const override { return m_inner->sizeHint() + QSize(m_beside ? 1 : 0, m_beside ? 0 : 1); }
+    QSize minimumSizeHint() const override { return {m_beside ? 0 : m_inner->minimumSizeHint().width(), m_open < 1 ? 0 : m_inner->minimumSizeHint().height()}; }
 protected:
+    void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); place(); }
+    bool event(QEvent* e) override {
+        if (e->type() == QEvent::LayoutRequest) { updateGeometry(); place(); }
+        return QWidget::event(e);
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.fillRect(m_beside ? QRectF(0, 0, 1, height()) : QRectF(0, 0, width(), 1), Theme::p().border);
     }
 private:
+    void place() {
+        if (m_beside) m_inner->setGeometry(1, 0, kSideWidth - 1, height());
+        else m_inner->setGeometry(0, 1, width(), std::max(height() - 1, m_open < 1 ? heightForWidth(width()) - 1 : 0));
+    }
+    void fit() {
+        setMinimumSize(0, 0);
+        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        if (m_beside) setFixedWidth(std::max(1, qRound(kSideWidth * m_open)));
+        else if (m_open < 1) setFixedHeight(std::max(1, qRound(heightForWidth(std::max(1, width())) * m_open)));
+        QSizePolicy sp(m_beside ? QSizePolicy::Fixed : QSizePolicy::Preferred, m_beside ? QSizePolicy::Ignored : QSizePolicy::Preferred);
+        sp.setHeightForWidth(!m_beside);
+        setSizePolicy(sp);
+        updateGeometry();
+        place();
+    }
+    QWidget* m_inner;
+    Tween* m_slide;
+    double m_open = 1.0;
     bool m_beside = true;
 };
+
+class OutlineCard : public Card {
+public:
+    using Card::Card;
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, QColor(), Theme::p().border);
+    }
+};
+
+bool cleanPanel(const QWidget* w) {
+    for (; w; w = w->parentWidget()) if (w->property("cleanPanel").toBool()) return true;
+    return false;
+}
 
 class NoteKeys : public QWidget {
 public:
@@ -420,7 +482,7 @@ private:
 
 QVBoxLayout* block(QVBoxLayout* into, const QString& title = {}, QHBoxLayout** extras = nullptr) {
     if (!title.isEmpty()) {
-        auto* head = new PanelHead(title, into->isEmpty());
+        auto* head = new PanelHead(title, into->isEmpty(), cleanPanel(into->parentWidget()));
         if (extras) *extras = head->extras();
         into->addWidget(head);
     }
@@ -468,7 +530,8 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
-    auto* frame = new Card(QMargins(1, 1, 1, 1), false, 0);
+    setProperty("deepBoxes", !embedded);
+    Card* frame = embedded ? new Card(QMargins(1, 1, 1, 1), false, 0) : new OutlineCard(QMargins(1, 1, 1, 1), false, 0);
     frame->setObjectName("viewerFrame");
     root->addWidget(frame, 1);
 
@@ -488,6 +551,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     barRow->box()->addWidget(finder, 0);
 
     d->viewEdit = new SegmentedControl({"View", "Edit"}, 0);
+    d->viewEdit->setBare(!embedded);
     d->viewEdit->setObjectName("editMode");
     d->viewEdit->setAccessibleName("View or edit");
     d->viewEdit->setToolTip("View: look and navigate, nothing changes. Edit: change notes.");
@@ -539,6 +603,7 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     }
 
     d->mode = new SegmentedControl({"Automatic", "Manual", "Natural"}, Preferences::modeIndex(ap.mode()));
+    d->mode->setBare(!embedded);
     d->mode->setObjectName("workspaceMode");
     d->mode->setAccessibleName("Play mode");
     d->mode->setOptionTips({"shhh plays the sheet", "You press a key for every note. Each has its own note settings",
@@ -637,11 +702,11 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     row->box()->addWidget(canvas, 1);
     connect(&Bus::instance(), &Bus::viewerStyleChanged, this, [this] { d->activity->setVisible(ViewerStyle::current().waveform); });
 
-    auto* side = new SidePanel;
-    auto* sv = new QVBoxLayout(side);
+    auto* side = new SidePanel(!embedded);
+    auto* sv = new QVBoxLayout(side->inner());
     sv->setContentsMargins(0, 0, 0, 0);
     sv->setSpacing(0);
-    auto* tabStrip = new Strip(Strip::Middle);
+    QWidget* tabStrip = embedded ? new Strip(Strip::Middle) : new QWidget;
     auto* ts = new QHBoxLayout(tabStrip);
     ts->setContentsMargins(6, 0, 6, 0);
     d->tabs = new TabBar({"Note", "Sections & marks", "Diagnostics"}, 0);
@@ -677,17 +742,8 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     hostBox->addStretch(1);
     sv->addWidget(panel, 1);
     auto fitSide = [side, scroll](bool horizontal) {
+        scroll->setMaximumHeight(horizontal ? QWIDGETSIZE_MAX : kStackedPanelMaxHeight);
         side->setBeside(horizontal);
-        if (horizontal) {
-            side->setFixedWidth(kSideWidth);
-            side->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
-            scroll->setMaximumHeight(QWIDGETSIZE_MAX);
-        } else {
-            side->setMinimumWidth(0);
-            side->setMaximumWidth(QWIDGETSIZE_MAX);
-            side->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-            scroll->setMaximumHeight(kStackedPanelMaxHeight);
-        }
     };
     fitSide(row->horizontal());
     connect(row, &ResponsiveRow::directionChanged, side, fitSide);
@@ -695,10 +751,10 @@ NoteWorkspace::NoteWorkspace(SheetDocument* doc, bool embedded, QWidget* parent)
     frame->body()->addWidget(row, 1);
     const QString sideKey = embedded ? QStringLiteral("viewer/sideEditor") : QStringLiteral("viewer/side");
     d->sideBtn->setChecked(Paths::settings().value(sideKey, true).toBool());
-    side->setVisible(d->sideBtn->isChecked());
+    side->setOpen(d->sideBtn->isChecked(), false);
     connect(d->sideBtn, &QAbstractButton::toggled, this, [side, sideKey](bool on) {
         Paths::settings().setValue(sideKey, on);
-        side->setVisible(on);
+        side->setOpen(on, true);
     });
 
     auto* bottom = new Strip(Strip::Bottom);

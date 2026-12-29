@@ -46,4 +46,4 @@ You can always update by hand: download the zip, unpack it into a new folder and
 
 ## Coming from 0.7.2 or earlier
 
-Those versions only tell you about a new release. Download 0.8.0 once by hand. Your sheets and settings are there when you start it.
+Those versions only tell you about a new release. Download the latest one once by hand. Your sheets and settings are there when you start it.

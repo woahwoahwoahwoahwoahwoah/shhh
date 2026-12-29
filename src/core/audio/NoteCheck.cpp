@@ -588,7 +588,7 @@ void Checker::checkTimes(QVector<Finding>& out, const Stopped& stopped, const Te
         std::nth_element(offsets.begin(), offsets.begin() + offsets.size() / 2, offsets.end());
         usual = std::clamp(offsets[offsets.size() / 2], -0.03, 0.03);
     }
-    const double tolerance = Midi::Options{}.chordToleranceMs / 1000.0;
+    const double tolerance = m_s.togetherMs / 1000.0;
     for (int i = 0; i < m_notes.size();) {
         int j = i + 1;
         while (j < m_notes.size() && m_notes[j].start - m_notes[j - 1].start <= 0.03 && m_notes[j].start - m_notes[i].start <= 0.06) ++j;

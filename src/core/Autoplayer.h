@@ -50,6 +50,9 @@ public:
     bool loadSheet(const QString& id, QString* error = nullptr);
     void unload();
     void setDraft(const QString& name, const QString& text);
+    void loadDraft(const QString& name, const QString& text, const QJsonObject& timing);
+    QJsonObject draftTiming() const { return m_draft ? m_draftTiming : QJsonObject(); }
+    bool keepDraftAs(const QString& id);
     void reloadIfCurrent(const QString& id);
     const Notation::Sheet& sheet() const { return m_sheet; }
     int droppedNotes() const { return m_dropped; }
@@ -250,6 +253,7 @@ private:
     Mode m_mode = Mode::Automatic;
     QString m_sheetId, m_sheetName, m_text, m_display;
     bool m_draft = false;
+    QJsonObject m_draftTiming;
     Notation::Sheet m_sheet;
     Timing::SourceTiming m_source;
     QVector<int> m_sourceIndex;

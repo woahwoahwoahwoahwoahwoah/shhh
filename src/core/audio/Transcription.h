@@ -64,6 +64,7 @@ struct Settings {
     bool foldOutOfRange = true;
     int transpose = 0;
     Midi::Brackets brackets;
+    int togetherMs = 10;
 
     double onsetThreshold() const { return 0.8 - 0.006 * std::clamp(detection, 0, 100); }
     double frameThreshold() const { return 0.5 - 0.004 * std::clamp(sustain, 0, 100); }

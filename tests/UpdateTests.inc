@@ -208,10 +208,10 @@ static void testLongNotes() {
     st.autoDelays = delays;
     SheetStateStore::instance().set(id, st);
     CHECK(ap.plan().notes[0].customHold && ap.plan().notes[0].durationMs == 5000);
-    ViewerStyle vs = ViewerStyle::current();
-    const ViewerStyle before = vs;
-    vs.pianoMotion = ViewerStyle::Falling;
-    vs.save();
+    PianoLook look = PianoLook::current();
+    const PianoLook before = look;
+    look.motion = PianoLook::Falling;
+    PianoLooks::instance().set(look);
     PianoKeyboard piano;
     piano.setFill(true);
     piano.resize(900, 420);
@@ -251,7 +251,7 @@ static void testLongNotes() {
     CHECK(piano.noteRect(1).height() < 10);
     ap.stop();
     prefs.setHoldNote(holdNote);
-    before.save();
+    PianoLooks::instance().set(before);
     DelayStore::instance().remove(delays);
     SheetStateStore::instance().set(id, SheetState{});
     ap.unload();
@@ -339,6 +339,7 @@ static void testSessionBox() {
     for (const QSize size : {QSize(1280, 800), QSize(900, 640), QSize(1700, 1000)}) {
         window.resize(size);
         wait(250);
+        heights.clear();
         int least = INT_MAX, most = 0;
         for (int i = 0; i < tabs->count(); ++i) { least = std::min(least, tabs->tabRect(i).width()); most = std::max(most, tabs->tabRect(i).width()); }
         CHECK(most - least <= 1 && tabs->tabRect(0).left() == 0 && tabs->tabRect(tabs->count() - 1).right() == tabs->width() - 1);
@@ -352,9 +353,10 @@ static void testSessionBox() {
                 CHECK(area && area->widget()->width() <= area->viewport()->width());
             }
         }
+        CHECK_EQ(heights.size(), 1);
     }
-    CHECK_EQ(heights.size(), 1);
     window.resize(1280, 800);
+    heights.clear();
     ap.setMode(Autoplayer::Mode::Automatic);
     tabs->setIndex(1);
     wait(200);

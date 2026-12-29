@@ -1,4 +1,5 @@
 #include "PlaybackThread.h"
+#include "FullSpeed.h"
 
 #include <QMutex>
 #include <QSemaphore>
@@ -8,6 +9,7 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -32,6 +34,7 @@ struct PlaybackThread::Private {
 #ifdef Q_OS_WIN
     HANDLE wake = nullptr, timer = nullptr;
     bool playing = false;
+    std::unique_ptr<FullSpeed> fast;
     void signal() { SetEvent(wake); }
 #else
     std::condition_variable condition;
@@ -157,9 +160,7 @@ void PlaybackThread::setPlaying(bool on) {
     post([this, on] {
         if (d->playing == on) return;
         d->playing = on;
-        struct { ULONG Version, ControlMask, StateMask; } state{1, 0x1 | 0x4, 0};
-        if (!on) state.ControlMask = 0;
-        SetProcessInformation(GetCurrentProcess(), PROCESS_INFORMATION_CLASS(4) , &state, sizeof state);
+        d->fast = on ? std::make_unique<FullSpeed>(true) : nullptr;
         if (!d->highRes) { if (on) timeBeginPeriod(1); else timeEndPeriod(1); }
     });
 #else

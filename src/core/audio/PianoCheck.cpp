@@ -1,5 +1,4 @@
 #include "PianoCheck.h"
-#include "Decoder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +15,7 @@ constexpr int kPartials = 8;
 constexpr int kUsed = 6;
 constexpr double kCents = 1731.234;
 constexpr double kLost = 50;
+constexpr double kClearRise = 6;
 
 double decibels(double v) { return 20 * std::log10(v + 1e-7); }
 
@@ -102,11 +102,16 @@ Line fit(const std::vector<float>& level, int a, int b) {
     l.spread = std::sqrt(off / n);
     return l;
 }
+
+double logit(double p) {
+    p = std::clamp(p, 0.01, 0.995);
+    return std::log(p / (1 - p));
+}
+double share(double logit) { return 1 / (1 + std::exp(-logit)); }
 }
 
 NoteTraits PianoCheck::measure(const float* mono, qint64 samples, double origin, const Note& note) {
     NoteTraits out;
-    out.attack = note.attack;
     const int taps = note.midi < 52 ? 64 : 32;
     const double start = note.start - origin, end = note.end - origin, have = double(samples) / kSampleRate;
     const double last = std::min({end, start + kLook, have - taps * kStep / 2});
@@ -118,13 +123,14 @@ NoteTraits PianoCheck::measure(const float* mono, qint64 samples, double origin,
 
     struct Part { double power, rise, onset, slope, spread, wander; };
     std::vector<Part> parts;
+    int clear = 0;
     const double blur = 0.48 * taps * kStep, stiff = stiffnessOf(note.midi), base = pitchOf(note.midi);
     for (int h = 1; h <= kPartials && int(parts.size()) < kUsed; ++h) {
         const double hz = base * h * std::sqrt(1 + stiff * h * h);
         if (hz < 60 || hz > 9000) continue;
         const Strand s = follow(mono, samples, qint64(from * kSampleRate), steps, hz, taps);
         int top = stepOf(start - 0.03);
-        for (int t = top; t <= stepOf(std::min(start + 0.12, last)); ++t) if (s.level[t] > s.level[top]) top = t;
+        for (int t = top; t <= stepOf(std::min(start + 0.12, std::max(last, start + 0.05))); ++t) if (s.level[t] > s.level[top]) top = t;
         double before = 0;
         const int b0 = stepOf(start - 0.13), b1 = stepOf(start - 0.05);
         for (int t = b0; t <= b1; ++t) before += s.level[t];
@@ -155,9 +161,11 @@ NoteTraits PianoCheck::measure(const float* mono, qint64 samples, double origin,
             squares += w * cents * cents;
         }
         p.wander = weight > 0 ? std::sqrt(std::max(0.0, squares / weight - sum * sum / weight / weight)) : kLost;
+        clear += p.rise > kClearRise;
         parts.push_back(p);
     }
     if (parts.empty()) return out;
+    out.rises = double(clear) / double(parts.size());
     std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) {
         return a.power * std::clamp(a.rise, 0.5, 20.0) > b.power * std::clamp(b.rise, 0.5, 20.0);
     });
@@ -165,60 +173,83 @@ NoteTraits PianoCheck::measure(const float* mono, qint64 samples, double origin,
     double total = 0;
     for (const Part& p : parts) {
         total += p.power;
+        out.rise += p.power * std::clamp(p.rise, -10.0, 40.0);
         out.onset += p.power * p.onset;
         out.slope += p.power * std::clamp(p.slope, -400.0, 100.0);
         out.rough += p.power * p.spread;
         out.wander += p.power * p.wander;
     }
-    if (total > 0) for (double* v : {&out.onset, &out.slope, &out.rough, &out.wander}) *v /= total;
+    if (total > 0) for (double* v : {&out.rise, &out.onset, &out.slope, &out.rough, &out.wander}) *v /= total;
     return out;
 }
 
-double PianoCheck::score(const NoteTraits& t) {
-    const double slope = std::clamp(t.slope, -300.0, 60.0), rough = std::clamp(t.rough, 0.0, 10.0);
-    const double level = std::clamp(slope + 14, 0.0, 18.0) / 18, watched = std::clamp((t.heard - 0.2) / 0.3, 0.0, 1.0);
-    return -3.24
-           + 2.36 * std::clamp(t.attack, 0.4, 1.0)
-           - 1.38 * std::clamp(t.onset - 1.2, 0.0, 2.0)
-           - 1.56 * std::clamp(-slope - 60, 0.0, 150.0) / 100
-           - (1.14 + 1.27 * watched) * level
-           - 1.51 * std::log(std::max(1.0, rough))
-           - 0.32 * std::clamp(0.6 - rough, 0.0, 0.6) / 0.6
-           - 1.41 * std::clamp(1.0 - t.wander, 0.0, 1.0)
-           + 0.40 * std::log(std::clamp(t.wander, 9.0, 60.0) / 9.0)
-           + 3.27 * std::clamp(t.heard, 0.08, 0.35) / 0.35;
+double PianoCheck::struck(const NoteTraits& t) {
+    const double watched = std::clamp((t.heard - 0.1) / 0.25, 0.0, 1.0);
+    const double score = 0.69
+           - 0.91 * std::clamp(t.rise, 0.0, 20.0) / 20
+           + 0.85 * t.rises
+           - 4.55 * watched * std::clamp((t.slope + 12) / 12, 0.0, 1.0)
+           + 2.19 * watched
+           - 1.79 * std::clamp(t.onset - 1.2, 0.0, 2.0) / 2
+           - 2.25 * std::clamp(std::log(std::max(t.wander, 1.0) / 5) / 2, 0.0, 1.0)
+           - 1.98 * (1 - watched) * std::clamp(1 - t.rise / 10, 0.0, 1.0)
+           - 1.56 * watched * std::clamp(std::log(std::max(1.0, t.rough)) / 2, 0.0, 1.0)
+           - 2.52 * watched * std::clamp((-t.slope - 60) / 150, 0.0, 1.0);
+    return std::clamp(score, -3.0, 3.0);
 }
 
-QVector<bool> PianoCheck::keep(const QVector<Vote>& votes, double open) {
-    constexpr double kAround = 4.0, kDoubt = -0.5, kDoubtWeight = 0.8, kShut = -0.4;
+QVector<double> PianoCheck::surroundings(const QVector<Vote>& votes) {
+    constexpr double kUsual = 0.6, kUsualWeight = 1.5;
     const int n = int(votes.size());
-    QVector<bool> out(n, false);
-    QVector<double> level(n), foreign(n);
+    QVector<double> out(n);
     int a = 0, b = 0;
     for (int i = 0; i < n; ++i) {
         while (votes[a].start < votes[i].start - kAround) ++a;
         while (b < n && votes[b].start <= votes[i].start + kAround) ++b;
-        double sum = kDoubt * kDoubtWeight, weight = kDoubtWeight;
-        int other = 0;
+        double sum = kUsual * kUsualWeight, weight = kUsualWeight;
         for (int k = a; k < b; ++k) {
-            const Vote& v = votes[k];
-            const double seen = std::clamp((v.heard - 0.08) / 0.32, 0.05, 1.0), w = seen * seen * (v.midi < 50 ? 0.4 : 1.0);
-            sum += w * std::clamp(v.score, -2.0, 2.0);
+            const double w = std::clamp((share(votes[k].sure) - 0.2) / 0.5, 0.0, 1.0);
+            sum += w * votes[k].struck;
             weight += w;
-            other += v.score < -1.5;
         }
-        level[i] = sum / weight;
-        foreign[i] = double(other) / (b - a);
-    }
-    for (int i = 0; i < n;) {
-        if (level[i] < kShut) { ++i; continue; }
-        int j = i;
-        double best = level[i];
-        while (j < n && level[j] >= kShut) best = std::max(best, level[j++]);
-        for (int k = i; k < j && best >= open; ++k) out[k] = votes[k].score > -3.2 + 1.7 * std::clamp((foreign[k] - 0.12) / 0.15, 0.0, 1.0);
-        i = j;
+        out[i] = sum / weight;
     }
     return out;
+}
+
+bool PianoCheck::foreign(const Vote& v, double around, const Rule& r) {
+    const double other = std::clamp((r.edge - around) / r.width, 0.0, 1.0);
+    return v.sure - other * (r.cost - 0.5 * v.struck) <= r.least;
+}
+
+bool PianoCheck::keep(const Vote& v, double around, const Rule& r) { return v.sure > r.least && !foreign(v, around, r); }
+
+QVector<bool> PianoCheck::keep(const QVector<Vote>& votes, const Rule& rule) {
+    const QVector<double> around = surroundings(votes);
+    QVector<bool> out(votes.size());
+    for (int i = 0; i < votes.size(); ++i) out[i] = keep(votes[i], around[i], rule);
+    return out;
+}
+
+double PianoCheck::sureCareful(double attack, double onsetHeard, double soundHeard) {
+    return 0.85 * std::clamp(logit(attack), -3.0, 4.0) + 0.17 * onsetHeard + 4.96 * soundHeard - 1.70;
+}
+
+double PianoCheck::sureAbove(double attack, double onsetHeard, double soundHeard, double struck, int velocity, int below, bool octave) {
+    return 0.72 * std::clamp(logit(attack), -3.0, 4.0) + 1.91 * onsetHeard + 4.38 * soundHeard - 0.19 * struck
+           + 5.35 * std::clamp(double(velocity) / std::max(1, below), 0.0, 1.5) - 2.14 * velocity / 100.0 - (octave ? 2.36 : 0.0) - 3.95;
+}
+
+double PianoCheck::sureQuick(const Quick& q, const NoteTraits& t) {
+    return 5.28 * q.attack + 3.46 * q.strength + 1.79 * t.rises - 4.37 * std::clamp(q.overtone, 0.0, 3.0) / 3
+           + (q.again ? 3.29 * q.attack - 2.07 : 0.0) + 6.20 * q.grew - 1.42 * std::clamp(t.rise, -10.0, 15.0) / 15 - 5.20;
+}
+
+bool PianoCheck::overtoneOf(int midi, int below) {
+    switch (midi - below) {
+    case 12: case 19: case 24: case 28: case 31: case 34: case 36: return true;
+    }
+    return false;
 }
 
 }

@@ -14,7 +14,7 @@ export const page = {
 <p>The <strong>Shhh Audio Engine</strong> is a transformer network made for piano, based on Transkun by Yujia Yan. It is compiled into shhh with its own routines for matrix arithmetic, so there is no Python and no second program. The <strong>Legacy</strong> engine is Basic Pitch by Spotify, a small network that reads a song in seconds. The Listening floater uses it while the music plays.</p></div>
 <div class="table wide-table"><table><thead><tr><th scope="col"></th><th scope="col">Shhh Audio Engine</th><th scope="col">Legacy</th></tr></thead><tbody>
 <tr><th scope="row">Sound</th><td>44,100 samples a second</td><td>22,050 samples a second, one channel</td></tr>
-<tr><th scope="row">Looks at</th><td>16 seconds at a time, a new window every 8</td><td>2 seconds at a time, in frames of 11.6 ms</td></tr>
+<tr><th scope="row">Looks at</th><td>16 seconds at a time, a new window every 14</td><td>2 seconds at a time, in frames of 11.6 ms</td></tr>
 <tr><th scope="row">Gives</th><td>Start, release and force of every note, and the pedal</td><td>How strongly each of 88 keys sounds and starts</td></tr>
 <tr><th scope="row">Runs on</th><td>The processor, with AVX2 where it has it</td><td>The processor, through ONNX Runtime</td></tr>
 <tr><th scope="row">Needs</th><td>About 1 GB of memory</td><td>The Microsoft Visual C++ Redistributable</td></tr>
@@ -27,16 +27,16 @@ ${source('src/core/audio/Analysis.cpp')}</div></section>
 
 <section class="page grid piece-of"><h2>The beat, MIDI and the sheet</h2><div class="prose">
 <p>The tempo comes from how regularly notes start. Each beat is then placed where notes really fall, by dynamic programming over the whole recording, so the grid can follow a player who speeds up. Low notes tell whether there are three or four beats to a bar.</p>
-<p>The result is a MIDI file with a tempo map, which is written and read back once as a test. The sheet is made from it by the same importer that reads any other MIDI file. Keys that start within a few milliseconds of each other become a chord, and each keeps its own time.</p>
+<p>The result is a MIDI file with a tempo map, which is written and read back once as a test. The sheet is made from it by the same importer that reads any other MIDI file. Keys that start within 30 milliseconds of each other become a chord, and each keeps its own time.</p>
 ${source('src/core/audio/AudioMidi.cpp')}</div></section>
 
 <section class="page grid piece-of"><h2>Listening while it plays</h2><div class="prose">
-<p>The Listening floater records what Windows sends to your speakers and follows when you change the device. Three threads share the work. One only collects sound, so nothing is lost when the others are busy. One reads new notes every 0.4 seconds and shows them about a second after they sounded. The third checks everything again with the better engine after you press Stop.</p>
+<p>The Listening floater records what Windows sends to your speakers and follows when you change the device. Three threads share the work. One only collects sound, so nothing is lost when the others are busy. One reads new notes every 0.4 seconds and shows them within a second. The third follows with the better engine, a window of 16 seconds at a time, and puts its more exact notes in place. After you press Stop, only the last seconds are left for it.</p>
 ${source('src/core/audio/LiveListener.cpp')}</div>
 ${live}</section>
 
 <section class="page grid piece-of"><h2>Telling a piano from other sounds</h2><div class="prose">
-<p>A video has speech, a game has effects, and a song has a band. For each note it heard, shhh goes back to the sound and follows the note's overtones for half a second. It measures how suddenly they start, how evenly they fade and how steady their pitch is. Then neighbors within four seconds vote, because a single odd note in a piano piece is probably a piano note, and a single good one inside speech probably isn't.</p>
+<p>A video has speech, a game has effects, and a song has a band. For each note it heard, shhh goes back to the sound and follows the note's overtones for about half a second. It measures how much they rise when the note starts, how evenly they fade and how steady their pitch is. Then neighbors within four seconds vote, because a single odd note in a piano piece is probably a piano note, and a single good one inside speech probably isn't.</p>
 <p>This has limits. A guitar or a music box is struck and fades much like a piano, and a quiet piano inside a full band can be missed.</p>
 ${source('src/core/audio/PianoCheck.cpp')}</div>
 ${attacks}</section>

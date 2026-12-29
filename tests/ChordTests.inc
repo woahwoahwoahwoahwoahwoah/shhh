@@ -293,10 +293,10 @@ static void testChordPlaying() {
     QObject::disconnect(b);
 
     ap.seek(0);
-    ViewerStyle vs = ViewerStyle::current();
-    const ViewerStyle before = vs;
-    vs.pianoMotion = ViewerStyle::Falling;
-    vs.save();
+    PianoLook look = PianoLook::current();
+    const PianoLook before = look;
+    look.motion = PianoLook::Falling;
+    PianoLooks::instance().set(look);
     PianoKeyboard piano;
     piano.setFill(true);
     piano.resize(900, 420);
@@ -367,7 +367,7 @@ static void testChordPlaying() {
     CHECK(piano.noteRect(2).height() < 1 || ap.position() == 0);
     ap.stop();
 
-    before.save();
+    PianoLooks::instance().set(before);
     prefs.setHoldNote(holdNote);
     prefs.setHoldNoteKeepsLength(keepLength);
     prefs.setOriginalTiming(original);

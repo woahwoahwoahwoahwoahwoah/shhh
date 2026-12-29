@@ -62,11 +62,12 @@ namespace {
 constexpr int kPartialHeight = 46;
 int modeIndex(Autoplayer::Mode m) { return Preferences::modeIndex(m); }
 Autoplayer::Mode modeAt(int i) { return Preferences::modeAt(i); }
-bool sideBySide() { return Paths::settings().value("autoplayer/layout", "side").toString() != QLatin1String("standard"); }
 constexpr int kFullHeight = 320, kFullLeast = 140, kFullMost = 1000, kFullStep = 20;
 constexpr int kPlayerMin = 470;
-constexpr int kPlayerPad = 24, kColumnGap = 16, kSessionMin = 300, kSessionSnug = 312, kSessionMax = 400;
+constexpr int kColumnGap = 36, kHintRoom = 52, kLeadLeast = 34, kSessionMin = 300, kSessionSnug = 312, kSessionMax = 400;
 constexpr int kSideBySideMin = kPlayerMin + kColumnGap + kSessionMin;
+
+QColor playingColor() { return SyntaxColors::instance().color(SyntaxRole::ChordBracket); }
 
 QString noteLabel(int index) {
     const auto& ev = Autoplayer::instance().sheet().events;
@@ -131,7 +132,7 @@ public:
     }
 
 protected:
-    QRectF track() const { return QRectF(9, height() / 2.0 - 2, width() - 18, 4); }
+    QRectF track() const { return QRectF(5, height() / 2.0 - 2, width() - 10, 4); }
     double xFor(int index) const {
         const int total = Autoplayer::instance().total();
         const QRectF t = track();
@@ -239,11 +240,17 @@ private:
 
 class EventStrip : public QWidget {
 public:
+    static constexpr int kText = 14, kChip = 32, kGap = 8, kPad = 10, kMaxChars = 14, kLargeText = 44, kLargeKey = 88, kLargePad = 26, kLargeGap = 18;
     std::function<void(int, const QPoint&)> contextMenu;
     EventStrip() {
-        setFixedHeight(kPartialHeight);
         setMouseTracking(true);
         m_hoverTween = new Tween(this, [this](double v) { m_hoverAmount = v; update(); }, 120);
+        setLarge(false);
+    }
+    void setLarge(bool on) {
+        m_large = on;
+        setFixedHeight(on ? kLargeKey + kLargeGap + kPartialHeight : kPartialHeight);
+        update();
     }
     void rebuild() {
         m_chips.clear();
@@ -263,98 +270,114 @@ public:
         for (const auto& [r, i] : m_hits) if (r.contains(p)) return i;
         return -1;
     }
-    QRectF chipRect(int index) const {
-        for (const auto& [r, i] : m_hits) if (i == index) return r;
-        return {};
-    }
 protected:
+    double chipWidth(int i, int px, int pad, const OctaveMarks::Context& octave) {
+        const QString& text = chipText(i).text;
+        const bool cut = text.size() > kMaxChars;
+        const int shown = cut ? kMaxChars - 1 : int(text.size());
+        const QVector<int> marks = OctaveMarks::perKey(Autoplayer::instance().sheet().events[i], octave);
+        double raised = 0;
+        for (int c = 0, key = 0; c < shown; ++c)
+            if (Notation::isNote(text[c])) raised += OctaveMarks::superscriptWidth(marks.value(key++), px);
+        return (shown + (cut ? 1 : 0)) * QFontMetrics(sheetFont(px)).horizontalAdvance(QLatin1Char('M')) + raised + 2.0 * pad;
+    }
+    void paintChip(QPainter& p, int i, const QRectF& chip, int px, int pad, const OctaveMarks::Context& octave) {
+        const Palette& t = Theme::p();
+        const auto& ap = Autoplayer::instance();
+        const int pos = ap.position();
+        const bool done = ap.state() == Autoplayer::State::Finished, natural = ap.natural();
+        const NaturalMode& nm = Preferences::instance().naturalMode();
+        const ChipText& content = chipText(i);
+        const QString& text = content.text;
+        const bool cut = text.size() > kMaxChars;
+        const int shown = cut ? kMaxChars - 1 : int(text.size());
+        const QVector<int> marks = OctaveMarks::perKey(ap.sheet().events[i], octave);
+        const bool played = i < pos || done, next = i == pos && !done, hovered = i == m_hover;
+        const double lit = hovered ? m_hoverAmount : 0.0;
+        QColor mark;
+        if (natural) {
+            switch (ap.noteStatus(i)) {
+            case Autoplayer::NoteStatus::Wrong: if (nm.showWrong) mark = t.danger; break;
+            case Autoplayer::NoteStatus::Correct: if (nm.showDone) mark = t.success; break;
+            case Autoplayer::NoteStatus::Assisted: if (nm.showAssist) mark = t.info; break;
+            case Autoplayer::NoteStatus::Skipped: if (nm.showDone) mark = t.text3; break;
+            case Autoplayer::NoteStatus::Pending: break;
+            }
+        }
+        if (mark.isValid() && next) paintKey(p, chip, withAlpha(mark, 0.14), mark, mark);
+        else if (next) paintKey(p, chip, mix(withAlpha(playingColor(), 0.16), t.hover, 0.4 * lit), playingColor(), playingColor());
+        else if (mark.isValid()) paintKey(p, chip, withAlpha(mark, 0.10), withAlpha(mark, 0.6), withAlpha(mark, 0.45));
+        else if (played) paintKey(p, chip, withAlpha(t.text, (t.dark ? 0.08 : 0.06) * lit), mix(t.border, t.borderStrong, lit), QColor());
+        else paintKey(p, chip, mix(t.raised, t.hover, lit), mix(t.borderStrong, t.borderHover, lit), mix(t.borderStrong, t.borderHover, lit));
+        p.setFont(sheetFont(px));
+        const QFontMetrics fm(p.font());
+        const double cw = fm.horizontalAdvance(QLatin1Char('M'));
+        double cx = chip.left() + pad;
+        const QRectF face = chip.adjusted(0, 0, 0, -2);
+        const double baseline = face.center().y() + (fm.ascent() - fm.descent()) / 2.0;
+        int key = 0;
+        for (int c = 0; c < shown; ++c) {
+            QColor col = syntaxColor(content.kinds.value(c, Notation::Syntax::Note));
+            if (played) col = withAlpha(col, 0.45);
+            p.setPen(col);
+            p.drawText(QRectF(cx, face.top(), cw + 1, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
+            cx += cw;
+            if (Notation::isNote(text[c])) {
+                if (const int o = marks.value(key)) {
+                    OctaveMarks::superscript(p, cx - 1, baseline, o, px, col);
+                    cx += OctaveMarks::superscriptWidth(o, px);
+                    p.setFont(sheetFont(px));
+                }
+                ++key;
+            }
+        }
+        if (cut) {
+            p.setPen(t.text3);
+            p.drawText(QRectF(cx, face.top(), cw + 1, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
+        }
+        if (natural && mark.isValid() && ap.noteStatus(i) == Autoplayer::NoteStatus::Skipped)
+            p.fillRect(QRectF(chip.left() + 8, chip.center().y(), chip.width() - 16, 1.2), withAlpha(t.text3, 0.8));
+        m_hits.push_back({chip, i});
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
         const auto& ap = Autoplayer::instance();
-        p.setFont(sheetFont(14));
-        const QFontMetrics fm(p.font());
         m_hits.clear();
         const int count = int(ap.sheet().events.size());
         if (!count) {
+            p.setFont(sheetFont(kText));
             p.setPen(t.text3);
-            p.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("No notes to show"));
+            p.drawText(rect(), Qt::AlignCenter, QStringLiteral("No notes to show"));
             return;
         }
-        const int pos = ap.position();
-        const bool done = ap.state() == Autoplayer::State::Finished;
-        const bool natural = ap.natural();
-        const NaturalMode& nm = Preferences::instance().naturalMode();
-        const double cw = fm.horizontalAdvance(QLatin1Char('M'));
         const OctaveMarks::Context octave = OctaveMarks::Context::current();
-        const auto& events = ap.sheet().events;
-        const int maxChars = 14;
-        double x = 0;
-        const double y = (height() - 32) / 2.0;
-        for (int i = std::max(0, std::min(pos, count - 1) - 3); i < count; ++i) {
-            const ChipText& content = chipText(i);
-            const QString& text = content.text;
-            const bool cut = text.size() > maxChars;
-            const int shown = cut ? maxChars - 1 : int(text.size());
-            const QVector<int> marks = i < events.size() ? OctaveMarks::perKey(events[i], octave) : QVector<int>{};
-            double raised = 0;
-            for (int c = 0, key = 0; c < shown; ++c)
-                if (Notation::isNote(text[c])) raised += OctaveMarks::superscriptWidth(marks.value(key++), 14);
-            const double w = (shown + (cut ? 1 : 0)) * cw + raised + 20.0;
-            if (x + w > width()) break;
-            const bool played = i < pos || done, next = i == pos && !done;
-            const bool hovered = i == m_hover;
-            const QRectF chip(x + 0.5, y + 0.5, w - 1, 31);
-            m_hits.push_back({chip, i});
-            const QColor hoverFill = withAlpha(t.text, (t.dark ? 0.08 : 0.06) * (hovered ? m_hoverAmount : 0.0));
-            QColor mark;
-            if (natural) {
-                switch (ap.noteStatus(i)) {
-                case Autoplayer::NoteStatus::Wrong: if (nm.showWrong) mark = t.danger; break;
-                case Autoplayer::NoteStatus::Correct: if (nm.showDone) mark = t.success; break;
-                case Autoplayer::NoteStatus::Assisted: if (nm.showAssist) mark = t.info; break;
-                case Autoplayer::NoteStatus::Skipped: if (nm.showDone) mark = t.text3; break;
-                case Autoplayer::NoteStatus::Pending: break;
-                }
-            }
-            if (mark.isValid() && next) paintKey(p, chip, withAlpha(mark, 0.14), mark, mark);
-            else if (next) paintKey(p, chip, mix(withAlpha(t.accent, 0.12), t.hover, hovered ? 0.4 * m_hoverAmount : 0), t.accent, t.accent);
-            else if (mark.isValid()) paintKey(p, chip, withAlpha(mark, 0.10), withAlpha(mark, 0.6), withAlpha(mark, 0.45));
-            else if (played) paintKey(p, chip, hoverFill, mix(t.border, t.borderStrong, hovered ? m_hoverAmount : 0), QColor());
-            else paintKey(p, chip, mix(t.raised, t.hover, hovered ? m_hoverAmount : 0),
-                          mix(t.borderStrong, t.borderHover, hovered ? m_hoverAmount : 0), mix(t.borderStrong, t.borderHover, hovered ? m_hoverAmount : 0));
-            if (ap.hasLoop() && i >= ap.loopFirst() && i <= ap.loopLast()) {
-                const QColor lc = ap.loopEnabled() ? t.info : t.text3;
-                p.fillRect(QRectF(chip.left(), chip.bottom() + 3, chip.width() + (i < ap.loopLast() ? 8 : 0), 2), withAlpha(lc, 0.8));
-            }
-            double cx = chip.left() + 10;
-            const QRectF face = chip.adjusted(0, 0, 0, -2);
-            const double baseline = face.center().y() + (fm.ascent() - fm.descent()) / 2.0;
-            int key = 0;
-            for (int c = 0; c < shown; ++c) {
-                QColor col = syntaxColor(content.kinds.value(c, Notation::Syntax::Note));
-                if (played) col = withAlpha(col, 0.45);
-                p.setPen(col);
-                p.drawText(QRectF(cx, face.top(), cw, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QString(text[c]));
-                cx += cw;
-                if (Notation::isNote(text[c])) {
-                    if (const int o = marks.value(key)) {
-                        OctaveMarks::superscript(p, cx - 1, baseline, o, 14, col);
-                        cx += OctaveMarks::superscriptWidth(o, 14);
-                    }
-                    ++key;
-                }
-            }
-            p.setFont(sheetFont(14));
-            if (cut) {
-                p.setPen(t.text3);
-                p.drawText(QRectF(cx, face.top(), cw, face.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
-            }
-            if (natural && mark.isValid() && ap.noteStatus(i) == Autoplayer::NoteStatus::Skipped)
-                p.fillRect(QRectF(chip.left() + 8, chip.center().y(), chip.width() - 16, 1.2), withAlpha(t.text3, 0.8));
-            x += w + 8;
+        const int at = std::max(0, std::min(ap.position(), count - 1));
+        const double top = height() - kPartialHeight + (kPartialHeight - kChip) / 2.0;
+        QVector<double> widths;
+        double total = 0;
+        for (int i = std::max(0, at - 3); i < count; ++i) {
+            const double w = chipWidth(i, kText, kPad, octave);
+            if (total + w > width()) break;
+            widths << w;
+            total += w + kGap;
         }
+        double x = std::max(0.0, std::floor((width() - (total - kGap)) / 2));
+        for (int k = 0; k < widths.size(); ++k) {
+            const int i = std::max(0, at - 3) + k;
+            const QRectF chip(x + 0.5, top + 0.5, widths[k] - 1, kChip - 1);
+            paintChip(p, i, chip, kText, kPad, octave);
+            if (ap.hasLoop() && i >= ap.loopFirst() && i <= ap.loopLast())
+                p.fillRect(QRectF(chip.left(), chip.bottom() + 3, chip.width() + (i < ap.loopLast() && k + 1 < widths.size() ? kGap : 0), 2), withAlpha(ap.loopEnabled() ? t.info : t.text3, 0.8));
+            x += widths[k] + kGap;
+        }
+        if (!m_large) return;
+        int px = kLargeText;
+        while (px > kText && chipWidth(at, px, kLargePad, octave) > width()) px -= 2;
+        const double w = std::max<double>(kLargeKey, chipWidth(at, px, kLargePad, octave));
+        const double text = chipWidth(at, px, 0, octave);
+        paintChip(p, at, QRectF(std::floor((width() - w) / 2) + 0.5, 0.5, w - 1, kLargeKey - 1), px, int((w - text) / 2), octave);
     }
     void mouseMoveEvent(QMouseEvent* e) override {
         const int i = chipAt(e->position());
@@ -376,6 +399,7 @@ private:
     QVector<QPair<QRectF, int>> m_hits;
     int m_hover = -1;
     double m_hoverAmount = 0;
+    bool m_large = false;
     Tween* m_hoverTween;
 };
 
@@ -458,15 +482,11 @@ public:
         setFixedSize(200, 56);
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName("Start");
-        m_pulse.setInterval(33);
-        connect(&m_pulse, &QTimer::timeout, this, qOverload<>(&QWidget::update));
-        m_clock.start();
     }
     void setActive(bool a) {
         if (a == m_active) return;
         m_active = a;
         setAccessibleName(a ? "Stop" : "Start");
-        if (a && Theme::motion()) m_pulse.start(); else m_pulse.stop();
         update();
     }
     void setCaption(const QString& c) { if (c != m_caption) { m_caption = c; update(); } }
@@ -474,17 +494,14 @@ public:
     void setPaused(bool p) {
         if (p == m_paused) return;
         m_paused = p;
-        if (p) m_pulse.stop(); else if (m_active && Theme::motion() && isVisible()) m_pulse.start();
         update();
     }
 protected:
-    void hideEvent(QHideEvent* e) override { m_pulse.stop(); Interactive::hideEvent(e); }
-    void showEvent(QShowEvent* e) override { if (m_active && !m_paused && Theme::motion()) m_pulse.start(); Interactive::showEvent(e); }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         begin(p);
         const Palette& t = Theme::p();
-        const double lift = isDown() ? 0.5 : -1.0 * m_hover;
+        const double lift = m_active ? 0.0 : isDown() ? 0.5 : -1.0 * m_hover;
         const QRectF body = QRectF(0, 3, width() - 2, height() - 9).translated(0, lift);
         const double corner = kStartCorner * t.radius;
 
@@ -535,23 +552,17 @@ protected:
             sub = withAlpha(t.onAccent, 0.6);
         } else {
             p.setBrush(Glass::instance().pane(mix(t.raised, t.hover, m_hover), m_hover));
-            p.setPen(QPen(withAlpha(t.danger, 0.45 + 0.3 * m_hover), 1));
+            p.setPen(QPen(mix(t.borderStrong, t.borderHover, m_hover), 1));
             p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), corner, corner);
-            fg = t.danger;
-            sub = t.text3;
+            fg = t.text;
+            sub = t.text2;
         }
         drawFocus(p, body, kStartCorner, m_active ? QColor() : t.accent);
 
         const QPointF c(body.left() + 24, body.center().y());
         if (m_active) {
-            if (Theme::motion() && !m_paused) {
-                const double phase = std::fmod(m_clock.elapsed() / 1600.0, 1.0), reach = 8 + 6 * phase;
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(withAlpha(t.danger, 0.55 * (1 - phase)), 1.5));
-                p.drawRoundedRect(QRectF(c.x() - reach, c.y() - reach, 2 * reach, 2 * reach), 3 + 2 * phase, 3 + 2 * phase);
-            }
             p.setPen(Qt::NoPen);
-            p.setBrush(t.danger);
+            p.setBrush(fg);
             p.drawRoundedRect(QRectF(c.x() - 6, c.y() - 6, 12, 12), 2, 2);
         } else {
             QPainterPath triangle;
@@ -582,34 +593,48 @@ private:
     bool m_paused = false;
     QString m_activeCaption = QStringLiteral("Listening…");
     QString m_caption;
-    QTimer m_pulse;
-    QElapsedTimer m_clock;
 };
 
 AutoplayerPage::AutoplayerPage()
-    : Page("autoplayer", "Autoplayer", "Start, then press the trigger key in your piano game to play the sheet note by note.") {
+    : Page("autoplayer", "Autoplayer", {}) {
     auto& ap = Autoplayer::instance();
     auto& prefs = Preferences::instance();
-    auto* library = new Button("Sheets", "sheets", Button::Secondary);
+    auto* library = new Button("Sheets", "sheets", Button::Ghost, true);
     connect(library, &QAbstractButton::clicked, [] { navigateTo("sheets"); });
-    m_importMidi = new Button("Import MIDI", "midi", Button::Secondary);
+    m_importMidi = new Button("Import MIDI", "midi", Button::Ghost, true);
     m_importMidi->setObjectName("autoplayerImportMidi");
     m_importMidi->setToolTip("Turn a .mid or .midi file into a sheet (notes, chords and timing), save it to your library and play it here");
     connect(m_importMidi, &QAbstractButton::clicked, this, [this] { importMidi(); });
-    m_layoutChoice = new SegmentedControl({"Side by side", "Standard"}, sideBySide() ? 0 : 1);
+    m_layoutChoice = new SegmentedControl({"Side by side", "Standard"}, 0);
     m_layoutChoice->setIcons({"layout-side", "layout-stack"});
+    m_layoutChoice->setBare(true);
     m_layoutChoice->setObjectName("autoplayerLayout");
-    m_layoutChoice->setAccessibleName("Page layout");
     m_layoutChoice->setAccessibleName("Layout");
     m_layoutChoice->setOptionTips({"Side by side (the default): the Session box next to the player whenever the window has room",
                                    "Standard: the Session box under the player (beside it only on very wide windows)"});
     connect(m_layoutChoice, &SegmentedControl::changed, this, [this](int i) {
-        Paths::settings().setValue("autoplayer/layout", i == 0 ? "side" : "standard");
+        Paths::settings().setValue(m_full ? "autoplayer/layout" : "autoplayer/layoutPartial", i == 0 ? "side" : "standard");
         applyLayout(true);
     });
-    header()->add(m_layoutChoice);
+    m_editButton = new Button("Edit sheet", "pen", Button::Ghost, true);
+    m_editButton->setObjectName("autoplayerEditSheet");
+    connect(m_editButton, &QAbstractButton::clicked, this, &AutoplayerPage::openEditor);
+    auto* copySheet = new IconButton("copy", "Copy sheet: the notation, to paste anywhere", 30, 15);
+    copySheet->setObjectName("copySheet");
+    connect(copySheet, &QAbstractButton::clicked, this, [] {
+        const auto& a = Autoplayer::instance();
+        Library::copyNotation(a.text(), a.sheetName());
+    });
+    auto* star = new StarButton(ap.sheetId(), 30);
+    star->setObjectName("autoplayerStar");
+    m_sheetName = header()->useName();
+    m_sheetName->setObjectName("autoplayerSheetName");
+    header()->add(m_editButton);
+    header()->add(star);
+    header()->add(copySheet);
     header()->add(m_importMidi);
     header()->add(library);
+    body()->setSpacing(0);
     setAcceptDrops(true);
     auto* drop = new Card(QMargins(18, 14, 18, 14), false, 0);
     drop->setObjectName("autoplayerDropHint");
@@ -621,20 +646,18 @@ AutoplayerPage::AutoplayerPage()
                                13, QFont::Medium, "1", true), 1);
         drop->body()->addLayout(h);
     }
-    drop->hide();
-    m_dropHint = drop;
-    body()->addWidget(drop);
+    m_dropHint = new QWidget;
+    auto* dropRow = new QVBoxLayout(m_dropHint);
+    dropRow->setContentsMargins(0, 0, 0, 16);
+    dropRow->addWidget(drop);
+    m_dropHint->hide();
 
-    m_row = new ResponsiveRow(1180, kColumnGap);
-
-    auto* player = new Card(QMargins(kPlayerPad, 22, kPlayerPad, 20), false, 0);
-    player->setObjectName("playerBox");
-    auto* titleBox = new QVBoxLayout;
-    titleBox->setSpacing(0);
     m_state = new Tag("Stopped", Tag::Neutral, true);
+    m_state->setBare(true);
     auto* stateRow = new ChipFlow;
     stateRow->setObjectName("autoplayerStateRow");
-    stateRow->setSpacing(14, 8);
+    stateRow->setSpacing(18, 6);
+    stateRow->setLeastAtWidth(true);
     stateRow->add(m_state);
     m_stayPaused = new Button("Stay paused", "pause", Button::Ghost, true);
     m_stayPaused->setObjectName("stayPaused");
@@ -643,6 +666,10 @@ AutoplayerPage::AutoplayerPage()
     connect(m_stayPaused, &QAbstractButton::clicked, [] { Autoplayer::instance().pause(); });
     stateRow->add(m_stayPaused);
     m_stayPaused->hide();
+    m_resume = new Button("Resume", "flag", Button::Ghost, true);
+    m_resume->setObjectName("resumeLast");
+    stateRow->add(m_resume);
+    m_resume->hide();
     auto keyGroup = [stateRow](const char* name, const char* titleName, const char* capsName, const QString& title, QLabel** label, QWidget** caps) {
         auto* group = new QWidget;
         group->setObjectName(QString::fromLatin1(name));
@@ -671,45 +698,26 @@ AutoplayerPage::AutoplayerPage()
         emit Bus::instance().revealSetting(Autoplayer::instance().automatic() ? "pause" : "trigger");
     });
     m_actionKeys->layout()->addWidget(editKey);
-    titleBox->addWidget(stateRow);
-    titleBox->addSpacing(10);
-    auto* nameLine = new QHBoxLayout;
-    nameLine->setSpacing(6);
-    auto* sheetName = new ElidedLabel;
-    sheetName->setElideMode(Qt::ElideRight);
-    sheetName->setObjectName("autoplayerSheetName");
-    sheetName->setFont(uiFont(22, QFont::DemiBold, true, -0.3));
-    sheetName->setMinimumHeight(QFontMetrics(sheetName->font()).height() + 2);
-    m_sheetName = sheetName;
-    nameLine->addWidget(m_sheetName, 1);
-    m_editButton = new Button("Edit sheet", "pen", Button::Secondary, true);
-    m_editButton->setObjectName("autoplayerEditSheet");
-    m_editButton->setToolTip("Paste or edit notation right here");
-    connect(m_editButton, &QAbstractButton::clicked, this, &AutoplayerPage::openEditor);
-    nameLine->addSpacing(4);
-    nameLine->addWidget(m_editButton, 0, Qt::AlignVCenter);
-    auto* copySheet = new IconButton("copy", "Copy sheet: the notation, to paste anywhere", 30, 15);
-    copySheet->setObjectName("copySheet");
-    connect(copySheet, &QAbstractButton::clicked, this, [] {
-        const auto& a = Autoplayer::instance();
-        Library::copyNotation(a.text(), a.sheetName());
-    });
-    auto* star = new StarButton(ap.sheetId(), 30);
-    star->setObjectName("autoplayerStar");
-    nameLine->addWidget(star, 0, Qt::AlignVCenter);
-    nameLine->addWidget(copySheet, 0, Qt::AlignVCenter);
-    titleBox->addLayout(nameLine);
-    titleBox->addSpacing(4);
-    m_sheetMeta = makeLabel("", 13, QFont::Normal, "2", true);
-    titleBox->addWidget(m_sheetMeta);
-    player->body()->addLayout(titleBox);
-    player->body()->addSpacing(16);
+    stateRow->add(m_layoutChoice);
+    stateRow->setLastAtRight(true);
+    body()->addSpacing(6);
+    body()->addWidget(stateRow);
+    body()->addSpacing(20);
+    body()->addWidget(m_dropHint);
+
+    m_row = new ResponsiveRow(1180, kColumnGap);
+    m_player = new QWidget;
+    m_player->setObjectName("playerBox");
+    auto* player = new QVBoxLayout(m_player);
+    player->setContentsMargins(0, 0, 0, 0);
+    player->setSpacing(0);
 
     auto* toolbar = new ToolbarFlow;
     toolbar->fit = [this] { fitToolbar(); };
     toolbar->setObjectName("autoplayerToolbar");
     toolbar->setSpacing(16, 10);
     toolbar->setLastAtRight(true);
+    toolbar->setLeastAtWidth(true);
     m_toolbar = toolbar;
     auto* modeGroup = new QWidget;
     modeGroup->setObjectName("autoplayerModeGroup");
@@ -734,11 +742,13 @@ AutoplayerPage::AutoplayerPage()
     tbr->setSpacing(6);
     tbr->setSizeConstraint(QLayout::SetFixedSize);
     m_viewMode = new SegmentedControl({"Partial", "Full"}, 0);
+    m_viewMode->setBare(true);
     m_viewMode->setObjectName("autoplayerViewMode");
     m_viewMode->setAccessibleName("How much of the sheet to show");
     m_viewMode->setToolTip("How much of the sheet to show. Click any note to play from there.");
     connect(m_viewMode, &SegmentedControl::changed, this, [this](int i) { setFullView(i == 1); });
     m_playMode = new SegmentedControl({"Automatic", "Manual", "Natural"}, modeIndex(ap.mode()));
+    m_playMode->setBare(true);
     m_playMode->setObjectName("playMode");
     m_playMode->setAccessibleName("Play mode");
     m_playMode->setOptionTips({"Automatic (the default): shhh plays the whole sheet by itself",
@@ -788,8 +798,24 @@ AutoplayerPage::AutoplayerPage()
     m_toolWords = m_floatButton->sizeHint().width() + m_focusButton->sizeHint().width();
     toolbar->add(modeGroup);
     toolbar->add(m_viewAndTools);
-    player->body()->addWidget(m_toolbar);
-    player->body()->addSpacing(12);
+    player->addWidget(m_toolbar);
+    player->addSpacing(10);
+    m_lead = new QWidget;
+    auto* leadRow = new QHBoxLayout(m_lead);
+    leadRow->setContentsMargins(0, 0, 0, 0);
+    leadRow->addStretch(1);
+    m_largeNote = new Button("Large note", {}, Button::Ghost, true);
+    m_largeNote->setObjectName("autoplayerLargeNote");
+    m_largeNote->setCheckStyle(true, true);
+    m_largeNote->setChecked(Paths::settings().value("autoplayer/largeNote", false).toBool());
+    m_largeNote->setToolTip("Show the next note large, above the row");
+    connect(m_largeNote, &QAbstractButton::clicked, this, [this](bool on) {
+        Paths::settings().setValue("autoplayer/largeNote", on);
+        m_strip->setLarge(on);
+        fitHeights();
+    });
+    leadRow->addWidget(m_largeNote, 0, Qt::AlignTop);
+    player->addWidget(m_lead);
 
     m_viewer = new QWidget;
     auto* vv = new QVBoxLayout(m_viewer);
@@ -797,6 +823,7 @@ AutoplayerPage::AutoplayerPage()
     vv->setSpacing(0);
     m_strip = new EventStrip;
     m_strip->setObjectName("partialView");
+    m_strip->setLarge(m_largeNote->isChecked());
     m_strip->contextMenu = [this](int i, const QPoint& g) { noteMenu(i, g); };
     vv->addWidget(m_strip);
     m_fullView = new SheetEditor;
@@ -825,11 +852,11 @@ AutoplayerPage::AutoplayerPage()
     edge->dragged = [this](int top) { setFullHeight(m_viewer->mapFromGlobal(QPoint(0, top)).y() + HeightEdge::kTall, false); };
     edge->nudged = [this](int by) { setFullHeight(fullHeight() + by); };
     edge->dropped = [this] { setFullHeight(fullHeight()); };
-    edge->usual = [this] { setFullHeight(kFullHeight); };
+    edge->usual = [this] { useUsualHeight(); };
     m_fullEdge = edge;
     vv->addWidget(m_fullEdge);
-    m_fullWant = std::clamp(Paths::settings().value("autoplayer/fullHeight", kFullHeight).toInt(), kFullLeast, kFullMost);
-    player->body()->addWidget(m_viewer);
+    if (Paths::settings().contains("autoplayer/fullHeight")) m_fullWant = std::clamp(Paths::settings().value("autoplayer/fullHeight").toInt(), kFullLeast, kFullMost);
+    player->addWidget(m_viewer);
     {
         auto* heardRow = new QHBoxLayout;
         heardRow->setContentsMargins(0, 6, 0, 0);
@@ -841,7 +868,7 @@ AutoplayerPage::AutoplayerPage()
         m_naturalStats = makeLabel("", 12, QFont::Medium, "3");
         m_naturalStats->setObjectName("naturalStats");
         heardRow->addWidget(m_naturalStats);
-        player->body()->addLayout(heardRow);
+        player->addLayout(heardRow);
     }
     m_viewerTween = new Tween(this, [this](double t) { setViewerHeight(t); }, 240);
     connect(m_viewerTween, &Tween::finished, this, [this] {
@@ -867,7 +894,7 @@ AutoplayerPage::AutoplayerPage()
         m_cleanTimer.start();
         validateEditor();
     });
-    ed->addWidget(m_editor);
+    ed->addWidget(m_editor, 1);
     m_editorStatus = makeLabel("", 12, QFont::Normal, "2", true);
     ed->addWidget(m_editorStatus);
     auto* edActions = new QHBoxLayout;
@@ -886,7 +913,7 @@ AutoplayerPage::AutoplayerPage()
     edActions->addWidget(saveBtn);
     edActions->addWidget(done);
     ed->addLayout(edActions);
-    player->body()->addWidget(m_editorPanel);
+    player->addWidget(m_editorPanel);
     m_validate.setSingleShot(true);
     m_validate.setInterval(180);
     connect(&m_validate, &QTimer::timeout, this, &AutoplayerPage::validateEditor);
@@ -905,22 +932,41 @@ AutoplayerPage::AutoplayerPage()
     m_cleanTimer.setInterval(4000);
     connect(&m_cleanTimer, &QTimer::timeout, this, [this] { m_cleanNote.clear(); validateEditor(); });
 
-    player->body()->addSpacing(14);
-    auto* posRow = new QHBoxLayout;
-    m_position = makeLabel("", 12, QFont::Medium, "2");
-    m_elapsed = makeLabel("", 12, QFont::Medium, "3");
-    posRow->addWidget(m_position);
-    posRow->addStretch();
-    posRow->addWidget(m_elapsed);
-    player->body()->addLayout(posRow);
-    player->body()->addSpacing(2);
+    m_hint = makeLabel("", 13, QFont::Normal, "2", true);
+    m_hint->setObjectName("autoplayerHint");
+    player->addSpacing(8);
+    player->addWidget(m_hint);
+
+    QVBoxLayout* dock = addFooter();
+    footer()->setObjectName("autoplayerDock");
     m_timeline = new Timeline;
     m_timeline->setObjectName("timeline");
-    player->body()->addWidget(m_timeline);
-    player->body()->addSpacing(2);
+    dock->addWidget(m_timeline);
+    auto* facts = new ChipFlow;
+    facts->setObjectName("autoplayerFacts");
+    facts->setSpacing(18, 4);
+    facts->setLastAtRight(true);
+    facts->setLeastAtWidth(true);
+    m_position = makeLabel("", 12, QFont::Medium, "2");
+    facts->add(m_position);
+    for (QLabel*& part : m_meta) {
+        part = makeLabel("", 12, QFont::Medium, "2");
+        part->hide();
+        facts->add(part);
+    }
+    m_loopLabel = makeLabel("", 12, QFont::Medium, "3");
+    m_elapsed = makeLabel("", 12, QFont::Medium, "3");
+    facts->add(m_loopLabel);
+    facts->add(m_elapsed);
+    dock->addWidget(facts);
+    dock->addSpacing(10);
 
-    auto* loopRow = new QHBoxLayout;
+    auto* loopGroup = new QWidget;
+    loopGroup->setObjectName("autoplayerLoopGroup");
+    auto* loopRow = new QHBoxLayout(loopGroup);
+    loopRow->setContentsMargins(0, 0, 0, 0);
     loopRow->setSpacing(4);
+    loopRow->setSizeConstraint(QLayout::SetFixedSize);
     m_loopButton = new Button("Loop section", "repeat", Button::Ghost, true);
     m_loopButton->setCheckable(true);
     m_loopButton->setToolTip("Repeat a section of the sheet. Set its start and end here, drag them on the timeline, "
@@ -941,8 +987,6 @@ AutoplayerPage::AutoplayerPage()
         a.setLoopEnd(std::max(0, std::min(a.position() > 0 ? a.position() - 1 : 0, a.total() - 1)));
     });
     m_loopClear = new IconButton("x", "Clear the loop", 28, 14);
-    m_resume = new Button("Resume", "flag", Button::Ghost, true);
-    m_resume->setObjectName("resumeLast");
     connect(m_resume, &QAbstractButton::clicked, this, [] {
         auto& a = Autoplayer::instance();
         const int at = a.lastPosition();
@@ -953,16 +997,11 @@ AutoplayerPage::AutoplayerPage()
     loopRow->addWidget(m_loopStart);
     loopRow->addWidget(m_loopEnd);
     loopRow->addWidget(m_loopClear);
-    loopRow->addWidget(m_resume);
-    loopRow->addStretch(1);
-    m_loopLabel = makeLabel("", 12, QFont::Medium, "3");
-    loopRow->addWidget(m_loopLabel);
-    player->body()->addLayout(loopRow);
-    player->body()->addSpacing(16);
 
     auto* controlsFlow = new ChipFlow;
     controlsFlow->setObjectName("autoplayerControls");
     controlsFlow->setSpacing(8, 10);
+    controlsFlow->setLastAtRight(true);
     auto* transport = new QWidget;
     auto* controls = new QHBoxLayout(transport);
     controls->setContentsMargins(0, 0, 4, 0);
@@ -985,7 +1024,7 @@ AutoplayerPage::AutoplayerPage()
     stepRow->addWidget(m_restart, 0, Qt::AlignVCenter);
     m_scheduling = new Button("Scheduling", {}, Button::Ghost, true);
     m_scheduling->setObjectName("autoScheduling");
-    m_scheduling->setCheckStyle(true);
+    m_scheduling->setCheckStyle(true, true);
     m_scheduling->setChecked(prefs.autoScheduling());
     connect(m_scheduling, &QAbstractButton::clicked, this, [this](bool on) {
         auto& a = Autoplayer::instance();
@@ -1017,17 +1056,14 @@ AutoplayerPage::AutoplayerPage()
     controlsFlow->add(steps);
     controlsFlow->add(m_scheduleGroup);
     controlsFlow->add(m_skip);
-    player->body()->addWidget(controlsFlow);
-    player->body()->addSpacing(12);
-    m_hint = makeLabel("", 13, QFont::Normal, "2", true);
-    m_hint->setObjectName("autoplayerHint");
-    player->body()->addWidget(m_hint);
+    controlsFlow->add(loopGroup);
+    dock->addWidget(controlsFlow);
     auto* playerColumn = new QWidget;
     m_playerColumn = playerColumn;
     auto* pc = new QVBoxLayout(playerColumn);
     pc->setContentsMargins(0, 0, 0, 0);
     pc->setSpacing(0);
-    pc->addWidget(player);
+    pc->addWidget(m_player);
     pc->addStretch(1);
     m_row->box()->addWidget(playerColumn, 3);
 
@@ -1041,6 +1077,7 @@ AutoplayerPage::AutoplayerPage()
     sc->addStretch(1);
     m_row->box()->addWidget(sessionColumn, 2);
     body()->addWidget(m_row);
+    for (QWidget* w : {static_cast<QWidget*>(m_row), m_viewer, m_player, m_editorPanel}) w->installEventFilter(this);
     connect(m_row, &ResponsiveRow::directionChanged, this, [this] { applyLayout(false); });
     finish();
 
@@ -1090,7 +1127,9 @@ AutoplayerPage::AutoplayerPage()
     });
     connect(&prefs, &Preferences::changed, this, [this] { refreshKeys(); refresh(); marksMayChange(); });
     connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] { marksMayChange(); });
-    connect(&SyntaxColors::instance(), &SyntaxColors::changed, m_strip, qOverload<>(&QWidget::update));
+    connect(&SyntaxColors::instance(), &SyntaxColors::changed, this, &AutoplayerPage::recolor);
+    connect(&Theme::instance(), &Theme::changed, this, &AutoplayerPage::recolor);
+    recolor();
     connect(&PlaybackHistory::instance(), &PlaybackHistory::changed, this, &AutoplayerPage::refresh);
 
     m_full = Paths::settings().value("autoplayer/view").toString() == QStringLiteral("full");
@@ -1101,6 +1140,49 @@ AutoplayerPage::AutoplayerPage()
     applyLayout(false);
     updateLayout();
     refresh();
+}
+
+void AutoplayerPage::recolor() {
+    const QColor c = playingColor();
+    m_state->setDotColor(m_state->tone() == Tag::Success ? c : QColor());
+    m_fullView->setCurrentColor(c);
+    m_strip->update();
+}
+
+int AutoplayerPage::roomBelow(const QWidget* w) const {
+    return viewport()->height() - topSpace() - bottomSpace() - w->mapTo(body()->parentWidget(), QPoint(0, 0)).y();
+}
+
+int AutoplayerPage::usualHeight() const {
+    if (!m_focus && !m_row->horizontal()) return kFullHeight;
+    return std::clamp(roomBelow(m_viewer) - (m_focus ? 18 : kHintRoom) - (m_heard->isHidden() && m_naturalStats->isHidden() ? 0 : 18), kFullLeast + 60, kFullMost);
+}
+
+bool AutoplayerPage::sideBySide() const {
+    if (m_full) return Paths::settings().value("autoplayer/layout", "side").toString() != QLatin1String("standard");
+    return Paths::settings().value("autoplayer/layoutPartial", "standard").toString() == QLatin1String("side");
+}
+
+void AutoplayerPage::fitHeights() {
+    const bool beside = m_row->horizontal();
+    const bool partial = !m_full && !m_editing;
+    const int taken = m_toolbar->height() + kLeadLeast + m_strip->height() + kHintRoom + 18 + kColumnGap;
+    m_session->setFixedHeight(beside ? std::max(360, roomBelow(m_row)) : partial ? std::max(240, roomBelow(m_row) - taken) : SessionBox::kHeight);
+    m_session->parentWidget()->setVisible(!m_focus && (beside || !m_editing));
+    m_editor->setMinimumHeight(160);
+    m_editorPanel->setFixedHeight(std::max(280, roomBelow(m_editorPanel) - 8));
+    m_hint->setVisible(!m_focus && !m_editing);
+    m_lead->setVisible(partial);
+    m_hint->setAlignment(partial ? Qt::AlignHCenter | Qt::AlignTop : Qt::AlignLeft | Qt::AlignTop);
+    if (partial) m_lead->setFixedHeight(beside ? std::max(kLeadLeast, int((roomBelow(m_lead) - m_strip->height() - kHintRoom) * 0.44)) : kLeadLeast);
+    if (m_editing || m_viewerTween->isRunning()) return;
+    m_animFrom = m_animTo = m_full ? fullHeight() : m_strip->height();
+    setViewerHeight(1.0);
+}
+
+bool AutoplayerPage::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::Move && (o == m_row || o == m_viewer || o == m_player || o == m_editorPanel)) fitHeights();
+    return Page::eventFilter(o, e);
 }
 
 void AutoplayerPage::applyLayout(bool animate) {
@@ -1116,6 +1198,7 @@ void AutoplayerPage::applyLayout(bool animate) {
     if (!(beside && side)) sessionColumn->setMaximumWidth(QWIDGETSIZE_MAX);
     fitToolbar();
     m_playerColumn->setMinimumWidth(beside ? kPlayerMin : 0);
+    fitHeights();
     if (animate && beside != wasBeside && Theme::motion()) {
         auto* fx = new QGraphicsOpacityEffect(m_session);
         fx->setOpacity(0.0);
@@ -1136,6 +1219,8 @@ void AutoplayerPage::setFullView(bool full) {
     m_full = full;
     m_viewMode->setIndex(full ? 1 : 0, false);
     if (!m_focus) Paths::settings().setValue("autoplayer/view", full ? "full" : "partial");
+    const double before = m_viewerHeight + m_lead->height();
+    applyLayout(true);
     QWidget* incoming = full ? static_cast<QWidget*>(m_fullView) : m_strip;
     m_strip->setVisible(!full);
     m_fullView->setVisible(full);
@@ -1143,16 +1228,26 @@ void AutoplayerPage::setFullView(bool full) {
     auto* fx = new QGraphicsOpacityEffect(incoming);
     fx->setOpacity(0.0);
     incoming->setGraphicsEffect(fx);
-    m_animFrom = m_viewerHeight;
-    m_animTo = full ? fullHeight() : kPartialHeight;
+    m_animFrom = full ? before : m_strip->height();
+    m_animTo = full ? fullHeight() : m_strip->height();
     m_viewerTween->to(0.0, 1.0);
+    fitHeights();
     showCurrentNote();
     refresh();
 }
 
 int AutoplayerPage::fullHeight() const {
-    if (m_focus) return std::max(kFullHeight, viewport()->height() - 400);
-    return std::clamp(m_fullWant, kFullLeast, std::clamp(viewport()->height() - 140, kFullHeight, kFullMost));
+    if (m_focus || !m_fullWant) return usualHeight();
+    return std::clamp(m_fullWant, kFullLeast, std::clamp(viewport()->height() - 20, kFullHeight, kFullMost));
+}
+
+void AutoplayerPage::useUsualHeight() {
+    if (m_focus) return;
+    m_fullWant = 0;
+    Paths::settings().remove("autoplayer/fullHeight");
+    m_viewerTween->stop();
+    m_fullView->setGraphicsEffect(nullptr);
+    fitHeights();
 }
 
 void AutoplayerPage::setFullHeight(int px, bool keep) {
@@ -1172,22 +1267,18 @@ void AutoplayerPage::setFullHeight(int px, bool keep) {
 void AutoplayerPage::resizeEvent(QResizeEvent* e) {
     Page::resizeEvent(e);
     fitToolbar();
-    if (m_full && !m_editing && !m_viewerTween->isRunning()) {
-        m_animFrom = m_animTo = fullHeight();
-        setViewerHeight(1.0);
-    }
+    fitHeights();
 }
 
 void AutoplayerPage::setFocusMode(bool on) {
     if (on == m_focus) return;
     if (on && m_editing && !cancelEditing()) return;
     m_focus = on;
-    header()->setVisible(!on);
+    header()->showSide(!on);
     m_session->parentWidget()->setVisible(!on);
     m_startKeys->setVisible(!on);
     m_actionKeys->setVisible(!on);
-    m_hint->setVisible(!on);
-    m_editButton->setVisible(!on);
+    m_layoutChoice->setVisible(!on);
     m_focusButton->setVisible(!on);
     m_exitFocus->setVisible(on);
     fitToolbar();
@@ -1217,7 +1308,7 @@ void AutoplayerPage::fitToolbar() {
     const int leastModes = tight(m_playMode), leastView = tight(m_viewMode);
     const int tools = m_focus ? m_exitFocus->sizeHint().width() : m_toolWords + kButtonGap;
     if (m_row->horizontal() && sideBySide()) {
-        const int least = leastModes + gear + leastView + tools + 2 * kTightGap + 2 * kPlayerPad;
+        const int least = leastModes + gear + leastView + tools + 2 * kTightGap;
         const int left = m_row->width() - kColumnGap - least;
         m_session->parentWidget()->setMaximumWidth(left < kSessionSnug ? kSessionMax : std::clamp(left - kEase, kSessionSnug, kSessionMax));
     }
@@ -1255,7 +1346,8 @@ void AutoplayerPage::updateLayout() {
     m_strip->setVisible(!m_full);
     m_fullView->setVisible(m_full);
     m_fullEdge->setVisible(m_full && !m_focus);
-    m_animFrom = m_animTo = m_full ? fullHeight() : kPartialHeight;
+    fitHeights();
+    m_animFrom = m_animTo = m_full ? fullHeight() : m_strip->height();
     setViewerHeight(1.0);
     showCurrentNote();
 }
@@ -1392,6 +1484,7 @@ bool AutoplayerPage::saveEditorToLibrary() {
     } else {
         id = store.create(store.uniqueName(name), text, &err);
         if (id.isEmpty()) { notifyError(err); return false; }
+        if (const QJsonObject timing = ap.draftTiming(); !timing.isEmpty() && store.find(id)->text == ap.text()) store.setTiming(id, timing);
     }
     ap.loadSheet(id);
     Recovery::instance().drop(QStringLiteral("autoplayer"));
@@ -1629,6 +1722,7 @@ void AutoplayerPage::refresh() {
         m_state->setText(QStringLiteral("Starts in %1").arg(clockText(ap.scheduledIn())));
         m_state->setTone(Tag::Info);
     }
+    m_state->setDotColor(m_state->tone() == Tag::Success ? playingColor() : QColor());
     m_stayPaused->setVisible(ap.paused() && ap.interrupted() && prefs.autoResume());
     m_startStop->setActive(ap.inSession() || ap.scheduled());
     m_startStop->setPaused(ap.paused());
@@ -1664,9 +1758,6 @@ void AutoplayerPage::refresh() {
     m_skip->setEnabled(ap.active() && prefs.naturalMode().allowSkip && ap.position() < ap.total());
     m_skip->setToolTip(!prefs.naturalMode().allowSkip ? QStringLiteral("Skipping is off: turn it on in Note Configuration › Natural")
                        : QStringLiteral("Pass over the note you're on. It's marked as skipped  (%1)").arg(keys));
-    header()->subtitle()->setText(ap.automatic() ? QStringLiteral("Press Start and shhh plays the whole sheet in your piano game, timed by the Automatic Configuration.")
-                                  : ap.natural() ? QStringLiteral("Press Start, then play the sheet yourself in your piano game: shhh follows along and marks every note.")
-                                                 : QStringLiteral("Start, then press the trigger key in your piano game to play the sheet note by note."));
     const int last = ap.lastPosition();
     m_resume->setVisible(ap.state() == Autoplayer::State::Stopped && ap.position() == 0 && last > 0);
     m_resume->setText(QStringLiteral("Resume at note %1").arg(last + 1));
@@ -1688,23 +1779,25 @@ void AutoplayerPage::refresh() {
     const auto& sheet = ap.sheet();
     m_sheetName->setText(ap.sheetName().isEmpty() ? QStringLiteral("No sheet loaded") : ap.sheetName());
     m_sheetName->setToolTip(ap.sheetName());
-    QStringList meta;
-    if (ap.sheetName().isEmpty() && ap.text().isEmpty()) meta << QStringLiteral("Choose a sheet, or press Edit sheet to paste one.");
+    QStringList meta(3);
+    if (ap.sheetName().isEmpty() && ap.text().isEmpty()) meta[0] = QStringLiteral("Choose a sheet, or press Edit sheet to paste one.");
     else if (sheet.errorCount())
-        meta << QStringLiteral("%1 notation error%2: press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
+        meta[0] = QStringLiteral("%1 notation error%2: press Edit sheet to fix").arg(sheet.errorCount()).arg(sheet.errorCount() == 1 ? "" : "s");
     else {
         const qint64 est = ap.estimateMs(ap.hasDraft() ? QString() : ap.sheetId());
         const qint64 shown = est >= 0 ? est : ap.plan().totalMs;
-        if (shown > 0) meta << QStringLiteral("About %1 to play").arg(Autoplayer::formatEstimate(shown));
+        if (shown > 0) meta[0] = QStringLiteral("About %1 to play").arg(Autoplayer::formatEstimate(shown));
     }
     QStringList pitch;
-    if (prefs.octave()) pitch << QStringLiteral("octave %1%2").arg(prefs.octave() > 0 ? "+" : "").arg(prefs.octave());
+    if (prefs.octave()) pitch << QStringLiteral("Octave %1%2").arg(prefs.octave() > 0 ? "+" : "").arg(prefs.octave());
     if (prefs.transpose()) pitch << QStringLiteral("transposed %1%2").arg(prefs.transpose() > 0 ? "+" : "").arg(prefs.transpose());
-    if (!pitch.isEmpty()) meta << pitch.join(QStringLiteral(", "));
-    if (ap.hasDraft()) meta << QStringLiteral("edited here, not saved to your library");
-    if (!meta.isEmpty()) meta[0][0] = meta[0][0].toUpper();
-    m_sheetMeta->setText(meta.join(QStringLiteral(" · ")));
-    m_sheetMeta->setVisible(!m_focus && !meta.isEmpty());
+    meta[1] = pitch.join(QStringLiteral(", "));
+    if (!meta[1].isEmpty()) meta[1][0] = meta[1][0].toUpper();
+    if (ap.hasDraft()) meta[2] = ap.hasSourceTiming() && ap.sheetId().isEmpty() ? QStringLiteral("Not saved to your library") : QStringLiteral("Edited here, not saved to your library");
+    for (int i = 0; i < meta.size(); ++i) {
+        m_meta[i]->setText(meta[i]);
+        m_meta[i]->setVisible(!m_focus && !meta[i].isEmpty());
+    }
 
     const int total = ap.total();
     const bool finished = ap.state() == Autoplayer::State::Finished;
@@ -1719,6 +1812,7 @@ void AutoplayerPage::refresh() {
     if (const PlaybackSession* last = PlaybackHistory::instance().lastCompletedFor(ap.sheetId()))
         timing << QStringLiteral("last full play %1").arg(PlaybackHistory::formatDuration(last->activeMs));
     m_elapsed->setText(timing.join(QStringLiteral(" · ")));
+    m_elapsed->setVisible(!timing.isEmpty());
     m_elapsed->setToolTip(QStringLiteral("You set the pace with the trigger key, so a sheet's length is the time you took. "
                                          "Your last complete play is shown when there is one."));
     m_strip->update();
@@ -1735,6 +1829,7 @@ void AutoplayerPage::refresh() {
     m_loopLabel->setText(hasLoop ? QStringLiteral("Loop: notes %1 to %2%3").arg(ap.loopFirst() + 1).arg(ap.loopLast() + 1)
                                        .arg(ap.loopEnabled() ? QString() : QStringLiteral(" (off)"))
                                  : QString());
+    m_loopLabel->setVisible(hasLoop);
 
     const QString where = windowMode ? (prefs.targetExe().isEmpty() ? QString() : prefs.targetExe()) : QStringLiteral("your piano game");
     const QString pauseKey = prefs.keyNames(Preferences::Action::Pause);
@@ -1756,8 +1851,7 @@ void AutoplayerPage::refresh() {
             m_hint->setText(QStringLiteral("Played to the end. Press Start to play it again, or click a note to start from there."));
             break;
         case Autoplayer::State::Stopped:
-            m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
-                                      : QStringLiteral("Press Start, switch to %1, then hold %2: shhh plays while it's held, and stops when you let go.")
+            m_hint->setText(QStringLiteral("Press Start, switch to %1, then hold %2: shhh plays while it's held, and stops when you let go.")
                                             .arg(target, key));
             break;
         }
@@ -1781,8 +1875,7 @@ void AutoplayerPage::refresh() {
             m_hint->setText(QStringLiteral("Played to the end. Press Start to play it again, or click a note to start from there."));
             break;
         case Autoplayer::State::Stopped:
-            m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
-                            : prefs.pauseKeyStarts()
+            m_hint->setText(prefs.pauseKeyStarts()
                             ? QStringLiteral("Press Start, switch to %1, then press %2: shhh plays the whole sheet from that moment.")
                                   .arg(where.isEmpty() ? QStringLiteral("the target window") : where, pauseKey)
                             : QStringLiteral("Press Start, then switch to %1%2. shhh plays the whole sheet, no keys needed.")
@@ -1812,8 +1905,7 @@ void AutoplayerPage::refresh() {
             break;
         }
         case Autoplayer::State::Stopped:
-            m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
-                            : QStringLiteral("Press Start, then play the sheet yourself in %1. Your keys reach the game as they are. shhh marks "
+            m_hint->setText(QStringLiteral("Press Start, then play the sheet yourself in %1. Your keys reach the game as they are. shhh marks "
                                              "each note right or wrong and keeps your place.")
                                   .arg(where.isEmpty() ? QStringLiteral("the target window") : where));
             break;
@@ -1835,8 +1927,7 @@ void AutoplayerPage::refresh() {
         m_hint->setText(QStringLiteral("End of the sheet. Press Start to play it again, or click a note to start from there."));
         break;
     case Autoplayer::State::Stopped:
-        m_hint->setText(m_editing ? QStringLiteral("Press Done to play your edits.")
-                        : where.isEmpty() ? QStringLiteral("Choose a target window, then press Start.")
+        m_hint->setText(where.isEmpty() ? QStringLiteral("Choose a target window, then press Start.")
                                           : (windowMode ? QStringLiteral("Notes go only to %1, while it's focused. Click a note to start from it.").arg(where)
                                                         : QStringLiteral("Then switch to your piano game. Each press plays the next note. Click a note to start from it.")));
         break;
@@ -1860,6 +1951,7 @@ void AutoplayerPage::refreshHeard() {
     const Autoplayer::Heard& h = ap.lastHeard();
     const bool show = listening && (ap.natural() ? nm.showInput : true) && ap.inSession();
     m_heard->setVisible(show);
+    fitHeights();
     if (!show) return;
     const Palette& t = Theme::p();
     auto colored = [](const QColor& c, const QString& text) {
@@ -1911,6 +2003,7 @@ void AutoplayerPage::refreshHeard() {
 
 void AutoplayerPage::showEvent(QShowEvent* e) {
     Page::showEvent(e);
+    fitHeights();
     if (!m_stale) return;
     m_stale = false;
     refresh();

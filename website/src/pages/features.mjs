@@ -15,7 +15,7 @@ const groups = [
     ['Timeline and loops', 'Click any note to go on from there. Loop a few bars to practice them, or the whole sheet.'],
     ['Queue', 'Sheets that play one after another. Drag them into order, or let shhh wait after each one.'],
     ['Schedule', 'Automatic can start by itself after ten seconds or an hour, with a countdown you can cancel.'],
-    ['Sustain', 'Holds the game\'s pedal key with the music, and lifts it for a moment at each chord so they don\'t blur. Or holds it from the first note to the last.'],
+    ['Sustain', 'Holds the game\'s pedal key with the music, and lifts it for a moment at each chord so they don\'t blur. Or holds it throughout, or taps it in games that switch sustain on and off.'],
     ['Playback profiles', 'How long keys stay down and how often each is struck. Slow helps games that miss quick keys.'],
     ['No Doubles', 'A key that is still down is held on instead of being struck again.'],
     ['Target window', 'Notes go to whatever is in front, or only to the program you choose. If you leave it, playback pauses.'],
@@ -57,7 +57,7 @@ const groups = [
     ['LibreScore', 'Opens MuseScore 2, 3 and 4 files and MusicXML. Repeats, ornaments, swing and dynamics play as in MuseScore.'],
     ['PDF Transcriber', 'Reads printed piano music with Audiveris, straightens scans first and shows the page beside the notes.'],
     ['Audio Reader', 'Hears a recording with a network trained for piano, or with a quicker one for a first look.'],
-    ['Listen to this PC', 'Writes down the piano in a video, a song or a game while it plays, and leaves out voices and other instruments.'],
+    ['Listen to this PC', 'Writes down the piano in a video, a song or a game while it plays. Piano Check leaves out voices and other instruments, or lets them in.'],
     ['Synthesia Video Reader', 'Finds the keyboard in a video, follows every lit key, and listens to the sound as well.'],
     ['Check notes', 'Checks the notes a second time and suggests changes. You choose which ones to take.'],
     ['49, 61, 76 or 88 keys', 'Notes beyond your choice move in by octaves. The original pitch is kept for a MIDI output.']
@@ -75,8 +75,8 @@ const groups = [
   ], ['sheets', 'The Sheets page with Brahms\' Hungarian Dance No. 5 open']],
   ['see', 'Seeing the notes', 'The pages and views that show the notes of a sheet.', [
     ['Visual Viewer', 'Every note on a timeline, with the whole piece as a waveform above it. Edit notes there, and read why each one plays when it does.'],
-    ['Piano Visualizer', 'Notes fall onto a piano or rise from it. Five key styles, your own colors, glow and speed.'],
-    ['Partial and Full', 'The notes around you, or the whole sheet at a height you choose.'],
+    ['Piano Visualizer', 'Notes fall onto a piano or rise from it. Three styles: matching colors, a glowing night look, or the key to press written on every note.'],
+    ['Partial and Full', 'The next notes in one row, with the next one large if you like, or the whole sheet.'],
     ['Octave marks', 'A small +1 or (−1) shows where a note sounds in another octave than its key.'],
     ['Statistics', 'The usual gap, busy and quiet passages, repeated phrases, and how evenly you played it yourself.'],
     ['Playback History', 'What you played, when, for how long and how far. Keep it for good, for a week, or not at all.'],

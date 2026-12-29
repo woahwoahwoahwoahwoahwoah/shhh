@@ -32,7 +32,7 @@ The program is not signed with a paid certificate, so Windows may say that it pr
 You can check that the download is the original one. GitHub shows a SHA-256 checksum beside every file of a release. Compare it with the one of your file:
 
 ```powershell
-Get-FileHash .\shhh-0.8.0-windows-x64.zip
+Get-FileHash .\shhh-0.8.3-windows-x64.zip
 ```
 
 ## The first start

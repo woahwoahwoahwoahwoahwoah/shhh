@@ -38,5 +38,6 @@ private:
 
 QString clockText(double seconds);
 QString timeLeft(double elapsedSeconds, double part);
+QString leftText(double seconds);
 
 }

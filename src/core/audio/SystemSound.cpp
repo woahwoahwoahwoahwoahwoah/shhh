@@ -27,6 +27,7 @@ constexpr REFERENCE_TIME kSecond = 10000000;
 constexpr qint64 kGap = kSecond / 50;
 constexpr qint64 kQuiet = kSecond / 12;
 constexpr qint64 kLongestGap = 5 * kSecond;
+constexpr qint64 kMostLag = kSecond / 2;
 
 struct LoopbackParams {
     int type;
@@ -123,15 +124,23 @@ public:
                         return false;
                     }
                     Sleep(200);
-                } else m_lost.invalidate();
+                } else {
+                    m_lost.invalidate();
+                    ++m_trouble.reopened;
+                }
             }
             if (stereo->size() > had || clock.elapsed() >= waitMs) break;
             Sleep(8);
         }
-        const qint64 quiet = now() - m_next;
-        if (quiet > kQuiet) hush(stereo, quiet - kQuiet / 2);
+        const qint64 quiet = now() - m_lag - m_next;
+        if (stereo->size() == had && quiet > kQuiet) {
+            hush(stereo, quiet - kQuiet / 2);
+            m_starved = true;
+        }
         return true;
     }
+
+    Trouble trouble() const override { return m_trouble; }
 
     void close() override {
         release();
@@ -142,6 +151,8 @@ public:
 private:
     HRESULT start() {
         m_next = now();
+        m_lag = 0;
+        m_starved = true;
         HRESULT hr = overDevice();
         if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
             release();
@@ -234,8 +245,19 @@ private:
             if (FAILED(hr)) return hr;
             if (hr == AUDCLNT_S_BUFFER_EMPTY) return S_OK;
             const qint64 length = qint64(frames) * kSecond / kRate;
-            const bool timed = !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && at > 0;
-            if (timed && qint64(at) - m_next > kGap) hush(stereo, qint64(at) - m_next);
+            const bool timed = !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && at > 0, broken = flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY;
+            const qint64 missing = timed ? qint64(at) - m_next : 0;
+            if (broken && !m_starved) ++m_trouble.breaks;
+            if (missing > kGap && (broken || m_starved || missing > kQuiet)) {
+                if (!m_starved) {
+                    ++m_trouble.gaps;
+                    m_trouble.filled += double(missing) / kSecond;
+                }
+                hush(stereo, missing);
+            }
+            m_starved = false;
+            if (timed) m_lag = std::clamp(std::max(m_lag - kSecond / 20000, now() - qint64(at) - length), qint64(0), kMostLag);
+            m_trouble.lag = std::max(m_trouble.lag, double(m_lag) / kSecond);
             const size_t end = stereo->size();
             stereo->resize(end + size_t(frames) * 2);
             if (flags & AUDCLNT_BUFFERFLAGS_SILENT) std::fill(stereo->begin() + qptrdiff(end), stereo->end(), 0.f);
@@ -264,7 +286,9 @@ private:
     IAudioCaptureClient* m_capture = nullptr;
     IMMDeviceEnumerator* m_devices = nullptr;
     QString m_device;
-    qint64 m_next = 0;
+    qint64 m_next = 0, m_lag = 0;
+    bool m_starved = true;
+    Trouble m_trouble;
     QElapsedTimer m_checked, m_lost;
 };
 }

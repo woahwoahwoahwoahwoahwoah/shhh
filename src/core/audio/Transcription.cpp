@@ -87,7 +87,10 @@ Settings Settings::load(const QString& group) {
     Settings s;
     s.group = group;
     s.engine = engineOf(q.value(key("engine")).toString(), Engine::Advanced);
-    if (group == QLatin1String("audioReader") && s.engine == Engine::Off) s.engine = Engine::Advanced;
+    if (group == QLatin1String("audioReader")) {
+        if (s.engine == Engine::Off) s.engine = Engine::Advanced;
+        s.togetherMs = 30;
+    }
     s.shortestSureMs = q.value(key("shortestSureMs"), 20).toInt();
     s.detection = q.value(key("detection"), 50).toInt();
     s.sustain = q.value(key("sustain"), 50).toInt();

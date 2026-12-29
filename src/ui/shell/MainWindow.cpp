@@ -252,9 +252,19 @@ MainWindow::MainWindow() {
     });
     connect(&Bus::instance(), &Bus::openCollection, this, [this] { go("collections"); });
     connect(&Bus::instance(), &Bus::setFocusMode, this, &MainWindow::setFocusMode);
+    connect(&Bus::instance(), &Bus::openPianoLook, this, [this] {
+        if (m_focus) setFocusMode(false);
+        go("piano");
+        if (auto* p = qobject_cast<PianoVisualizerPage*>(m_pages.value("piano"))) p->showLook();
+    });
     connect(&Bus::instance(), &Bus::openFloatingViewer, this, [this] { setFloatingViewer(true); });
     connect(&Bus::instance(), &Bus::closeFloatingViewer, this, [this] { setFloatingViewer(false); });
     connect(&Bus::instance(), &Bus::showMainWindow, this, &MainWindow::showFromTray);
+    connect(&Bus::instance(), &Bus::showAutoplayer, this, [this] {
+        showFromTray();
+        if (m_compactOn) m_compactWin->showPage(QStringLiteral("player"));
+        else go("autoplayer");
+    });
     connect(&Bus::instance(), &Bus::importMidi, this, [this](const QString& path) {
         go("sheets");
         if (auto* s = qobject_cast<SheetsPage*>(m_pages.value("sheets"))) {
@@ -599,7 +609,7 @@ QVector<Command> MainWindow::commands() {
         {"dashboard", "Dashboard", "dashboard", "home overview start welcome"},
         {"autoplayer", "Autoplayer", "play", "play start listen trigger full partial transpose octave timeline loop"},
         {"viewer", "Visual Viewer", "eye", "notes roll piano timeline select delay bookmarks diagnostics"},
-        {"piano", "Piano Visualizer", "piano", "piano visualizer keys keyboard glow light falling notes style neon glass preview tempo"},
+        {"piano", "Piano Visualizer", "piano", "piano visualizer keys keyboard glow light falling notes style night letters matching colors preview tempo"},
         {"humanizer", "Note Configuration", "settings", "humanizer humanization natural timing delay manual automatic brackets profiles rules"},
         {"midi", "MIDI Importer", "midi", "midi importer import mid midi file tracks chords convert sheet transcribe"},
         {"librescore", "LibreScore", "clef", "librescore musescore mscz mscx musicxml mxl score sheet music notation convert import transcribe"},
@@ -927,6 +937,8 @@ QVector<Command> MainWindow::commands() {
                        [] { Library::copyNotation(Autoplayer::instance().text(), Autoplayer::instance().sheetName()); }};
     out << Command{"action:notation-guide", "Actions", "sheets", "Notation guide", "How sheets are written", "help notation brackets chords runs syntax", {},
                    [this] { NotationGuideDialog::showFor(this); }};
+    out << Command{"action:piano-look", "Actions", "faders", "Look of the pianos", "Matching Colors, Night or Letters on Notes, each with its own settings",
+                   "piano visualizer floater style colors glow neon glass keys letters sparks beam", {}, [] { emit Bus::instance().openPianoLook(); }};
     out << Command{"action:keymap", "Actions", "piano", "Piano key map", "Which character plays which key", "notation octave layout", {},
                    [this] { KeyMapDialog::showFor(this); }};
     out << Command{"action:about", "Actions", "info", "About shhh", "Version, credits, the guide and what's new", "about version credits license github get started introduction welcome", {},
@@ -1118,7 +1130,7 @@ QJsonObject MainWindow::captureLayout() const {
                                      {"half", QJsonArray::fromStringList(dash->halfWidths())}};
     if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) {
         o["autoplayerFull"] = player->fullView();
-        if (!player->focusMode()) o["autoplayerFullHeight"] = player->fullHeight();
+        if (!player->focusMode()) o["autoplayerFullHeight"] = player->ownHeight();
     }
     if (auto* viewer = qobject_cast<ViewerPage*>(m_pages.value("viewer"))) o["viewerTab"] = viewer->workspace()->currentTab();
     o["activityTimeline"] = ViewerStyle::current().waveform;
@@ -1162,6 +1174,7 @@ void MainWindow::applyLayout(const QJsonObject& o) {
     if (o.contains("autoplayerFull"))
         if (auto* player = qobject_cast<AutoplayerPage*>(m_pages.value("autoplayer"))) {
             if (const int tall = o.value("autoplayerFullHeight").toInt()) player->setFullHeight(tall);
+            else if (o.contains("autoplayerFullHeight")) player->useUsualHeight();
             player->setFullView(o.value("autoplayerFull").toBool());
         }
     if (o.contains("viewerTab"))

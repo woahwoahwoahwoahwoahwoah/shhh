@@ -799,7 +799,7 @@ SheetConversion convertToSheet(const Score& score, const QString& recordId, cons
 }
 
 SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName, const QString& name, bool foldOutOfRange,
-                              int transpose, const QString& replaceSheetId, const Midi::Brackets& brackets, int keys) {
+                              int transpose, const QString& replaceSheetId, const Midi::Brackets& brackets, int keys, int togetherMs) {
     SheetConversion out;
     Midi::File file;
     QString err;
@@ -808,6 +808,7 @@ SheetConversion sheetFromMidi(const QByteArray& midi, const QString& sourceName,
     o.foldOutOfRange = foldOutOfRange;
     o.transpose = transpose;
     o.brackets = brackets;
+    o.chordToleranceMs = togetherMs;
     o.keys = Midi::Options::keyChoices().contains(keys) ? keys : 61;
     const Midi::Conversion c = Midi::convert(file, o, sourceName);
     if (c.text.trimmed().isEmpty()) {

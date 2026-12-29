@@ -203,9 +203,6 @@ QWidget* VideoReaderPage::buildStart() {
         formats->setAlignment(Qt::AlignCenter);
         z->addSpacing(4);
         z->addWidget(formats);
-        m_engineLine = label(QStringLiteral("Seen by ShhhVideoEngine, on this computer · nothing is sent anywhere"), 11, QFont::Normal, "3", true);
-        m_engineLine->setAlignment(Qt::AlignCenter);
-        z->addWidget(m_engineLine);
         z->addStretch(1);
     }
     v->addWidget(zone);

@@ -74,4 +74,4 @@ No. Sheets, settings and themes are stored outside the program's folder.
 
 ### Why does version 0.7.2 not update itself?
 
-The updater is part of 0.8.0. Download that version once by hand, and later ones install themselves. See [Updates](updates.md).
+The updater came with 0.8.0. Download the latest version once by hand, and later ones install themselves. See [Updates](updates.md).

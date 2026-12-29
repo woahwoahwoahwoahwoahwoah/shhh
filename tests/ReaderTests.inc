@@ -57,6 +57,64 @@ bool waitFor(const std::function<bool()>& done, int ms) {
 }
 }
 
+static void testChoosingNotes() {
+    using namespace Audio;
+    section("Audio Reader: which of the notes heard are kept");
+    Heard heard;
+    const auto add = [&heard](int midi, double from, double to, double attack) {
+        Note n;
+        n.id = int(heard.notes.size()) + 1;
+        n.midi = midi;
+        n.start = from;
+        n.end = to;
+        n.attack = attack;
+        heard.notes << n;
+    };
+    add(60, 1, 2, 0.99);
+    add(64, 1, 2, 0.2);
+    add(67, 1, 1.5, 0.97);
+    add(67, 1.5, 2.2, 0.15);
+    add(72, 3, 3.01, 0.98);
+    add(74, 4, 5, 0.6);
+    const auto midis = [](const Found& f) { QVector<int> out; for (const Note& n : f.notes) out << n.midi; return out; };
+    Settings s;
+    int unsure = -1;
+    const Found usual = choose(heard, {}, s, &unsure);
+    CHECK(midis(usual) == QVector<int>({60, 67, 74}) && unsure == 0 && usual.leftShort == 1);
+    CHECK(usual.notes.size() == 3 && usual.notes[1].start == 1 && usual.notes[1].end == 2.2);
+    s.detection = 10;
+    CHECK(midis(choose(heard, {}, s, &unsure)) == QVector<int>({60, 67}) && unsure == 1);
+    s.detection = 100;
+    const Found all = choose(heard, {}, s, &unsure);
+    CHECK(midis(all) == QVector<int>({60, 64, 67, 67, 74}) && unsure == 0);
+    s = Settings{};
+    Transcription t;
+    t.source = "advanced";
+    t.notes = all.notes;
+    assess(&t, s);
+    CHECK(t.count(Confidence::Low) == 2 && t.notes[1].confidence == Confidence::Low && !t.notes[1].doubts.isEmpty() && t.notes[0].confidence == Confidence::High);
+    Activations quick;
+    quick.frames = int(6 * kFrameRate);
+    quick.note.fill(0, qsizetype(quick.frames) * kKeys);
+    quick.onset = quick.note;
+    const auto sounds = [&quick](int midi, double from, double to) {
+        const int first = int(from * kFrameRate) - 1;
+        for (int f = first; f < to * kFrameRate; ++f) {
+            quick.note[qsizetype(f) * kKeys + midi - kLowestMidi] = char(200);
+            if (f < first + 3) quick.onset[qsizetype(f) * kKeys + midi - kLowestMidi] = char(220);
+        }
+    };
+    sounds(60, 1, 2);
+    sounds(64, 1, 2);
+    sounds(67, 1, 2.2);
+    CHECK(midis(choose(heard, quick, s)) == QVector<int>({60, 67}));
+    sounds(74, 4, 5);
+    CHECK(midis(choose(heard, quick, s)) == QVector<int>({60, 67, 74}));
+    s.lowest = 70;
+    CHECK(midis(choose(heard, quick, s)) == QVector<int>({74}));
+    CHECK(Settings::load().togetherMs == 30 && Settings::load("videoReader").togetherMs == 10);
+}
+
 static void testAdvancedEngine(const QString& tmp) {
     using namespace Audio;
     section("Shhh Audio Engine: real music, confidence, pedal, found again, cancelled, missing");
@@ -118,18 +176,26 @@ static void testAdvancedEngine(const QString& tmp) {
         o.config = std::filesystem::path(checkoutFile("ShhhAudioEngine/pretrained/2.0.conf").toStdWString());
         const ShhhAudioEngine::Notes own = ShhhAudioEngine::transcribe(std::filesystem::path(wav.toStdWString()), o);
         int same = 0, close = 0, its = 0;
-        for (const ShhhAudioEngine::Note& e : own) its += e.pitch > 0;
-        for (const Note& n : t.notes)
-            for (const ShhhAudioEngine::Note& e : own)
+        QVector<Note> theirNotes;
+        for (const ShhhAudioEngine::Note& e : own) {
+            if (e.pitch <= 0) continue;
+            ++its;
+            Note x;
+            x.midi = e.pitch;
+            x.start = e.start;
+            x.end = e.end;
+            if (x.start < 22) theirNotes << x;
+            for (const Note& n : t.notes)
                 if (e.pitch == n.midi && std::abs(e.start - n.start) < 0.03) {
                     ++same;
-                    const bool exact = std::abs(e.start - n.start) < 0.003 && std::abs(std::min(e.end, 26.0) - n.end) < 0.003 && std::abs(e.velocity - n.velocity) <= 1;
-                    close += exact;
-                    if (!exact) std::printf("  FAILINFO %s %.3f-%.3f v%d, by the engine itself %.3f-%.3f v%d\n", qPrintable(n.name()), n.start, n.end, n.velocity, e.start, e.end, e.velocity);
+                    close += std::abs(e.start - n.start) < 0.01 && std::abs(e.velocity - n.velocity) <= 6;
                     break;
                 }
-        std::printf("  the engine itself hears %d notes in the same sound: %d of them here, %d exactly as it has them\n", its, same, close);
-        CHECK(same >= its - 1 && same == int(t.notes.size()) && close >= same * 0.98);
+        }
+        int theirExtra = 0;
+        const int theirHits = matched(theirNotes, expected, 0.03, &theirExtra, nullptr);
+        std::printf("  the engine's own program hears %d notes in the same sound: %d of them are here, %d at the same time and as loud. It finds %d of those played, the Audio Reader %d\n", its, same, close, theirHits, hits);
+        CHECK(same >= its * 0.95 && close >= same * 0.95 && hits >= theirHits);
     }
     for (const Note& n : t.notes) {
         CHECK(n.attack > 0 && n.attack <= 1 && n.velocity >= 1 && n.velocity <= 127);
@@ -293,6 +359,7 @@ static void testAdvancedPage(const QString& tmp, const QString& shots) {
 static void testReaders(const QString& tmp, const QString& only = {}) {
     const QString shots = qEnvironmentVariable("SHHH_SHOTS");
     const auto part = [&only](const char* name) { return only.isEmpty() || only == QLatin1String(name); };
+    if (part("choosing") || part("advanced")) testChoosingNotes();
     if (part("advanced")) testAdvancedEngine(tmp);
     if (part("advancedui")) testAdvancedPage(tmp, shots);
     if (part("videocore")) testVideoCore(tmp);

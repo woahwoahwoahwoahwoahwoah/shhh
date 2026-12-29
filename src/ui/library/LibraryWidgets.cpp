@@ -284,12 +284,8 @@ bool resetSheetsFolder(QWidget* parent) {
     return switchFolder(parent, QString(), true);
 }
 
-bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go) {
+static bool mayReplaceSheet(QWidget* parent) {
     auto& ap = Autoplayer::instance();
-    if (ap.sheetId() == id && !ap.hasDraft()) {
-        if (go) navigateTo("autoplayer");
-        return true;
-    }
     auto& prefs = Preferences::instance();
     if (ap.inSession() && prefs.confirmSwitch()) {
         bool dontAsk = false;
@@ -305,9 +301,28 @@ bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go) {
             QStringLiteral("“%1” has edits that aren't saved to your library. Discard them?").arg(ap.sheetName()), {},
             QStringLiteral("Discard")))
         return false;
+    return true;
+}
+
+bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go) {
+    auto& ap = Autoplayer::instance();
+    if (ap.sheetId() == id && !ap.hasDraft()) {
+        if (go) navigateTo("autoplayer");
+        return true;
+    }
+    if (!mayReplaceSheet(parent)) return false;
     QString err;
     if (!ap.loadSheet(id, &err)) { notifyError(err); return false; }
     if (go) navigateTo("autoplayer");
+    toast(QStringLiteral("“%1” is ready").arg(ap.sheetName()), "play");
+    return true;
+}
+
+bool loadUnsavedIntoAutoplayer(const QString& name, const QString& text, const QJsonObject& timing, QWidget* parent) {
+    auto& ap = Autoplayer::instance();
+    if (ap.hasDraft() && ap.text() == Notation::sanitize(text) && ap.draftTiming() == timing) return true;
+    if (!mayReplaceSheet(parent)) return false;
+    ap.loadDraft(name, text, timing);
     toast(QStringLiteral("“%1” is ready").arg(ap.sheetName()), "play");
     return true;
 }

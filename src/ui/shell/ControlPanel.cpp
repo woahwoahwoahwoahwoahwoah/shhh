@@ -125,7 +125,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const Palette& t = Theme::p();
-        roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, withAlpha(t.bg, t.dark ? 0.55 : 0.6), t.border);
+        roundRect(p, QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Corner::Card, t.dark ? withAlpha(t.text, 0.045) : withAlpha(t.bg, 0.6), t.border);
     }
 };
 }

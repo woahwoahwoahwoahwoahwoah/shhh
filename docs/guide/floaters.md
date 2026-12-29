@@ -13,7 +13,7 @@ Open them from Settings › Visual Viewer › Floaters, from the Control Panel, 
 | **Sheet Library** | The community's sheets. A click loads one |
 | **My sheets** | Your own sheets |
 | **Collections** | Your collections and what is in them |
-| **Piano** | A keyboard with falling notes |
+| **Piano** | A keyboard with falling notes, in the style of the [Piano Visualizer](visual-viewer.md#piano-visualizer) or one of its own |
 | **Transpose & octave** | Both values, shown and changed in place |
 | **Recorder** | Records what is played |
 | **[Listening](listening-floater.md)** | Writes down the piano music your PC plays |

@@ -37,6 +37,7 @@
 #include "core/Timing.h"
 #include "ui/library/MidiImportDialog.h"
 #include "ui/viewer/FloatingViewer.h"
+#include "ui/viewer/LookPanel.h"
 #include "ui/viewer/PianoKeyboard.h"
 #include "ui/viewer/ViewerStyle.h"
 #include "ui/viewer/Floaters.h"
@@ -3099,6 +3100,7 @@ public:
 
 #include "V070Tests.inc"
 #include "ListeningTests.inc"
+#include "AccuracyTests.inc"
 #include "ScoreTests.inc"
 
 template <typename T>
@@ -3151,7 +3153,7 @@ static void testUi(const QString& tmp) {
     CHECK_EQ(sectionNames(settings).join(", "), (QStringList{"General", "Notifications", "Updates", "Backups", "Extensions", "About", "Playback History", "Startup", "Session", "Layouts",
                                                   "Playback presets", "Settings per sheet", "Keys", "shhh shortcuts", "Themes",
                                                   "Motion and layout", "Syntax colors", "Playback profiles", "Playback", "Holding the note", "Play with any keys", "Key Repeater",
-                                                  "Detail", "Note Configuration", "Visual Viewer", "Visual Viewer piano", "Piano keys", "Floating viewers", "Visual Viewer floater", "Editing"}).join(", "));
+                                                  "Detail", "Note Configuration", "Visual Viewer", "Visual Viewer piano", "Piano Visualizer and Piano floaters", "Floating viewers", "Visual Viewer floater", "Editing"}).join(", "));
     if (sectionNames(settings).size() != 30) std::printf("  FAILINFO sections: %s\n", qPrintable(sectionNames(settings).join(", ")));
     CHECK_EQ(sectionNames(themes).join(", "), QString("Themes, Motion and layout, Syntax colors"));
     CHECK(!settings->findChild<QWidget*>("glassSettings"));
@@ -3651,10 +3653,23 @@ static void testUi(const QString& tmp) {
         QWidget* viewer = fullView->parentWidget();
         CHECK(edge && edge->isVisible() && edge->cursor().shape() == Qt::SizeVerCursor);
         const QSize windowWas = window.size();
-        window.resize(windowWas.width(), 900);
-        wait(150);
+        window.resize(1280, 900);
+        wait(600);
+        CHECK(player->usualHeight() > 320 && viewer->height() == player->usualHeight() && player->verticalScrollBar()->maximum() == 0);
+        auto* facts = player->findChild<QWidget*>("autoplayerFacts");
+        CHECK(facts && facts->isAncestorOf(posLabel) && std::any_of(facts->children().begin(), facts->children().end(), [](QObject* o) { auto* l = qobject_cast<QLabel*>(o); return l && l->isVisible() && l->text().startsWith("About "); }));
+        {
+            auto* choice = player->findChild<SegmentedControl*>("autoplayerLayout");
+            auto* row = player->findChild<QWidget*>("autoplayerStateRow");
+            CHECK(choice && row && row->isAncestorOf(choice) && choice->geometry().right() >= row->width() - 2 && choice->width() >= choice->besideWidth());
+        }
+        CHECK(posLabel->isVisible() && !player->widget()->isAncestorOf(posLabel) && startStop->mapTo(player, QPoint(0, startStop->height())).y() < player->height());
+        player->setFullHeight(320);
         CHECK(viewer->height() == 320 && player->fullHeight() == 320);
-        const int wide = fullView->width(), under = posLabel->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height();
+        auto* below = player->findChild<QWidget*>("autoplayerHint");
+        CHECK(below);
+        if (!below) return;
+        const int wide = fullView->width(), under = below->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height();
         const auto drag = [&](int by) {
             const QPointF from(edge->width() / 2.0, 4);
             const QPoint start = edge->mapToGlobal(from.toPoint());
@@ -3670,10 +3685,10 @@ static void testUi(const QString& tmp) {
         drag(40);
         CHECK_EQ(viewer->height(), 360);
         CHECK(fullView->width() == wide && viewer->width() == fullView->width());
-        CHECK_EQ(posLabel->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height(), under);
+        CHECK_EQ(below->mapTo(player->widget(), QPoint()).y() - viewer->mapTo(player->widget(), QPoint()).y() - viewer->height(), under);
         CHECK_EQ(onDisk("autoplayer/fullHeight").toInt(), 360);
         drag(260);
-        const int room = std::clamp(player->viewport()->height() - 140, 320, 1000);
+        const int room = std::clamp(player->viewport()->height() - 20, 320, 1000);
         CHECK(viewer->height() >= std::min(620, room) && viewer->height() <= room);
         CHECK(player->viewport()->rect().intersects(QRect(edge->mapTo(player->viewport(), QPoint()), edge->size())));
         drag(-2000);
@@ -3682,22 +3697,23 @@ static void testUi(const QString& tmp) {
         wait(30);
         const int most = viewer->height();
         CHECK(most > 320 && most <= player->viewport()->height() && player->widget()->width() <= player->viewport()->width());
-        window.resize(windowWas.width(), 620);
+        window.resize(1280, 620);
         wait(150);
         CHECK(viewer->height() >= 320 && viewer->height() < most);
-        window.resize(windowWas.width(), 900);
+        window.resize(1280, 900);
         wait(150);
         CHECK_EQ(viewer->height(), most);
         QMouseEvent twice(QEvent::MouseButtonDblClick, QPointF(4, 4), edge->mapToGlobal(QPointF(4, 4)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(edge, &twice);
         wait(30);
-        CHECK(viewer->height() == 320 && onDisk("autoplayer/fullHeight").toInt() == 320);
+        const int usual = player->usualHeight();
+        CHECK(viewer->height() == usual && !onDisk("autoplayer/fullHeight").isValid());
         for (int key : {Qt::Key_Down, Qt::Key_Down, Qt::Key_Up}) {
             QKeyEvent k(QEvent::KeyPress, key, Qt::NoModifier);
             QApplication::sendEvent(edge, &k);
         }
-        CHECK_EQ(viewer->height(), 340);
-        player->setFullHeight(320);
+        CHECK_EQ(viewer->height(), usual + 20);
+        player->useUsualHeight();
         CHECK(ap.position() == 3 && ap.active() && fullView->toPlainText() == ap.text());
         window.resize(windowWas);
         wait(120);
@@ -3898,6 +3914,21 @@ static void testUi(const QString& tmp) {
         answer = true;
         CHECK(player->cancelEditing());
         CHECK(asked == 2 && !player->editing() && ap.text() == before && !ap.hasDraft());
+        for (const bool whole : {false, true}) {
+            player->setFullView(whole);
+            window.resize(1280, 900);
+            wait(700);
+            player->openEditor();
+            wait(120);
+            const int low = ed->mapTo(player, QPoint(0, ed->height())).y();
+            CHECK(!player->findChild<QWidget*>("autoplayerHint")->isVisible() && player->verticalScrollBar()->maximum() == 0);
+            CHECK(low > player->viewport()->height() - 110 && low < player->viewport()->height() && ed->height() > 380);
+            CHECK(player->cancelEditing());
+            wait(60);
+            CHECK(player->findChild<QWidget*>("autoplayerHint")->isVisible() && window.findChild<QWidget*>("sessionBox")->isVisible() && player->verticalScrollBar()->maximum() == 0);
+        }
+        player->setFullView(false);
+        wait(300);
     }
 
     {
@@ -3910,14 +3941,18 @@ static void testUi(const QString& tmp) {
         auto* strip = player->findChild<QWidget*>("partialView");
         CHECK(strip && strip->isVisible());
         if (strip) {
-            const double cw = QFontMetricsF(sheetFont(14)).horizontalAdvance(QLatin1Char('M'));
+            const double cw = QFontMetrics(sheetFont(14)).horizontalAdvance(QLatin1Char('M'));
             auto chipX = [&](int index) {
-                double x = 0;
-                for (int i = 0; i < index; ++i) x += ap.sheet().events[i].display().size() * cw + 20 + 8;
-                return x + 6;
+                double x = 0, all = -8;
+                for (int i = 0; i < ap.total(); ++i) {
+                    const double w = ap.sheet().events[i].display().size() * cw + 20 + 8;
+                    if (i < index) x += w;
+                    all += w;
+                }
+                return std::floor((strip->width() - all) / 2) + x + 6;
             };
             auto clickStrip = [&](int index, Qt::MouseButton button = Qt::LeftButton) {
-                const QPointF at(chipX(index), strip->height() / 2.0);
+                const QPointF at(chipX(index), strip->height() - 23.0);
                 QMouseEvent move(QEvent::MouseMove, at, strip->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
                 QApplication::sendEvent(strip, &move);
                 QMouseEvent press(QEvent::MouseButtonPress, at, strip->mapToGlobal(at), button, button, Qt::NoModifier);
@@ -3933,9 +3968,33 @@ static void testUi(const QString& tmp) {
             CHECK(strip->cursor().shape() == Qt::PointingHandCursor);
             clickStrip(1);
             CHECK_EQ(ap.position(), 1);
+            auto* large = player->findChild<Button*>("autoplayerLargeNote");
+            auto* hint = player->findChild<QWidget*>("autoplayerHint");
+            CHECK(large && large->isVisible() && !large->isChecked() && hint);
+            if (large && hint) {
+                const auto fits = [&] {
+                    const QRect row(strip->mapTo(player->widget(), QPoint()), strip->size()), under(hint->mapTo(player->widget(), QPoint()), hint->size());
+                    return under.top() >= row.bottom() && under.top() - row.bottom() < 30 && large->mapTo(player->widget(), QPoint(0, large->height())).y() <= row.top();
+                };
+                const int small = strip->height();
+                CHECK(fits());
+                large->click();
+                wait(60);
+                CHECK(large->isChecked() && strip->height() == small + 106 && fits() && onDisk("autoplayer/largeNote").toBool());
+                clickStrip(2);
+                CHECK_EQ(ap.position(), 2);
+                {
+                    AutoplayerPage again;
+                    CHECK(again.findChild<Button*>("autoplayerLargeNote")->isChecked());
+                }
+                large->click();
+                wait(60);
+                CHECK(strip->height() == small && !onDisk("autoplayer/largeNote").toBool());
+            }
         }
         player->setFullView(true);
         wait(350);
+        CHECK(!player->findChild<QWidget*>("autoplayerLargeNote")->isVisible());
         auto* full = player->findChild<SheetEditor*>("fullView");
         CHECK(full);
         if (full) {
@@ -3984,8 +4043,8 @@ static void testUi(const QString& tmp) {
         auto* timeline = player->findChild<QWidget*>("timeline");
         CHECK(timeline);
         if (timeline) {
-            const double w = timeline->width() - 18;
-            const QPointF at(9 + w * (3.5 / 5.0), timeline->height() / 2.0);
+            const double w = timeline->width() - 10;
+            const QPointF at(5 + w * (3.5 / 5.0), timeline->height() / 2.0);
             QMouseEvent press(QEvent::MouseButtonPress, at, timeline->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
             QMouseEvent release(QEvent::MouseButtonRelease, at, timeline->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
             QApplication::sendEvent(timeline, &press);
@@ -4846,6 +4905,25 @@ static void testUi(const QString& tmp) {
             vp->workspace()->setEditing(true);
             CHECK(vp->workspace()->editing() && roll->timelineEditing());
             {
+                auto* side = vp->workspace()->findChild<QWidget*>("noteSidePanel");
+                auto* button = vp->workspace()->findChild<QAbstractButton*>("viewerSide");
+                CHECK(side && button && button->isChecked() && side->isVisible());
+                if (side && button && side->sizePolicy().verticalPolicy() == QSizePolicy::Ignored) {
+                    const int wide = side->width();
+                    auto between = [&](int from, int to) { return waitUntil([&] { return side->width() > std::min(from, to) && side->width() < std::max(from, to); }, 400); };
+                    button->click();
+                    if (Theme::motion()) CHECK(between(0, wide));
+                    CHECK(waitUntil([&] { return !side->isVisible(); }, 1500));
+                    button->click();
+                    CHECK(side->isVisible());
+                    CHECK(waitUntil([&] { return side->width() == wide; }, 1500));
+                    button->click();
+                    wait(60);
+                    button->click();
+                    CHECK(waitUntil([&] { return side->isVisible() && side->width() == wide; }, 1500));
+                }
+            }
+            {
                 wait(80);
                 auto* side = vp->workspace()->findChild<QWidget*>("noteSidePanel");
                 auto* scroll = vp->workspace()->findChild<QScrollArea*>("noteSettingsScroll");
@@ -5389,11 +5467,11 @@ static void testUi(const QString& tmp) {
                 wait(60);
             }
         }
-        const ViewerStyle styleBefore = ViewerStyle::current();
+        const PianoLook lookBefore = PianoLook::current();
         {
-            ViewerStyle v = styleBefore;
-            v.keyHold = ViewerStyle::KeyDown;
-            v.save();
+            PianoLook l = lookBefore;
+            l.keyHold = PianoLook::KeyDown;
+            PianoLooks::instance().set(l);
         }
         QString e1;
         auto& st2 = SheetStore::instance();
@@ -5461,11 +5539,12 @@ static void testUi(const QString& tmp) {
             keysOut.releaseHeld(g2);
         }
         {
-            ViewerStyle v = ViewerStyle::current();
-            CHECK(v.pianoMotion == ViewerStyle::Falling);
-            v.pianoMotion = ViewerStyle::Ascending;
-            v.save();
-            CHECK_EQ(onDisk("viewer/pianoMotion").toInt(), 1);
+            PianoLook l = PianoLook::current();
+            CHECK(l.motion == PianoLook::Falling);
+            l.motion = PianoLook::Ascending;
+            PianoLooks::instance().set(l);
+            PianoLooks::instance().flush();
+            CHECK_EQ(onDisk(QStringLiteral("piano/%1/motion").arg(PianoLook::styleKey(l.style))).toInt(), 1);
             PianoKeyboard piano(&window);
             piano.setFill(true);
             piano.resize(600, 300);
@@ -5478,13 +5557,13 @@ static void testUi(const QString& tmp) {
             const int y = int(piano.keysRect().top()) - 3;
             QImage img = piano.grab().toImage();
             CHECK(img.pixelColor(x, y) != img.pixelColor(quiet, y));
-            wait(500);
+            wait(620);
             img = piano.grab().toImage();
             CHECK(img.pixelColor(x, y) == img.pixelColor(quiet, y));
-            const int risen = int(piano.keysRect().top() - 520 * piano.keysRect().top() / 2600.0);
+            const int risen = int(piano.keysRect().top() - 640 * piano.keysRect().top() / 2600.0);
             CHECK(img.pixelColor(x, risen) != img.pixelColor(quiet, risen));
-            v.pianoMotion = ViewerStyle::Falling;
-            v.save();
+            l.motion = PianoLook::Falling;
+            PianoLooks::instance().set(l);
         }
         keysOut.simulate = wasSim;
         keysOut.sent.clear();
@@ -5492,9 +5571,9 @@ static void testUi(const QString& tmp) {
         sk.clear();
         CHECK(sk.active().isEmpty());
         {
-            ViewerStyle v = ViewerStyle::current();
-            v.keyHold = styleBefore.keyHold;
-            v.save();
+            PianoLook l = PianoLook::current();
+            l.keyHold = lookBefore.keyHold;
+            PianoLooks::instance().set(l);
         }
         {
             const PianoLayout L = PianoLayout::make(0, Notation::keyCount() - 1, 0, 700);
@@ -6645,34 +6724,29 @@ static void testSongQueue() {
 }
 
 static void testPianoKeyLight() {
-    section("piano key light: each theme's own, yours on both pianos, the Piano floater's own, kept visible, in theme files");
+    section("piano key light: each theme's own, yours on the Visual Viewer's piano, one of its own on the others, kept visible, in theme files");
     auto& th = Theme::instance();
     const QString themeBefore = th.currentId();
     const ViewerStyle styleBefore = ViewerStyle::current();
+    const PianoLook lookBefore = PianoLook::current();
     ViewerStyle vs = styleBefore;
     vs.keyLight = QColor();
-    vs.floaterKeyLight = QColor();
     vs.keyHighlight = ViewerStyle::HighlightColor;
     vs.save();
     const QHash<QString, QString> chosen = {{"midnight", "#6faef5"}, {"white", "#2f6fd6"}, {"onyx", "#8ca9d4"}};
     for (auto it = chosen.begin(); it != chosen.end(); ++it) {
         th.setTheme(it.key());
         CHECK(Theme::p().pianoKeys.name() == it.value());
-        CHECK(ViewerStyle::current().keyLightFor(false).name() == it.value() && ViewerStyle::current().keyLightFor(true).name() == it.value());
+        CHECK(ViewerStyle::current().keyLightOrTheme().name() == it.value());
     }
     for (const Palette& p : th.themes()) if (p.builtin()) CHECK(p.pianoKeys.isValid() && p.pianoKeys != p.accent);
     vs = ViewerStyle::current();
     vs.keyLight = QColor("#FF8800");
     vs.save();
-    CHECK(ViewerStyle::current().keyLightFor(false) == QColor("#FF8800") && ViewerStyle::current().keyLightFor(true) == QColor("#FF8800"));
+    CHECK(ViewerStyle::current().keyLightOrTheme() == QColor("#FF8800"));
     CHECK(onDisk("viewer/keyLight").toString() == "#ff8800" && ViewerStyle::load().keyLight == QColor("#FF8800"));
     th.setTheme("white");
-    CHECK(ViewerStyle::current().keyLightFor(false) == QColor("#FF8800"));
-    vs = ViewerStyle::current();
-    vs.floaterKeyLight = QColor("#22CC66");
-    vs.save();
-    CHECK(ViewerStyle::current().keyLightFor(true) == QColor("#22CC66") && ViewerStyle::current().keyLightFor(false) == QColor("#FF8800"));
-    CHECK(ViewerStyle::load().floaterKeyLight == QColor("#22CC66"));
+    CHECK(ViewerStyle::current().keyLightOrTheme() == QColor("#FF8800"));
     {
         QString err;
         Palette mine = *th.find("midnight");
@@ -6707,11 +6781,14 @@ static void testPianoKeyLight() {
         piano.show();
         wait(40);
         auto& sk = SoundingKeys::instance();
-        auto litAt = [&](QColor light, QColor floaterLight, QColor* rollPx, QColor* pianoPx, QColor* rollOff, QColor* pianoOff) {
+        auto litAt = [&](QColor light, QColor pianoLight, QColor* rollPx, QColor* pianoPx, QColor* rollOff, QColor* pianoOff) {
             ViewerStyle v = ViewerStyle::current();
             v.keyLight = light;
-            v.floaterKeyLight = floaterLight;
             v.save();
+            PianoLook l = PianoLook::current();
+            l.lightColors = PianoLook::OwnLight;
+            l.lightColor = pianoLight;
+            PianoLooks::instance().set(l);
             sk.clear();
             wait(20);
             const int pitch = Notation::pitchOf('t');
@@ -6736,8 +6813,8 @@ static void testPianoKeyLight() {
         CHECK(rOn != rOff && hueNear(rOn, QColor("#FF8800")));
         CHECK(pOn != pOff && hueNear(pOn, QColor("#22CC66")));
         litAt(QColor("#FF8800"), QColor(), &rOn, &pOn, &rOff, &pOff);
-        CHECK(hueNear(pOn, QColor("#FF8800")));
-        litAt(QColor("#FFFFFF"), QColor(), &rOn, &pOn, &rOff, &pOff);
+        CHECK(hueNear(pOn, Theme::p().pianoKeys));
+        litAt(QColor("#FFFFFF"), QColor("#FFFFFF"), &rOn, &pOn, &rOff, &pOff);
         auto apart = [](const QColor& a, const QColor& b) { return std::abs(a.lightness() - b.lightness()) + std::abs(a.red() - b.red()) >= 18; };
         CHECK(apart(pOn, pOff) && apart(rOn, rOff));
         if (!apart(pOn, pOff) || !apart(rOn, rOff))
@@ -6748,6 +6825,7 @@ static void testPianoKeyLight() {
         sender.sent.clear();
     }
     styleBefore.save();
+    PianoLooks::instance().set(lookBefore);
     th.setTheme(themeBefore);
 }
 
@@ -6817,7 +6895,38 @@ static void testKeyMap() {
     CHECK(!dlg.grab().isNull());
 }
 
+#ifdef Q_OS_WIN
+static LONG WINAPI tellCrash(EXCEPTION_POINTERS* e) {
+    std::fflush(stdout);
+    std::printf("\nCRASH %08lx in thread %lu\n", e->ExceptionRecord->ExceptionCode, GetCurrentThreadId());
+    CONTEXT c = *e->ContextRecord;
+    for (int i = 0; i < 60 && c.Rip; ++i) {
+        HMODULE module = nullptr;
+        char name[MAX_PATH] = "?";
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(c.Rip), &module);
+        if (module) GetModuleFileNameA(module, name, MAX_PATH);
+        const char* file = std::strrchr(name, '\\');
+        std::printf("  %s+%llx\n", file ? file + 1 : name, static_cast<unsigned long long>(c.Rip - reinterpret_cast<DWORD64>(module)));
+        DWORD64 base = 0;
+        const PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, nullptr);
+        if (!f) {
+            c.Rip = *reinterpret_cast<DWORD64*>(c.Rsp);
+            c.Rsp += 8;
+            continue;
+        }
+        void* data = nullptr;
+        DWORD64 frame = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, nullptr);
+    }
+    std::fflush(stdout);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
 int main(int argc, char* argv[]) {
+#ifdef Q_OS_WIN
+    SetUnhandledExceptionFilter(tellCrash);
+#endif
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc == 3 && qstrcmp(argv[1], "--updated-by") == 0) {
         Update::sayUp(QByteArray(argv[2]).toUInt());
@@ -7007,6 +7116,12 @@ int main(int argc, char* argv[]) {
     }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("listening")) {
         testListening(tmp.path());
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("accuracy")) {
+        testAccuracy();
+        testReadingAccuracy(tmp.path());
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }

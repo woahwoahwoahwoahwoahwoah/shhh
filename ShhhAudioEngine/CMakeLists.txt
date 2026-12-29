@@ -12,7 +12,7 @@ find_package(Threads REQUIRED)
 
 add_library(ShhhAudio STATIC src/audio.cpp src/midi.cpp src/dataset.cpp
   src/evaluation.cpp src/plot.cpp src/crf.cpp src/model.cpp src/training.cpp
-  src/weights.cpp src/layers.cpp src/initialize.cpp src/inference.cpp src/interval_kernel.cpp)
+  src/weights.cpp src/layers.cpp src/initialize.cpp src/inference.cpp src/listening.cpp src/interval_kernel.cpp)
 option(SHHH_ENABLE_AVX2 "Build the runtime-dispatched x86 AVX2 decoder" ON)
 if(SHHH_ENABLE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
   target_sources(ShhhAudio PRIVATE src/interval_avx2.cpp)

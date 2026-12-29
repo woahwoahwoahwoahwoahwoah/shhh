@@ -421,7 +421,8 @@ QWidget* CompactView::buildMidi() {
 void CompactView::refreshMore() {
     if (!isVisible()) return;
     const auto& prefs = Preferences::instance();
-    static const char* const modes[] = {"The pedal key follows the music and lifts at each chord", "The pedal stays down until playing stops"};
+    static const char* const modes[] = {"The pedal key follows the music and lifts at each chord", "The pedal stays down until playing stops",
+                                        "One press of the pedal key at the start, and one at the end"};
     m_sustain->setCheckedSilently(prefs.simulateSustain());
     m_sustainMore->setVisible(prefs.simulateSustain());
     m_sustainMode->setIndex(int(prefs.sustainMode()), false);

@@ -16,7 +16,7 @@ Solo piano works best. Dense chords, a lot of pedal, other instruments, voices a
 | | Shhh Audio Engine | Legacy |
 | --- | --- | --- |
 | Accuracy | Much better. The default | Good enough for a quick look |
-| Speed | A three-minute piece took a little over two minutes on a small two-core laptop. A faster PC needs less | About ten seconds for the same piece |
+| Speed | A three-minute piece takes a little over one minute on a small two-core laptop. A faster PC needs less | About ten seconds for the same piece |
 | Memory | About 1 GB while it runs | Little |
 | Hears | Start, end and force of every note, and the pedal | Start and end of every note, and roughly its force |
 | Based on | Transkun by Yujia Yan, a transformer network for piano, built into shhh | Basic Pitch by Spotify |
@@ -48,6 +48,6 @@ shhh also looks for the beat, so that bars start where you hear them. If it is w
 
 ## What becomes of it
 
-**Load** makes a sheet with the timing exactly as played and opens it in the Autoplayer. **Export** saves a MIDI file with a tempo map.
+**Load** makes a sheet with the timing exactly as played and opens it in the Autoplayer. Notes that start within 30 ms of each other become one chord, because nobody presses all keys at the same instant. Each of them still plays at its own time. **Export** saves a MIDI file with a tempo map.
 
 Recordings you have read stay on the page. shhh keeps the notes and the waveform but doesn't copy the recording itself. If you moved the file, **Locate recording…** finds it again.

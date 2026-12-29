@@ -39,6 +39,7 @@
 #include "core/library/SheetLibrary.h"
 #include "ui/viewer/FloatingViewer.h"
 #include "ui/components/ColorPicker.h"
+#include "ui/viewer/PianoPainter.h"
 #include "ui/viewer/ViewerStyle.h"
 
 #include <QCoreApplication>
@@ -1065,41 +1066,41 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     pianoWidth->setObjectName("pianoWidth");
     connect(pianoWidth, &ValueControl::valueChanged, this, [changeStyle](int v) { changeStyle([v](ViewerStyle& s) { s.pianoWidth = v; }); });
     piano->add(new SettingRow("Width", "How wide its keys are. The notes keep the rest of the view.", pianoWidth));
-    place("viewer", piano);
-
-    auto* keysGroup = new SettingsGroup("Piano keys");
-    m_anchors.insert("pianoKeys", keysGroup);
-    auto* openPiano = new Button("Open a Piano floater", "piano", Button::Secondary, true);
-    openPiano->setObjectName("openPianoFloater");
-    connect(openPiano, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("piano")); });
-    keysGroup->add(new SettingRow("Piano floater", "Notes falling onto a keyboard of all 61 keys, in a window of its own over your game. "
-                                  "Open as many as you like. They're also in the command palette, under Floaters.", openPiano));
-    auto* openVisualizer = new Button("Open the Piano Visualizer", "piano", Button::Secondary, true);
-    openVisualizer->setObjectName("openPianoVisualizer");
-    connect(openVisualizer, &QAbstractButton::clicked, this, [] { navigateTo("piano"); });
-    keysGroup->add(new SettingRow("Key styles, glow and motion", "The Piano Visualizer page has the rest: the key style (Realistic, Flat, Glass, "
-                                  "Neon, Minimal), colors of your own for the keys, the glow, how the notes fall and the keys move.", openVisualizer));
-    auto* keySize = new ValueControl(24, 140, vs.keyboardSize, 56, " px", 24, 140, 2);
-    keySize->setObjectName("keyboardSize");
-    connect(keySize, &ValueControl::valueChanged, this, [changeStyle](int v) { changeStyle([v](ViewerStyle& s) { s.keyboardSize = v; }); });
-    keysGroup->add(new SettingRow("Piano floater keys", "How tall its keys are at most (they take up to 45% of the window). The falling notes get the rest.", keySize));
-    auto* motion = new SegmentedControl(ViewerStyle::pianoMotionNames(), int(vs.pianoMotion));
-    motion->setObjectName("pianoMotion");
-    connect(motion, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.pianoMotion = ViewerStyle::PianoMotion(i); }); });
-    keysGroup->add(new SettingRow("Piano floater notes", "Falling: the coming notes fall onto their keys. Ascending: each key played rises from it "
-                                  "as a bar as long as it was held. Also in the floater's right-click menu.", motion));
-    auto* keyOpacity = new ValueControl(30, 100, vs.keyboardOpacity, 100, "%", 30, 100, 5);
-    keyOpacity->setObjectName("keyboardOpacity");
-    connect(keyOpacity, &ValueControl::valueChanged, this, [changeStyle](int v) { changeStyle([v](ViewerStyle& s) { s.keyboardOpacity = v; }); });
-    keysGroup->add(new SettingRow("Opacity", "Lower it to let the keys sit back.", keyOpacity));
     auto* keyColors = new SegmentedControl(ViewerStyle::keyColorNames(), int(vs.keyColors));
     keyColors->setObjectName("keyColors");
     connect(keyColors, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.keyColors = ViewerStyle::KeyColors(i); }); });
-    keysGroup->add(new SettingRow("Key colors", "Theme: keys in the theme's own light and dark · Classic: ivory and ebony.", keyColors));
+    piano->add(new SettingRow("Key colors", "Theme: keys in the theme's own light and dark · Classic: ivory and ebony · Dark: black all over.", keyColors));
+    auto keyColorEditor = [changeStyle](const char* name, QColor ViewerStyle::* field, bool black) {
+        auto* w = new QWidget;
+        auto* h = new QHBoxLayout(w);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(6);
+        auto* back = new Button("Theme", "undo", Button::Ghost, true);
+        back->setObjectName(QStringLiteral("%1Reset").arg(QLatin1String(name)));
+        back->setToolTip("Back to the color the theme gives it");
+        auto* swatch = new ColorSwatch;
+        swatch->setObjectName(name);
+        connect(swatch, &ColorSwatch::picked, w, [changeStyle, field](const QColor& c) { changeStyle([&](ViewerStyle& v) { v.*field = c; }); });
+        connect(back, &QAbstractButton::clicked, w, [changeStyle, field] { changeStyle([&](ViewerStyle& v) { v.*field = QColor(); }); });
+        auto sync = [swatch, back, field, black] {
+            const ViewerStyle& v = ViewerStyle::current();
+            const PianoKeys::Faces usual = PianoKeys::faces(v.keyColors);
+            swatch->setColor((v.*field).isValid() ? v.*field : black ? usual.black : usual.white);
+            back->setVisible((v.*field).isValid());
+        };
+        connect(&Bus::instance(), &Bus::viewerStyleChanged, w, sync);
+        connect(&Theme::instance(), &Theme::changed, w, sync);
+        h->addWidget(back);
+        h->addWidget(swatch);
+        sync();
+        return w;
+    };
+    piano->add(new SettingRow("White keys", "A color of your own for the white keys.", keyColorEditor("viewerWhiteKeys", &ViewerStyle::whiteKeyColor, false)));
+    piano->add(new SettingRow("Black keys", "A color of your own for the black keys.", keyColorEditor("viewerBlackKeys", &ViewerStyle::blackKeyColor, true)));
     auto* keyLit = new SegmentedControl(ViewerStyle::keyHighlightNames(), int(vs.keyHighlight));
     keyLit->setObjectName("keyHighlight");
     connect(keyLit, &SegmentedControl::changed, this, [changeStyle](int i) { changeStyle([i](ViewerStyle& v) { v.keyHighlight = ViewerStyle::KeyHighlight(i); }); });
-    keysGroup->add(new SettingRow("Sounding keys", "Lit in the key light (below), or in the color of their note: notes, "
+    piano->add(new SettingRow("Sounding keys", "Lit in the key light (below), or in the color of their note: notes, "
                                   "chord notes and run notes each in their syntax color.", keyLit));
     auto keyLightEditor = [this, changeStyle](const char* name, QColor ViewerStyle::* field, std::function<QColor()> shown) {
         auto* w = new QWidget;
@@ -1141,35 +1142,13 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         sync();
         return w;
     };
-    keysGroup->add(new SettingRow("Key light", "The light on a sounding key, on both pianos. Theme: the theme's own (each theme has one, and "
-                                  "the Theme editor changes it). It's kept visible on white and black keys alike.",
-                                  keyLightEditor("viewerKeyLight", &ViewerStyle::keyLight, [] { return ViewerStyle::current().keyLightFor(false); })));
-    {
-        auto* own = new Toggle(vs.floaterKeyLight.isValid());
-        own->setObjectName("pianoFloaterOwnLight");
-        auto* ownColor = keyLightEditor("viewerFloaterKeyLight", &ViewerStyle::floaterKeyLight,
-                                        [] { return ViewerStyle::current().keyLightFor(true); });
-        if (auto* back = ownColor->findChild<QAbstractButton*>("viewerFloaterKeyLightReset")) back->hide();
-        auto* w = new QWidget;
-        auto* h = new QHBoxLayout(w);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(10);
-        h->addWidget(ownColor);
-        h->addWidget(own);
-        auto syncOwn = [own, ownColor] {
-            const bool on = ViewerStyle::current().floaterKeyLight.isValid();
-            own->setCheckedSilently(on);
-            ownColor->setEnabled(on);
-            if (auto* back = ownColor->findChild<QAbstractButton*>("viewerFloaterKeyLightReset")) back->hide();
-        };
-        connect(own, &QAbstractButton::toggled, w, [changeStyle](bool on) {
-            changeStyle([on](ViewerStyle& v) { v.floaterKeyLight = on ? v.keyLightFor(false) : QColor(); });
-        });
-        connect(&Bus::instance(), &Bus::viewerStyleChanged, w, syncOwn);
-        syncOwn();
-        keysGroup->add(new SettingRow("Piano floater's own light", "Off: the Piano floater lights its keys in the key light above, like the "
-                                      "Visual Viewer's piano. On: in a color of its own.", w));
-    }
+    piano->add(new SettingRow("Key light", "The light on a sounding key. Theme: the theme's own (each theme has one, and "
+                              "the Theme editor changes it). It's kept visible on white and black keys alike.",
+                              keyLightEditor("viewerKeyLight", &ViewerStyle::keyLight, [] { return ViewerStyle::current().keyLightOrTheme(); })));
+    auto* keyOpacity = new ValueControl(30, 100, vs.keyboardOpacity, 100, "%", 30, 100, 5);
+    keyOpacity->setObjectName("keyboardOpacity");
+    connect(keyOpacity, &ValueControl::valueChanged, this, [changeStyle](int v) { changeStyle([v](ViewerStyle& s) { s.keyboardOpacity = v; }); });
+    piano->add(new SettingRow("Opacity", "Lower it to let the keys sit back.", keyOpacity));
     auto* keyLabels = new Dropdown(ViewerStyle::keyLabelNames(), ViewerStyle::keyLabelNames()[int(vs.keyLabels)], "font");
     keyLabels->setObjectName("keyLabels");
     keyLabels->setDescriptions({"No labels on the keys.", "The note (C4) and, set apart, the key that plays it (t).",
@@ -1177,8 +1156,22 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     connect(keyLabels, &Dropdown::changed, this, [keyLabels, changeStyle] {
         changeStyle([&](ViewerStyle& v) { v.keyLabels = ViewerStyle::KeyLabels(std::max(0, keyLabels->currentIndex())); });
     });
-    keysGroup->add(new SettingRow("Labels", "What the keys are labelled with, on both pianos (only where there's room).", keyLabels));
-    place("viewer", keysGroup);
+    piano->add(new SettingRow("Labels", "What the keys are labelled with (only where there's room).", keyLabels));
+    place("viewer", piano);
+
+    auto* pianos = new SettingsGroup("Piano Visualizer and Piano floaters");
+    m_anchors.insert("pianoKeys", pianos);
+    auto* openLook = new Button("Open Look", "faders", Button::Secondary, true);
+    openLook->setObjectName("openPianoVisualizer");
+    connect(openLook, &QAbstractButton::clicked, this, [] { emit Bus::instance().openPianoLook(); });
+    pianos->add(new SettingRow("Look", "Three styles (Matching Colors, Night and Letters on Notes), each with its own colors, light, labels and keys. "
+                               "Look on the Piano Visualizer page has them all, and the Piano floaters follow it.", openLook));
+    auto* openPiano = new Button("Open a Piano floater", "piano", Button::Secondary, true);
+    openPiano->setObjectName("openPianoFloater");
+    connect(openPiano, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("piano")); });
+    pianos->add(new SettingRow("Piano floater", "Notes falling onto a keyboard of all 61 keys, in a window of its own over your game. "
+                               "Open as many as you like. Each one's ⋯ menu can give it a style of its own.", openPiano));
+    place("viewer", pianos);
 
     auto* floating = new SettingsGroup("Visual Viewer floater");
     m_anchors.insert("floating", floating);
@@ -1528,7 +1521,7 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         auto* midiRow = new QWidget;
         midiRow->setObjectName("settingsMidiRow");
         auto* mv = new QVBoxLayout(midiRow);
-        mv->setContentsMargins(0, 8, 0, 8);
+        mv->setContentsMargins(20, 16, 20, 16);
         mv->setSpacing(6);
         mv->addWidget(makeLabel("MIDI devices", 13, QFont::Medium, "1"));
         mv->addWidget(makeLabel("A MIDI output gets every note shhh plays, and no keys are pressed while one is connected. With Bridge MIDI "

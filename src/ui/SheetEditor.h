@@ -46,6 +46,7 @@ public:
     void setViewer(bool viewer);
     void setNumbers(bool on);
     void setCurrentSpan(int start, int length);
+    void setCurrentColor(const QColor& c) { m_currentColor = c; applySelections(); }
     void setPlayedUntil(int end);
     void setOctaveMarks(const QVector<QPair<int, int>>& marks);
     const QVector<QPair<int, int>>& octaveMarks() const { return m_octaveMarks; }
@@ -87,6 +88,7 @@ private:
     bool m_numbers = true;
     SheetHighlighter* m_highlighter;
     QList<QTextEdit::ExtraSelection> m_issues;
+    QColor m_currentColor;
     int m_spanStart = -1, m_spanLength = 0;
     OctaveMarks::Context m_marksContext;
     QElapsedTimer m_playedAt;

@@ -343,7 +343,7 @@ static void testImprovementUi(const QString& tmp) {
                   && star && rectIn(star).left() > rectIn(edit).right() && rectIn(star).left() - rectIn(edit).right() <= 16
                   && rectIn(copy).left() > rectIn(star).right() && rectIn(copy).left() - rectIn(star).right() <= 16);
             auto* timeline = window.findChild<QWidget*>("timeline");
-            CHECK(timeline && std::abs(rectIn(copy).right() - rectIn(timeline).right()) <= 2);
+            CHECK(timeline && timeline->isVisible() && rectIn(copy).right() <= rectIn(timeline).right() && rectIn(timeline).bottom() < rectIn(window.findChild<QWidget*>("autoplayerControls")).top());
             auto* card = window.findChild<QWidget*>("playerBox");
             CHECK(card != nullptr);
             if (!card) return;

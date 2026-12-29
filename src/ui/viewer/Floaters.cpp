@@ -4,7 +4,6 @@
 #include "ListeningFloater.h"
 #include "FloatingViewer.h"
 #include "PianoKeyboard.h"
-#include "ViewerStyle.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Collections.h"
@@ -508,11 +507,19 @@ void buildLibrary(FloaterWindow* w, QVBoxLayout* body) {
 }
 
 void buildPiano(FloaterWindow* w, QVBoxLayout* body) {
-    Q_UNUSED(w);
     auto* piano = new PianoKeyboard;
     piano->setObjectName("floaterPiano");
     piano->setFill(true);
+    QSettings& s = Paths::settings();
+    piano->setStyleChoice(PianoLook::styleFrom(s.value(key(w->instanceId(), "pianoStyle"), s.value(QStringLiteral("piano/floaterStyle"))).toString()));
     body->addWidget(piano, 1);
+}
+
+void pickPianoStyle(FloaterWindow* w, PianoKeyboard* piano, int style) {
+    const QString kept = style < 0 ? QStringLiteral("same") : PianoLook::styleKey(style);
+    Paths::settings().setValue(key(w->instanceId(), "pianoStyle"), kept);
+    Paths::settings().setValue(QStringLiteral("piano/floaterStyle"), kept);
+    piano->setStyleChoice(style);
 }
 
 void buildCollections(FloaterWindow* w, QVBoxLayout* body) {
@@ -897,21 +904,28 @@ void FloaterWindow::showMenu(const QPoint& globalPos) {
         capture->setToolTip(CaptureExclusion::unsupportedReason());
     }
     if (m_hideCapture && !m_captureNote.isEmpty()) m.addCaption(m_captureNote);
-    if (m_kind.id == QLatin1String("piano")) {
+    if (auto* piano = findChild<PianoKeyboard*>(QStringLiteral("floaterPiano"))) {
+        auto* style = new Menu(&m);
+        style->setTitle("Style");
+        style->add("Same as the Piano Visualizer", piano->styleChoice() < 0 ? "check" : QString(), {}, [this, piano] { pickPianoStyle(this, piano, -1); }, false, true);
+        style->addSeparator();
+        const QStringList styles = PianoLook::styleNames();
+        for (int i = 0; i < styles.size(); ++i)
+            style->add(styles[i], piano->styleChoice() == i ? "check" : QString(), {}, [this, piano, i] { pickPianoStyle(this, piano, i); }, false, true);
+        m.addMenu(style);
         auto* motion = new Menu(&m);
-        motion->setTitle("Notes");
-        const ViewerStyle::PianoMotion now = ViewerStyle::current().pianoMotion;
-        const QStringList names = ViewerStyle::pianoMotionNames();
+        motion->setTitle("Direction");
+        const QStringList names{QStringLiteral("Notes fall down"), QStringLiteral("Notes rise up")};
         for (int i = 0; i < names.size(); ++i)
-            motion->add(names[i], int(now) == i ? "check" : QString(), {}, [i] {
-                ViewerStyle v = ViewerStyle::current();
-                v.pianoMotion = ViewerStyle::PianoMotion(i);
-                v.save();
+            motion->add(names[i], piano->look().motion == i ? "check" : QString(), {}, [piano, i] {
+                PianoLook l = piano->look();
+                l.motion = i;
+                PianoLooks::instance().set(l);
             }, false, true);
         m.addMenu(motion);
-        m.add("Key style, glow and motion…", "piano", {}, [] {
+        m.add("Look…", "faders", {}, [] {
             emit Bus::instance().showMainWindow();
-            navigateTo("piano");
+            emit Bus::instance().openPianoLook();
         });
     }
     if (m_kind.options) {

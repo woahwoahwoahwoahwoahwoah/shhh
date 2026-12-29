@@ -1085,7 +1085,7 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.8.0" && Guide::changelog().at(1).version == "0.7.2" && !Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.8.3" && Guide::changelog().at(1).version == "0.8.0" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
     CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
           && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());

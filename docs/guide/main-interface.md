@@ -29,10 +29,10 @@ From left to right you find the search field, the **Update** button when a new v
 
 ## The Autoplayer
 
-The player is on the left: the mode, Start, Pause and Stop, a timeline and the sheet. The sheet has two views.
+The name of the sheet is at the top, with what the Autoplayer is doing and its keys below it. The sheet is on the left, and it has two views. The timeline, your place in the sheet, its playing time, Start, Pause and the loop stay at the bottom of the page.
 
-- **Partial** shows the notes around the one you are on.
-- **Full** shows the whole sheet. Notes that were played fade out. Drag the lower edge to make it taller or shorter. Double-click the edge to get the usual height back.
+- **Partial** shows the notes around the one you are on in a single row. Tick **Large note** to see the next note large above it.
+- **Full** shows the whole sheet. Notes that were played fade out. It fills the page. Drag the lower edge to make it taller or shorter. Double-click the edge to fill the page again.
 
 A click on any note makes it the next one to play. The click itself plays nothing.
 
@@ -48,7 +48,7 @@ On the right is the **Session** box with five tabs:
 | **Sheet** | The loaded sheet, the queue and presets |
 | **Target** | Where the notes go, and Auto Resume |
 
-**Layout** at the top of the page puts the Session box beside the player or below it. **Focus** (`F11`) hides everything but the sheet and the player.
+**Side by side** and **Standard** at the top right put the Session box beside the player or below it. Partial starts with Standard and Full with Side by side, and each view remembers its own. **Focus** (`F11`) hides everything but the sheet and the player.
 
 ## Control Panel
 

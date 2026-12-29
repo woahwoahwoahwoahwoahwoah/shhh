@@ -54,8 +54,8 @@ QString sustainWarning() {
     const quint32 vk = p.pedalKey();
     QStringList text;
     if (!vk) text << QStringLiteral("No pedal key, so only a MIDI output sustains.");
-    if (Autoplayer::instance().natural() && p.sustainMode() != Preferences::SustainMode::Always)
-        text << QStringLiteral("In Natural Mode only Always applies, since you play the notes.");
+    if (Autoplayer::instance().natural() && p.sustainMode() == Preferences::SustainMode::Pedal)
+        text << QStringLiteral("In Natural Mode only Always and Toggle apply, since you play the notes.");
     for (int a = 0; a < Preferences::kActionCount && vk; ++a)
         if (p.isBound(Preferences::Action(a), vk)) {
             text << QStringLiteral("%1 is also your %2 key: choose another pedal key.").arg(Keys::name(vk), Preferences::actionName(Preferences::Action(a)));
@@ -82,19 +82,11 @@ public:
 }
 
 SessionBox::SessionBox(bool floating, QWidget* parent)
-    : Card(floating ? QMargins(0, 0, 0, 0) : QMargins(1, 1, 1, 1), false, 0, parent), m_floating(floating) {
+    : Card(QMargins(0, 0, 0, 0), false, 0, parent), m_floating(floating) {
     auto* session = this;
     const auto& prefs = Preferences::instance();
     s_boxes << this;
     setObjectName(floating ? QStringLiteral("floatingSessionBox") : QStringLiteral("sessionBox"));
-    if (!floating) {
-        QHBoxLayout* head = addHead("Session", FieldGroup::kSide + 1);
-        head->addStretch(1);
-        auto* pop = new IconButton("window", "Open the Session box in its own floating window, over your game", 26, 14);
-        pop->setObjectName("sessionFloat");
-        connect(pop, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("session")); });
-        head->addWidget(pop, 0, Qt::AlignVCenter);
-    }
     m_tabs = new TabBar({"Playing", "Sound", "MIDI", "Sheet", "Target"}, 0);
     m_tabs->setObjectName("sessionTabs");
     m_tabs->setFill(true);
@@ -104,14 +96,24 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
                      "The sheet to play, the queue and your presets",
                      "Which window the notes go to"});
     connect(m_tabs, &TabBar::changed, this, [this](int i) { showTab(i, true); });
-    session->body()->addWidget(m_tabs);
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(0, 0, 0, 0);
+    top->setSpacing(6);
+    top->addWidget(m_tabs, 1);
+    if (!floating) {
+        auto* pop = new IconButton("window", "Open the Session box in its own floating window, over your game", 26, 14);
+        pop->setObjectName("sessionFloat");
+        connect(pop, &QAbstractButton::clicked, this, [] { FloaterManager::instance().open(QStringLiteral("session")); });
+        top->addWidget(pop, 0, Qt::AlignVCenter);
+    }
+    session->body()->addLayout(top);
     m_pages = new QStackedWidget;
     m_pages->setObjectName("sessionPages");
-    auto tabPage = [this](const char* name) {
+    auto tabPage = [this, floating](const char* name) {
         auto* w = new QWidget;
         w->setObjectName(QString::fromLatin1(name));
         auto* v = new QVBoxLayout(w);
-        v->setContentsMargins(0, 0, 0, 0);
+        v->setContentsMargins(0, 0, floating ? 0 : kGutter, 0);
         v->setSpacing(0);
         m_pages->addWidget(new TabScroll(w));
         return v;
@@ -124,9 +126,10 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     session->body()->addWidget(m_pages, 1);
     for (int i = 0; i < m_pages->count(); ++i)
         if (auto* area = qobject_cast<QScrollArea*>(m_pages->widget(i))) new OverlayScrollBar(area, this);
-    auto group = [](QVBoxLayout* box, const char* name, const QString& title, const QString& icon, const QString& subtitle = {}) {
+    auto group = [floating](QVBoxLayout* box, const char* name, const QString& title, const QString& icon, const QString& subtitle = {}) {
         auto* g = new FieldGroup(title, icon, subtitle);
         g->setObjectName(QString::fromLatin1(name));
+        if (!floating) g->setPlain(box->count() == 0);
         box->addWidget(g);
         return g;
     };
@@ -326,14 +329,16 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_sustainMode->setAccessibleName("Sustain mode");
     m_sustainMode->setDescriptions({QStringLiteral("Holds the pedal key while the music rings, lifts it for a moment at each chord so they don't blur, "
                                                    "and lets go after the cutoff of silence."),
-                                    QStringLiteral("Holds the pedal key from the first note to the end, and lets go when playing pauses, stops or ends.")});
+                                    QStringLiteral("Holds the pedal key from the first note to the end, and lets go when playing pauses, stops or ends."),
+                                    QStringLiteral("For games where one press of the pedal key turns sustain on and the next one turns it off. Presses it once at the "
+                                                   "first note, and once more when playing pauses, stops or ends. Start with sustain off in the game.")});
     connect(m_sustainMode, &Dropdown::changed, this, [this] {
         const int i = m_sustainMode->currentIndex();
         if (i < 0) return;
         Preferences::instance().setSustainMode(Preferences::SustainMode(i));
         toast(QStringLiteral("Sustain: %1").arg(m_sustainMode->current()), "waveform");
     });
-    m_sustainMode->setToolTip("Pedal or Always: open the list to read what each one does");
+    m_sustainMode->setToolTip("Pedal, Always or Toggle: open the list to read what each one does");
     sustainGroup->addRow("Simulate Sustain", "Notes ring on, like a held piano pedal", together({m_sustainMode, m_sustain}, 10),
                          "Holds your game's pedal key down while it's the window in front, or sustains on the MIDI output when one is connected. "
                          "Nothing is left held when playing pauses, stops or ends.");
@@ -502,9 +507,13 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     session->body()->addWidget(new Divider);
     m_restartNote = makeLabel("", 11, QFont::Normal, "3", true);
     m_restartNote->setObjectName("sessionKeyNote");
-    m_restartNote->setContentsMargins(FieldGroup::kSide, 8, FieldGroup::kSide, 9);
+    if (floating) m_restartNote->setContentsMargins(FieldGroup::kSide, 8, FieldGroup::kSide, 9);
+    else m_restartNote->setContentsMargins(0, 8, 0, 0);
     session->body()->addWidget(m_restartNote);
-    if (!floating) setFixedHeight(kHeight);
+    if (!floating) {
+        setFixedHeight(kHeight);
+        for (SegmentedControl* s : {m_pressMode, m_timingMode, m_mode}) s->setBare(true);
+    }
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, [this] { refresh(); });
     connect(&ap, &Autoplayer::sheetChanged, this, [this] { refresh(); });
@@ -530,9 +539,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
 
 SessionBox::~SessionBox() { s_boxes.removeAll(QPointer<SessionBox>(this)); }
 
-void SessionBox::paintEvent(QPaintEvent* e) {
-    if (!m_floating) Card::paintEvent(e);
-}
+void SessionBox::paintEvent(QPaintEvent*) {}
 
 QList<SessionBox*> SessionBox::all() {
     QList<SessionBox*> out;

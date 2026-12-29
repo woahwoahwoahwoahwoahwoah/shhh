@@ -73,7 +73,7 @@ How many settings are shown (Basic, Advanced, Expert) and whether the original t
 
 ## Visual Viewer
 
-Note colors, density, the waveform, the piano beside the notes, the look of the piano keys, and everything about [floaters](floaters.md).
+Note colors, density, the waveform, the piano beside the notes, and everything about [floaters](floaters.md). The look of the falling notes is on the Piano Visualizer page, under [Look](visual-viewer.md#look).
 
 ## Sheet Editing
 

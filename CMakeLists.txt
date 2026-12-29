@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(shhh VERSION 0.8.0 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
+project(shhh VERSION 0.8.3 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,7 +23,7 @@ set(SHHH_AI "${CMAKE_SOURCE_DIR}/ShhhAudioEngine")
 add_library(shhh_audio_engine STATIC ${SHHH_TENSOR_SOURCES}
     ${SHHH_AI}/src/audio.cpp ${SHHH_AI}/src/crf.cpp ${SHHH_AI}/src/evaluation.cpp ${SHHH_AI}/src/inference.cpp
     ${SHHH_AI}/src/initialize.cpp ${SHHH_AI}/src/interval_avx2.cpp ${SHHH_AI}/src/interval_kernel.cpp
-    ${SHHH_AI}/src/layers.cpp ${SHHH_AI}/src/midi.cpp ${SHHH_AI}/src/model.cpp ${SHHH_AI}/src/weights.cpp)
+    ${SHHH_AI}/src/layers.cpp ${SHHH_AI}/src/listening.cpp ${SHHH_AI}/src/midi.cpp ${SHHH_AI}/src/model.cpp ${SHHH_AI}/src/weights.cpp)
 set_target_properties(shhh_audio_engine PROPERTIES AUTOMOC OFF)
 target_include_directories(shhh_audio_engine PUBLIC "${SHHH_AI}/include" src/core/tensor)
 target_include_directories(shhh_audio_engine SYSTEM PRIVATE "${SHHH_AI}/third_party")

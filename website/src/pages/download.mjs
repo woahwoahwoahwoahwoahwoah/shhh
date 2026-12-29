@@ -7,6 +7,7 @@ const [intro, ...lists] = notes.html.split(/(?=<h2 )/)
 const paragraphs = intro.match(/<p>.*?<\/p>/gs)
 
 const earlier = [
+  ['0.8.0', 'December 27, 2026', 'Updates that install themselves, a Listening floater and MuseScore scores'],
   ['0.7.2', 'December 23, 2026', 'A switch for velocity, and floaters that open smoothly'],
   ['0.7.0', 'December 22, 2026', 'The compact window, sustain modes and velocity curves'],
   ['0.6.5', 'December 20, 2026', 'The Sheet Library as a floater over the game'],
@@ -38,7 +39,7 @@ export const page = {
 <li><h3>Start</h3><p>Open <code>shhh.exe</code>. If Windows says it protected your PC, choose More info and Run anyway. The program isn't signed with a paid certificate.</p></li>
 <li><h3>First start</h3><p>The first start reads the community's sheet boards, which takes a few minutes. After that, shhh opens at once and works offline.</p></li>
 <li><h3>Play</h3><p>Search the Sheet Library, press Play, then Start, and click into your game.</p></li></ol>
-<p>From now on shhh updates itself when you agree. If you come from 0.7.2 or earlier, download this version once by hand. Your sheets and settings are kept, because they live outside the program's folder.</p>
+<p>shhh updates itself when you agree. If you come from 0.7.2 or earlier, download this version once by hand. Your sheets and settings are kept, because they live outside the program's folder.</p>
 <p><a class="arrow" href="~/docs/installation/">Requirements and details ${icon('next')}</a></p></div></section>
 
 <section class="page grid piece-of notes" id="notes"><h2>What's new in ${site.version}</h2><div class="prose">

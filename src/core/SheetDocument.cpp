@@ -203,6 +203,7 @@ const DocState& SheetDocument::state() const {
     s.text = ap.text();
     const QString id = sheetId();
     if (const SheetEntry* e = id.isEmpty() ? nullptr : SheetStore::instance().find(id)) s.timing = e->timing;
+    else s.timing = ap.draftTiming();
     s.state = SheetStateStore::instance().get(ap.sheetId());
     s.manual = storedProfile(s.state.manualDelays);
     s.automatic = storedProfile(s.state.autoDelays);

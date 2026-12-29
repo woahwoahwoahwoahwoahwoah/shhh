@@ -44,12 +44,27 @@ The panel also has a summary of the sheet: its range, how many chords and runs i
 
 ## Piano Visualizer
 
-![The Piano Visualizer: notes falling onto a labeled keyboard, with the sounding keys lit](../screenshots/piano-visualizer.webp)
+![The Piano Visualizer: notes falling onto a piano, each key lit in the color of its note](../screenshots/piano-visualizer.webp)
 
 The **Piano Visualizer** is a page of its own. It shows a keyboard with notes falling onto it, or rising from it as they are played.
 
-- **Preview** plays the sheet only here, at the tempo you set and without pressing any keys. **Sound** lets you hear it through Windows' own synthesizer.
-- The keys can look **Realistic**, **Flat**, **Glass**, **Neon** or **Minimal**. Colors, glow, speed and labels can be changed as well.
+- **Start** plays the sheet in your game, as the Autoplayer does. While it plays, **Pause** at the top right only stops the picture. Your game keeps playing, and **Play** shows the music again where it is now.
+- When nothing is playing, **Play** plays the sheet only on this piano, not in your game. Tick **Sound** beside it to hear the notes through Windows' own synthesizer.
+- **Floater** opens the same piano in a small window over your game.
 - When a sheet has notes beyond the 61 keys, the keyboard grows to show them.
 
-The same piano is available as a [floater](floaters.md) over your game.
+### Look
+
+**Look**, beside Pause, has three styles:
+
+| Style | What it is like |
+| --- | --- |
+| **Matching Colors** | A familiar piano. Each key lights up in the color of its note, with a soft beam of light above it |
+| **Night** | Dark keys, slim glowing notes, a bright line where they land and a few small sparks |
+| **Letters on Notes** | Every note shows the key to press, so you can read ahead |
+
+![The same moment in all three styles: Matching Colors, Night and Letters on Notes](../screenshots/piano-styles.webp)
+
+Each style keeps its own settings: the notes, the letters, the lights and the keys, which can be **Realistic**, **Flat**, **Glass**, **Neon** or **Minimal**. Changing one style leaves the other two alone, and **Reset to Defaults** only resets the one you are looking at.
+
+The Piano [floater](floaters.md) looks like the page, unless you choose another **Style** in its ⋯ menu.

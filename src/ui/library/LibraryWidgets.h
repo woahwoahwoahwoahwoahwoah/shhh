@@ -37,6 +37,7 @@ bool chooseSheetsFolder(QWidget* parent);
 bool resetSheetsFolder(QWidget* parent);
 
 bool loadIntoAutoplayer(const QString& id, QWidget* parent, bool go = true);
+bool loadUnsavedIntoAutoplayer(const QString& name, const QString& text, const QJsonObject& timing, QWidget* parent);
 void noteCardImport(const QString& card, const QString& sheet, const QString& url);
 void playCard(const QString& card, QWidget* parent, const std::function<void()>& loaded = {});
 void importMidiFile(const QString& path, QWidget* parent, const std::function<QString(MidiImportDialog&)>& run = {});

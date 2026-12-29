@@ -1,6 +1,7 @@
 #include "Reading.h"
 #include "AudioMidi.h"
 #include "Decoder.h"
+#include "core/FullSpeed.h"
 #include "core/Midi.h"
 #include "core/transcribe/Store.h"
 
@@ -146,7 +147,10 @@ bool Reading::begin(const QString& path, const Settings& settings, QString* erro
     m_running = true;
     m_elapsed = 0;
     m_clock.start();
-    m_thread = QThread::create([this] { work(); });
+    m_thread = QThread::create([this] {
+        const FullSpeed fast;
+        work();
+    });
     m_thread->setObjectName(m_threadName);
     connect(m_thread, &QThread::finished, this, &Reading::complete, Qt::QueuedConnection);
     m_thread->start(QThread::LowPriority);

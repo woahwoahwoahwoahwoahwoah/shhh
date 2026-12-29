@@ -60,25 +60,11 @@ protected:
         const bool iconOnly = width() < 96;
         Icons::draw(p, "search", mix(t.text3, t.text2, m_hover), iconOnly ? (width() - 16) / 2.0 : 11, (height() - 16) / 2.0, 16);
         if (iconOnly) return;
-        const bool keys = width() >= 250;
         p.setFont(uiFont(13));
         p.setPen(t.text3);
-        const QRectF words(36, 0, width() - (keys ? 100 : 46), height());
+        const QRectF words(36, 0, width() - 46, height());
         const QString full = QStringLiteral("Search or run a command…");
         p.drawText(words, Qt::AlignVCenter, QFontMetrics(p.font()).horizontalAdvance(full) <= words.width() ? full : QStringLiteral("Search"));
-        if (!keys) return;
-        const QFont kf = uiFont(11, QFont::Medium);
-        p.setFont(kf);
-        const QString k1 = "Ctrl", k2 = "K";
-        const int w1 = QFontMetrics(kf).horizontalAdvance(k1) + 12, w2 = QFontMetrics(kf).horizontalAdvance(k2) + 12;
-        double x = width() - 8 - w2;
-        for (const auto& [k, w] : {std::pair{k2, w2}, std::pair{k1, w1}}) {
-            const QRectF cap(x, (height() - 20) / 2.0, w, 20);
-            keyCap(p, cap.adjusted(0.5, 0.5, -0.5, -0.5));
-            p.setPen(t.text2);
-            p.drawText(cap.adjusted(0, 0, 0, -2), Qt::AlignCenter, k);
-            x -= w1 + 4;
-        }
     }
 };
 

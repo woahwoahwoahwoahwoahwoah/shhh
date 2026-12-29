@@ -15,7 +15,10 @@ QString clockText(double seconds) {
 
 QString timeLeft(double elapsed, double part) {
     if (part < 0.02 || elapsed < 3 || part >= 1) return {};
-    const double left = elapsed * (1 - part) / part;
+    return leftText(elapsed * (1 - part) / part);
+}
+
+QString leftText(double left) {
     if (left < 10) return QStringLiteral("a few seconds left");
     if (left < 55) return QStringLiteral("about %1 s left").arg(int(std::ceil(left / 10)) * 10);
     if (left < 3600) return QStringLiteral("about %1 min left").arg(int(std::ceil(left / 60)));
@@ -69,7 +72,7 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
     const auto show = [&] {
         if (!m_watcher.wants || !m_watcher.wants()) return;
         Heard heard;
-        if (m_advanced) heard.notes = m_advanced->soFar();
+        if (m_advanced) m_advanced->take(&heard.notes, nullptr);
         Activations so = out->activations;
         so.frames = int(so.note.size() / kKeys);
         m_watcher.show(heard, so);
@@ -82,6 +85,10 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
                 const qint64 at = start + s;
                 dst[s] = at >= 0 && at < qint64(pending.size()) ? pending[size_t(at)] : 0.f;
             }
+            if (!m_advanced) continue;
+            float loudest = 0;
+            for (int s = 0; s < NoteModel::kWindow; ++s) loudest = std::max(loudest, std::abs(dst[s]));
+            if (const float by = NoteModel::raise(loudest); by > 1) for (int s = 0; s < NoteModel::kWindow; ++s) dst[s] *= by;
         }
         if (!m_model->run(batch.data(), count, noteOut.data(), onsetOut.data(), &problem)) return false;
         const qsizetype add = qsizetype(count) * NoteModel::kUsable * kKeys;
@@ -175,7 +182,10 @@ bool Ears::listen(const QString& path, Hearing* out, QString* error, const std::
         noteBytes.truncate(qsizetype(needed) * kKeys);
         onsetBytes.truncate(qsizetype(needed) * kKeys);
     }
-    if (m_advanced && !m_advanced->finish(&out->advanced.notes, &out->advanced.pedals, error)) return false;
+    if (m_advanced) {
+        if (!m_advanced->finish(error)) return false;
+        m_advanced->take(&out->advanced.notes, &out->advanced.pedals);
+    }
     if (progress) progress(out->seconds, out->seconds);
     return !m_cancel->load();
 }

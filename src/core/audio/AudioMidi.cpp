@@ -198,7 +198,7 @@ Transcribe::SheetConversion toSheet(const Transcription& t, const Record& r, con
     o.followBeat = s.followBeat;
     o.title = nameFor(r);
     return Transcribe::sheetFromMidi(toMidi(t, o), r.sourceName.isEmpty() ? QStringLiteral("recording") : r.sourceName, nameFor(r),
-                                     s.foldOutOfRange, s.transpose, replaceSheetId, s.brackets, s.keys);
+                                     s.foldOutOfRange, s.transpose, replaceSheetId, s.brackets, s.keys, s.togetherMs);
 }
 
 Midi::Conversion written(const Transcription& t, const Record& r, const Settings& s) {
@@ -214,6 +214,7 @@ Midi::Conversion written(const Transcription& t, const Record& r, const Settings
     mo.keys = s.keys;
     mo.transpose = s.transpose;
     mo.brackets = s.brackets;
+    mo.chordToleranceMs = s.togetherMs;
     return Midi::convert(f, mo, r.sourceName);
 }
 

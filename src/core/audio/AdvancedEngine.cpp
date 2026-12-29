@@ -46,11 +46,23 @@ template <typename Work> bool guarded(const std::atomic_bool* cancel, QString* e
 
 struct AdvancedEngine::State {
     at::Session session;
-    std::unique_ptr<ShhhAudioEngine::Transcriber> ears;
-    qint64 frames = 0;
-    double lookahead = 0;
-    bool finished = false;
+    std::unique_ptr<ShhhAudioEngine::Listener> ears;
+    std::vector<float> sound;
+    int channels = 0;
+    qint64 first = 0, frames = 0, done = 0;
     explicit State(const std::atomic_bool* cancel) : session(cancel) {}
+
+    std::vector<float> windowUntil(qint64 to) const {
+        const qint64 width = ears->window(), from = to - width, a = std::max(from, first), b = std::min(to, frames);
+        std::vector<float> window(size_t(width * channels), 0.f);
+        if (a < b) std::copy(sound.begin() + (a - first) * channels, sound.begin() + (b - first) * channels, window.begin() + (a - from) * channels);
+        return window;
+    }
+    void forget(qint64 before) {
+        if (before <= first) return;
+        sound.erase(sound.begin(), sound.begin() + (before - first) * channels);
+        first = before;
+    }
 };
 
 AdvancedEngine::AdvancedEngine(const std::atomic_bool* cancel) : m_cancel(cancel) {}
@@ -81,6 +93,7 @@ bool AdvancedEngine::locate(QString* shapePath, QString* weightsPath, QString* w
 bool AdvancedEngine::quick() { return at::Session::fast(); }
 
 bool AdvancedEngine::load(QString* error) {
+    constexpr float kHunch = 0.08f;
     QString shape, weights;
     if (!locate(&shape, &weights, error)) return false;
     return guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine's network couldn't be read (its file may be damaged: reinstall shhh from its release zip)"), [&] {
@@ -88,33 +101,54 @@ bool AdvancedEngine::load(QString* error) {
         ShhhAudioEngine::TranscriptionOptions options;
         options.config = native(shape);
         options.weights = native(weights);
-        d->ears = std::make_unique<ShhhAudioEngine::Transcriber>(options);
-        d->lookahead = d->ears->lookahead();
-        if (d->ears->sampleRate() != kRate) throw std::runtime_error("made for another sample rate");
+        d->ears = std::make_unique<ShhhAudioEngine::Listener>(options, kHunch);
+        if (d->ears->sampleRate() != kRate || d->ears->window() != qint64(kWindow * kRate)) throw std::runtime_error("made for another sample rate");
     });
 }
+
+bool AdvancedEngine::listen(const std::vector<float>& window, int channels, double from, QString* error) {
+    if (!d || !d->ears || channels < 1 || qint64(window.size()) != channels * d->ears->window()) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
+    return guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine stopped"), [&] { d->ears->listen(window.data(), channels, from); });
+}
+
+double AdvancedEngine::until() const { return d && d->ears ? d->ears->until() : 0; }
+
+double AdvancedEngine::heard() const { return d ? double(std::min(d->done, d->frames)) / kRate : 0; }
 
 bool AdvancedEngine::add(const float* samples, qint64 frames, int channels, QString* error) {
-    if (!d || !d->ears || d->finished) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
-    return guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine stopped"), [&] {
-        d->ears->add(samples, frames, channels);
-        d->frames += frames;
-    });
+    if (!d || !d->ears || channels < 1 || (d->channels && d->channels != channels)) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
+    d->channels = channels;
+    d->sound.insert(d->sound.end(), samples, samples + frames * channels);
+    d->frames += frames;
+    for (const qint64 step = qint64(kStep * kRate); d->frames >= d->done + step;) {
+        const qint64 to = d->done + step;
+        if (!listen(d->windowUntil(to), channels, double(to - d->ears->window()) / kRate, error)) return false;
+        d->done = to;
+        d->forget(to - d->ears->window());
+    }
+    return true;
 }
 
-double AdvancedEngine::heard() const {
-    if (!d) return 0;
-    const double all = double(d->frames) / kRate;
-    return d->finished ? all : std::max(0.0, all - d->lookahead);
+bool AdvancedEngine::finish(QString* error) {
+    if (!d || !d->ears || !d->frames) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
+    for (const qint64 end = d->frames + qint64(kBeyond * kRate); d->done < end;) {
+        const qint64 to = std::min(d->done + qint64(kStep * kRate), end);
+        if (!listen(d->windowUntil(to), d->channels, double(to - d->ears->window()) / kRate, error)) return false;
+        d->done = to;
+    }
+    return true;
 }
 
-static void sorted(const ShhhAudioEngine::Notes& heard, double end, QVector<Note>* notes, QVector<Pedal>* pedals) {
+void AdvancedEngine::take(QVector<Note>* notes, QVector<Pedal>* pedals) const {
+    constexpr float kPedalSure = 0.4f;
     notes->clear();
     if (pedals) pedals->clear();
-    for (const auto& n : heard) {
+    if (!d || !d->ears) return;
+    const double end = d->frames ? heard() : std::max(0.0, until());
+    for (const auto& n : d->ears->notes()) {
         const double from = std::clamp(n.start, 0.0, end), to = std::clamp(n.end, 0.0, end);
         if (n.pitch < 0) {
-            if (pedals && to > from) *pedals << Pedal{-n.pitch, from, to};
+            if (pedals && n.attack >= kPedalSure && to > from) *pedals << Pedal{-n.pitch, from, to};
             continue;
         }
         if (n.pitch < kLowestMidi || n.pitch > kHighestMidi || from >= end) continue;
@@ -129,21 +163,6 @@ static void sorted(const ShhhAudioEngine::Notes& heard, double end, QVector<Note
     }
     std::stable_sort(notes->begin(), notes->end(), [](const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.midi < b.midi; });
     for (int i = 0; i < notes->size(); ++i) (*notes)[i].id = i + 1;
-}
-
-QVector<Note> AdvancedEngine::soFar() const {
-    QVector<Note> notes;
-    if (d && d->ears && !d->finished) sorted(d->ears->soFar(), double(d->frames) / kRate, &notes, nullptr);
-    return notes;
-}
-
-bool AdvancedEngine::finish(QVector<Note>* notes, QVector<Pedal>* pedals, QString* error) {
-    if (!d || !d->ears || d->finished) { *error = QStringLiteral("The Shhh Audio Engine isn't ready"); return false; }
-    ShhhAudioEngine::Notes heard;
-    if (!guarded(m_cancel, error, QStringLiteral("The Shhh Audio Engine stopped"), [&] { heard = d->ears->finish(); })) return false;
-    d->finished = true;
-    sorted(heard, double(d->frames) / kRate, notes, pedals);
-    return true;
 }
 
 }

@@ -5,16 +5,30 @@
 #include "Listen.h"
 #include "NoteModel.h"
 #include "PianoCheck.h"
+#include "SoundTape.h"
+#include "core/FullSpeed.h"
+#include "core/Midi.h"
+#include "core/Paths.h"
+#include "core/SheetStore.h"
+#include "core/Timing.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocale>
 #include <QMutex>
+#include <QSaveFile>
 #include <QThread>
 #include <QWaitCondition>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -23,7 +37,7 @@ namespace Audio {
 namespace {
 constexpr int kWideRate = SoundSource::kRate;
 constexpr int kStep = kWideRate * 2 / 5;
-constexpr float kSilence = 0.0016f;
+constexpr float kSilence = 0.0001f;
 constexpr double kLeadIn = 0.2;
 constexpr double kPatience = 8.0;
 constexpr double kPauseGap = 0.35;
@@ -34,39 +48,37 @@ constexpr int kProgress = 20;
 constexpr double kSame = 0.05;
 constexpr double kAgain = 0.006;
 constexpr double kOverlap = 0.07;
+constexpr double kTogether = 0.03;
 constexpr int kLevelBlock = 1024;
 constexpr int kLevels = int(60 / LiveListener::kLevelStep);
 
+constexpr double kFirstLook = 6.0;
+constexpr double kLeastStep = 2.0, kMostStep = AdvancedEngine::kStep;
+constexpr double kBeyond = AdvancedEngine::kBeyond;
+constexpr double kUnsureEdge = 0.15;
+constexpr double kMostBusy = 0.6;
+constexpr double kLull = 1.5;
+constexpr double kKept = 20.0;
+constexpr int kTakesNoted = 20;
+
 struct Judged {
     Note note;
-    double score = 0;
-    double heard = 0;
-    bool weak = false;
+    NoteTraits traits;
+    double struck = 0;
+    double sure = 0, falls = 0;
+    bool careful = false, taken = false;
 };
 
 struct Chunk {
-    std::vector<float> mono;
+    std::vector<float> stereo;
     qint64 at = 0;
     bool cut = false;
+    qint64 frames() const { return qint64(stereo.size()) / 2; }
 };
 
 struct Place { qint64 take = 0, captured = 0; };
 
-const std::vector<float>& halfBand() {
-    static const std::vector<float> taps = [] {
-        constexpr int reach = 24;
-        std::vector<float> h(2 * reach + 1);
-        double sum = 0;
-        for (int i = -reach; i <= reach; ++i) {
-            const double x = i / 2.0, sinc = i ? std::sin(M_PI * x) / (M_PI * x) : 1.0;
-            const double u = double(i) / (reach + 1), w = 0.42 + 0.5 * std::cos(M_PI * u) + 0.08 * std::cos(2 * M_PI * u);
-            sum += h[size_t(i + reach)] = float(sinc * w);
-        }
-        for (float& v : h) v = float(v / sum);
-        return h;
-    }();
-    return taps;
-}
+struct Tally { int unsure = 0, foreign = 0, joined = 0; };
 
 float levelOf(double squares, int count) {
     const double db = 10 * std::log10(squares / std::max(1, count) + 1e-9);
@@ -79,13 +91,142 @@ void order(QVector<Judged>& list) {
     });
 }
 
-QVector<Note> pianoOnly(const QVector<Judged>& list, bool final) {
+double fallsAt(const Activations& a, const Note& n) {
+    constexpr double kFallen = 0.8;
+    constexpr int kPeakWithin = 14, kGrace = 3, kFor = 3;
+    const int key = n.midi - kLowestMidi, first = int(std::lround(n.start * kFrameRate)), last = std::min(a.frames, int(std::lround(n.end * kFrameRate)));
+    if (key < 0 || key >= kKeys || first < 0) return n.end;
+    int top = 0, below = 0;
+    for (int f = first; f < std::min(last, first + kPeakWithin); ++f) top = std::max(top, int(a.noteRow(f)[key]));
+    for (int f = first + kGrace; f < last; ++f) {
+        below = a.noteRow(f)[key] < kFallen * top ? below + 1 : 0;
+        if (below == kFor) return frameTime(f - kFor + 1);
+    }
+    return n.end;
+}
+
+void weighCareful(QVector<Judged>& list, const Activations& a) {
+    QVector<Note> notes;
+    QVector<double> struck;
+    for (const Judged& j : std::as_const(list)) {
+        notes << j.note;
+        struck << j.struck;
+    }
+    const QVector<double> sure = weigh(&notes, a, struck);
+    for (int i = 0; i < list.size(); ++i) {
+        list[i].note.second = notes[i].second;
+        list[i].sure = sure[i];
+    }
+}
+
+void weighQuick(QVector<Judged>& list, const Activations& a) {
+    for (int i = 0; i < list.size(); ++i) {
+        Judged& j = list[i];
+        const Note& n = j.note;
+        PianoCheck::Quick q;
+        q.attack = n.attack;
+        q.strength = n.strength;
+        const auto look = [&](const Note& other) {
+            if (other.end < n.start + 0.01 || !PianoCheck::overtoneOf(n.midi, other.midi)) return;
+            q.overtone = std::max(q.overtone, other.strength / std::max(0.05, n.strength) * (std::abs(other.start - n.start) < 0.05 ? 1.0 : 0.5));
+        };
+        bool met = false;
+        for (int k = i - 1; k >= 0 && list[k].note.start > n.start - 6; --k) {
+            look(list[k].note);
+            if (!met && list[k].note.midi == n.midi) {
+                met = true;
+                q.again = n.start - list[k].note.end < 0.03;
+            }
+        }
+        for (int k = i + 1; k < list.size() && list[k].note.start < n.start + 0.05; ++k) look(list[k].note);
+        const Echo e = echoOf(a, n);
+        q.grew = e.sound - e.before;
+        j.sure = PianoCheck::sureQuick(q, j.traits);
+    }
+}
+
+struct Second { int index; double at; bool alone; int around = 0, aloneAround = 0; };
+
+QVector<Second> compared(const QVector<Judged>& quick, const QVector<Judged>& careful, double until, double least, double span) {
+    QHash<int, QVector<QPair<double, double>>> known;
+    for (const Judged& j : careful) if (j.sure > PianoCheck::kPlausible) known[j.note.midi] << qMakePair(j.note.start, j.note.end);
+    QVector<Second> out;
+    for (int i = 0; i < quick.size(); ++i) {
+        const Note& n = quick[i].note;
+        if (quick[i].sure <= least || n.start >= until) continue;
+        const auto same = known.constFind(n.midi);
+        bool found = false;
+        if (same != known.constEnd())
+            for (auto it = std::upper_bound(same->cbegin(), same->cend(), n.start + kOverlap, [](double at, const QPair<double, double>& k) { return at < k.first; }); it != same->cbegin() && !found;) {
+                --it;
+                found = it->first >= n.start - kOverlap || it->second > n.start + 0.03;
+                if (it->first < n.start - kOverlap) break;
+            }
+        out << Second{i, n.start, !found};
+    }
+    int from = 0, to = 0, alone = 0;
+    for (Second& s : out) {
+        while (to < out.size() && out[to].at <= s.at + span) alone += out[to++].alone;
+        while (out[from].at < s.at - span) alone -= out[from++].alone;
+        s.around = to - from;
+        s.aloneAround = alone;
+    }
+    return out;
+}
+
+QVector<Judged> overheard(const QVector<Judged>& quick, const QVector<Judged>& careful, double until, bool pianoCheck) {
+    constexpr double kSureOf = 2.5, kStruckOf = 0.5, kSpan = 15, kUsualShare = 0.05, kUsual = 1.5, kMostShare = 0.5;
+    QVector<Judged> out;
+    for (const Second& s : compared(quick, careful, until, kSureOf, kSpan))
+        if (s.alone && (!pianoCheck || quick[s.index].struck > kStruckOf) && s.aloneAround > kUsual + kUsualShare * s.around && s.aloneAround < kMostShare * s.around) out << quick[s.index];
+    return out;
+}
+
+QVector<QPair<double, double>> otherInstruments(const QVector<Judged>& quick, const QVector<Judged>& careful, double until) {
+    constexpr double kSpan = 6, kEvery = -1e9;
+    constexpr int kFewest = 4;
+    QVector<QPair<double, double>> out;
+    for (const Second& s : compared(quick, careful, until, kEvery, kSpan)) {
+        if (s.around < kFewest || 2 * s.aloneAround <= s.around) continue;
+        const double from = s.at - 0.1, to = quick[s.index].note.end;
+        if (!out.isEmpty() && from <= out.last().second + 1) out.last().second = std::max(out.last().second, to);
+        else out << qMakePair(from, to);
+    }
+    return out;
+}
+
+QVector<Note> chosen(const QVector<Judged>& list, const Settings& s, bool pianoCheck, Tally* tally) {
+    const Limits limits(s.detection);
+    const double least = PianoCheck::kQuick.least + (50 - s.detection) * 0.03;
+    const auto likely = [&](const Judged& j) { return j.careful ? limits.passes(j.note.attack, j.sure) : j.taken || j.sure > least; };
     QVector<PianoCheck::Vote> votes;
-    votes.reserve(list.size());
-    for (const Judged& j : list) votes.append({j.note.start, j.note.midi, j.score, j.heard});
-    const QVector<bool> keep = PianoCheck::keep(votes, final ? PianoCheck::kOpen : PianoCheck::kOpenLive);
+    QVector<double> around;
+    if (pianoCheck) {
+        votes.reserve(list.size());
+        for (const Judged& j : list) votes.append({j.note.start, j.struck, j.sure});
+        around = PianoCheck::surroundings(votes);
+    }
     QVector<Note> out;
-    for (int i = 0; i < list.size(); ++i) if (keep[i] && !list[i].weak) out << list[i].note;
+    QHash<int, int> last;
+    for (int i = 0; i < list.size(); ++i) {
+        const Note& n = list[i].note;
+        const int before = last.value(n.midi, -1);
+        if (!likely(list[i])) {
+            ++tally->unsure;
+            if (before >= 0 && out[before].end >= n.start - 0.03 && out[before].end < n.end) {
+                out[before].end = n.end;
+                ++tally->joined;
+            }
+            continue;
+        }
+        if (pianoCheck && PianoCheck::foreign(votes[i], around[i], list[i].careful ? PianoCheck::kCareful : PianoCheck::kQuick)) {
+            ++tally->foreign;
+            continue;
+        }
+        if (before >= 0) out[before].end = std::min(out[before].end, n.start);
+        last.insert(n.midi, int(out.size()));
+        out << n;
+    }
     for (int i = 0; i < out.size(); ++i) out[i].id = i + 1;
     return out;
 }
@@ -95,25 +236,26 @@ struct LiveListener::Take {
     Settings settings;
     Record record;
     std::atomic_bool cancel{false}, halt{false}, ended{false}, paused{false};
-    std::atomic_bool opened{false}, loaded{false}, over{false};
+    std::atomic_bool opened{false}, loaded{false}, pianoCheck{true};
     quint64 id = 0;
 
     mutable QMutex lock;
     QWaitCondition more;
     std::deque<Chunk> incoming;
+    bool closed = false;
     qint64 waiting = 0;
     qint64 captured = 0;
     qint64 loudAt = -1, soundSince = -1;
     QVector<float> levels;
-    qint64 levelCount = 0;
 
-    std::vector<qint16> sound;
+    SoundTape tape;
+    double lastLoud = 0;
     QVector<Place> places;
     Activations so;
     int frames = 0;
-    bool settled = false;
+    bool settled = false, following = false, finished = false;
     QVector<Judged> quick, careful;
-    double carefulTo = 0;
+    double carefulTo = 0, looked = 0;
     bool verified = false;
     QVector<Pedal> pedals;
 
@@ -121,50 +263,30 @@ struct LiveListener::Take {
     QVector<Note> shown;
     QString text;
     QString remark;
-    double part = 0;
-    QElapsedTimer checkClock;
+    QElapsedTimer pass;
+    double passTo = 0, passCost = 0;
+    Diagnostics facts;
 
     QMutex composing;
     QElapsedTimer written;
     qint64 rest = 0;
     bool stale = false;
 
-    void lower(qint64 from, int count, float* out) const {
-        const std::vector<float>& h = halfBand();
-        const int reach = int(h.size() / 2);
-        std::vector<qint16> raw(size_t(count) * 2 + size_t(reach) * 2 + 1, 0);
-        const qint64 first = from * 2 - reach;
-        {
-            QMutexLocker l(&lock);
-            const qint64 a = std::max<qint64>(0, first), b = std::min<qint64>(qint64(sound.size()), first + qint64(raw.size()));
-            if (b > a) std::copy(sound.begin() + a, sound.begin() + b, raw.begin() + (a - first));
-        }
-        std::vector<float> x(raw.size());
-        for (size_t i = 0; i < raw.size(); ++i) x[i] = raw[i] / 32767.f;
-        for (int i = 0; i < count; ++i) {
-            const float* v = x.data() + i * 2 + reach;
-            float sum = h[size_t(reach)] * v[0];
-            for (int k = 1; k <= reach; k += 2) sum += h[size_t(reach + k)] * (v[k] + v[-k]);
-            out[i] = sum;
-        }
-    }
-
-    Judged judge(const Note& note, double attack) const {
+    Judged judge(const Note& note) const {
         const double from = std::max(0.0, note.start - 0.25);
         const qint64 first = qint64(from * kSampleRate);
-        std::vector<float> x(size_t((std::min(note.end, note.start + PianoCheck::kLook) + 0.1 - from) * kSampleRate) + 1);
-        lower(first, int(x.size()), x.data());
+        const int want = int((std::min(note.end, note.start + PianoCheck::kLook) + 0.1 - from) * kSampleRate) + 1;
+        std::vector<float> x(static_cast<size_t>(want));
         qint64 have = 0;
         {
             QMutexLocker l(&lock);
-            have = qint64(sound.size()) / 2 - first;
+            halve(tape, first, want, x.data());
+            have = tape.size() / 2 - first;
         }
-        Note asked = note;
-        asked.attack = attack;
         const double origin = double(first) / kSampleRate;
         std::vector<float> led;
         const float* data = x.data();
-        qint64 count = std::clamp<qint64>(have, 0, qint64(x.size()));
+        qint64 count = std::clamp<qint64>(have, 0, want);
         double at = origin;
         if (note.start - origin < 0.24) {
             const size_t lead = size_t(0.25 * kSampleRate);
@@ -174,11 +296,18 @@ struct LiveListener::Take {
             count += qint64(lead);
             at -= double(lead) / kSampleRate;
         }
-        const NoteTraits traits = PianoCheck::measure(data, count, at, asked);
-        return {note, PianoCheck::score(traits), traits.heard};
+        Judged j;
+        j.note = note;
+        j.traits = PianoCheck::measure(data, count, at, note);
+        j.struck = PianoCheck::struck(j.traits);
+        return j;
     }
 
-    double seconds() const { return double(sound.size()) / kWideRate; }
+    static bool watched(const Judged& j, const Note& n) { return j.traits.heard >= std::min(PianoCheck::kLook, n.length()) - 0.06; }
+
+    double seconds() const { return double(tape.size()) / kWideRate; }
+    double lastWorth() const { return lastLoud + kBeyond; }
+    double passDone() const { return pass.isValid() && passCost > 0 ? std::min(0.95, pass.elapsed() / 1000.0 / passCost) : 0.0; }
 
     double capturedAt(double takeSeconds) const {
         const qint64 s = qint64(takeSeconds * kWideRate);
@@ -194,7 +323,11 @@ struct LiveListener::Take {
 std::function<std::unique_ptr<SoundSource>()> LiveListener::source;
 std::optional<double> LiveListener::pace;
 
-double LiveListener::alongside() { return pace.value_or(QThread::idealThreadCount() >= 8 ? 0.6 : 0.0); }
+double LiveListener::alongside() {
+    if (pace) return *pace;
+    const int threads = QThread::idealThreadCount();
+    return !AdvancedEngine::quick() ? 0.0 : threads >= 8 ? 0.5 : threads >= 4 ? 0.35 : 0.25;
+}
 
 LiveListener::LiveListener(QObject* parent) : QObject(parent) {
     if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, &LiveListener::end);
@@ -261,14 +394,15 @@ bool LiveListener::start(QString* error) {
     take->settings = Settings::load();
     take->record.created = QDateTime::currentDateTime();
     take->record.sourceName = QStringLiteral("Listening");
+    take->following = take->settings.engine == Engine::Advanced && AdvancedEngine::available();
+    take->pianoCheck = m_pianoCheck;
     m_take = take;
     m_state = State::Idle;
     set(State::Starting);
     emit textChanged();
     run(QStringLiteral("Listening: sound"), [this, take] { capture(*take); }, QThread::HighestPriority);
     run(QStringLiteral("Listening: notes"), [this, take] { recognize(*take); }, QThread::NormalPriority);
-    if (take->settings.engine == Engine::Advanced && AdvancedEngine::available())
-        run(QStringLiteral("Listening: check"), [this, take] { check(*take); }, QThread::LowestPriority);
+    if (take->following) run(QStringLiteral("Listening: check"), [this, take] { check(*take); }, QThread::LowestPriority);
     return true;
 }
 
@@ -297,12 +431,25 @@ void LiveListener::stop() {
 void LiveListener::skipCheck() {
     if (!m_take || !m_checking) return;
     m_take->halt = true;
-    {
-        QMutexLocker l(&m_take->lock);
-        m_take->more.wakeAll();
+    QMutexLocker l(&m_take->lock);
+    m_take->more.wakeAll();
+}
+
+void LiveListener::setPianoCheck(bool on) {
+    if (m_pianoCheck == on) return;
+    m_pianoCheck = on;
+    if (m_take && m_state != State::Failed) {
+        m_take->pianoCheck = on;
+        run(QStringLiteral("Listening: piano check"), [this, take = m_take] {
+            if (!compose(*take, true)) return;
+            post(*take, [this] {
+                if (m_state != State::Done) return;
+                m_saved.clear();
+                emit stateChanged();
+            });
+        }, QThread::NormalPriority);
     }
-    m_checking = false;
-    emit checkChanged();
+    emit stateChanged();
 }
 
 void LiveListener::clear() {
@@ -327,7 +474,7 @@ LiveListener::Hearing LiveListener::hearing() const {
 double LiveListener::seconds() const {
     if (!m_take) return 0;
     QMutexLocker l(&m_take->lock);
-    return m_take->settled ? m_take->result.duration : m_take->seconds();
+    return m_state == State::Done ? m_take->result.duration : m_take->seconds();
 }
 
 int LiveListener::notes() const {
@@ -351,13 +498,19 @@ QString LiveListener::remark() const {
 double LiveListener::checkedPart() const {
     if (!m_take) return 0;
     QMutexLocker l(&m_take->lock);
-    return m_take->part;
+    const Take& t = *m_take;
+    if (t.verified) return 1;
+    const double all = std::max(0.1, t.lastWorth()), done = std::min(t.looked, all), next = std::max(done, std::min(t.passTo, all));
+    return std::clamp((done + (next - done) * t.passDone()) / all, 0.0, 0.99);
 }
 
 QString LiveListener::checkLeft() const {
     if (!m_take) return {};
     QMutexLocker l(&m_take->lock);
-    return m_take->checkClock.isValid() ? timeLeft(m_take->checkClock.elapsed() / 1000.0, m_take->part) : QString();
+    const Take& t = *m_take;
+    if (t.verified || t.passCost <= 0 || !t.pass.isValid()) return {};
+    const double later = std::ceil(std::max(0.0, t.lastWorth() - t.passTo) / kMostStep - 0.001);
+    return leftText(t.passCost * (1 - t.passDone() + later));
 }
 
 LiveListener::Trace LiveListener::trace(double span) const {
@@ -366,7 +519,7 @@ LiveListener::Trace LiveListener::trace(double span) const {
     QMutexLocker l(&m_take->lock);
     const Take& t = *m_take;
     out.now = double(t.captured) / kWideRate;
-    out.levels = t.levels.mid(std::max<qsizetype>(0, t.levels.size() - qsizetype(span / kLevelStep) - 1));
+    out.levels = t.levels.mid(std::max<qsizetype>(0, t.levels.size() - qsizetype(std::min(span, 120.0) / kLevelStep) - 1));
     for (int i = int(t.shown.size()) - 1; i >= 0; --i) {
         Note n = t.shown[i];
         const double at = t.capturedAt(n.start);
@@ -385,18 +538,58 @@ Transcription LiveListener::transcription() const {
     return m_take->result;
 }
 
-bool LiveListener::unsaved() const { return m_take && m_saved.isEmpty() && notes() > 0; }
+LiveListener::Diagnostics LiveListener::diagnostics() const {
+    if (!m_take) return {};
+    QMutexLocker l(&m_take->lock);
+    return m_take->facts;
+}
+
+QDateTime LiveListener::begun() const { return m_take ? m_take->record.created : QDateTime(); }
+
+bool LiveListener::unsaved() const { return m_take && notes() > 0 && !SheetStore::instance().find(m_saved); }
+
+Midi::Conversion LiveListener::sheet() const {
+    return m_take && m_state == State::Done ? written(transcription(), m_take->record, m_take->settings) : Midi::Conversion{};
+}
+
+QString LiveListener::sameSheet() const {
+    const Midi::Conversion c = sheet();
+    if (c.text.isEmpty()) return {};
+    const QString text = Notation::sanitize(c.text);
+    for (const SheetEntry& e : SheetStore::instance().all())
+        if (e.text == text && e.timing.value(QStringLiteral("events")) == c.timing.value(QStringLiteral("events"))) return e.id;
+    return {};
+}
 
 Transcribe::SheetConversion LiveListener::save(const QString& name) {
-    if (!m_take || m_state != State::Done) {
-        Transcribe::SheetConversion c;
+    Transcribe::SheetConversion c;
+    if (!m_take || m_state != State::Done || notes() == 0) {
         c.error = QStringLiteral("There are no notes to make a sheet of");
         return c;
     }
-    skipCheck();
-    Record r = m_take->record;
-    r.title = name;
-    const Transcribe::SheetConversion c = toSheet(transcription(), r, m_take->settings);
+    auto& store = SheetStore::instance();
+    if (const SheetEntry* had = store.find(sameSheet())) {
+        c.ok = c.replaced = true;
+        c.sheetId = had->id;
+        c.name = had->name;
+        c.notes = notes();
+    } else {
+        Record r = m_take->record;
+        r.title = name;
+        const Transcription t = transcription();
+        c = toSheet(t, r, m_take->settings);
+        const SheetEntry* made = c.ok ? store.find(c.sheetId) : nullptr;
+        if (made && !Timing::sourceFor(made->timing, made->text, int(Notation::parse(made->text).events.size())).valid) {
+            store.remove(c.sheetId);
+            c = {};
+            c.error = QStringLiteral("The sheet couldn't be saved with its timing. Is there room left on the disk? The notes are still here.");
+        } else if (made) {
+            SheetMeta meta{made->name, QStringLiteral("Heard on this PC on %1: %2 notes in %3.").arg(QLocale().toString(r.created, QStringLiteral("d MMMM yyyy, H:mm")),
+                                                                                             QLocale().toString(t.notes.size()), clockText(t.duration)),
+                           made->author, made->tags};
+            store.setMeta(c.sheetId, meta);
+        }
+    }
     if (c.ok) {
         m_saved = c.sheetId;
         emit stateChanged();
@@ -409,6 +602,7 @@ void LiveListener::capture(Take& t) {
         t.cancel = t.halt = t.ended = true;
         {
             QMutexLocker l(&t.lock);
+            t.closed = true;
             t.more.wakeAll();
         }
         post(t, [this, why] {
@@ -425,112 +619,130 @@ void LiveListener::capture(Take& t) {
     bool cut = false;
     double squares = 0;
     int counted = 0;
-    while (!t.cancel && !t.ended) {
+    while (!t.cancel) {
+        const bool last = t.ended;
         stereo.clear();
-        if (!in->read(&stereo, 40, &why)) {
+        const bool open = in->read(&stereo, last ? 0 : 40, &why);
+        if (!open) {
             t.ended = true;
-            QMutexLocker l(&t.lock);
-            t.remark = why;
-            t.more.wakeAll();
-            l.unlock();
+            {
+                QMutexLocker l(&t.lock);
+                t.remark = why;
+            }
             post(t, [this] { if (listening()) set(State::Finishing); });
-            break;
         }
-        if (stereo.empty()) continue;
-        if (t.paused) { cut = true; continue; }
-        Chunk c;
-        c.mono.resize(stereo.size() / 2);
-        c.cut = cut;
-        cut = false;
-        for (size_t i = 0; i < c.mono.size(); ++i) c.mono[i] = 0.5f * (stereo[2 * i] + stereo[2 * i + 1]);
-        QMutexLocker l(&t.lock);
-        c.at = t.captured;
-        for (size_t i = 0; i < c.mono.size(); ++i) {
-            const float v = c.mono[i];
-            if (std::abs(v) > kSilence) {
-                if (t.loudAt < 0 || c.at + qint64(i) - t.loudAt > kWideRate * 3 / 2) t.soundSince = c.at + qint64(i);
-                t.loudAt = c.at + qint64(i);
-            }
-            squares += double(v) * v;
-            if (++counted == kLevelBlock) {
-                t.levels << levelOf(squares, counted);
-                squares = 0;
-                counted = 0;
+        const qint64 frames = qint64(stereo.size()) / 2;
+        if (frames > 0) {
+            QMutexLocker l(&t.lock);
+            t.facts.received += frames;
+            t.facts.device = in->trouble();
+            if (t.paused) {
+                t.facts.paused += frames;
+                cut = true;
+            } else {
+                Chunk c;
+                c.cut = std::exchange(cut, false);
+                c.at = t.captured;
+                for (qint64 i = 0; i < frames; ++i) {
+                    const float left = stereo[size_t(2 * i)], right = stereo[size_t(2 * i + 1)], loud = std::max(std::abs(left), std::abs(right));
+                    t.facts.loudest = std::max(t.facts.loudest, loud);
+                    if (loud > kSilence) {
+                        if (t.loudAt < 0 || c.at + i - t.loudAt > kWideRate * 3 / 2) t.soundSince = c.at + i;
+                        t.loudAt = c.at + i;
+                    }
+                    squares += 0.5 * (double(left) * left + double(right) * right);
+                    if (++counted == kLevelBlock) {
+                        t.levels << levelOf(squares, counted);
+                        squares = 0;
+                        counted = 0;
+                    }
+                }
+                if (t.levels.size() > 2 * kLevels) t.levels.remove(0, t.levels.size() - kLevels);
+                c.stereo = stereo;
+                t.captured += frames;
+                t.waiting += frames;
+                t.incoming.push_back(std::move(c));
+                t.more.wakeAll();
             }
         }
-        if (t.levels.size() > 2 * kLevels) t.levels.remove(0, t.levels.size() - kLevels);
-        t.captured += qint64(c.mono.size());
-        t.waiting += qint64(c.mono.size());
-        t.incoming.push_back(std::move(c));
-        t.more.wakeAll();
+        if (last || !open) break;
     }
     in->close();
+    QMutexLocker l(&t.lock);
+    t.closed = true;
+    t.more.wakeAll();
 }
 
 void LiveListener::recognize(Take& t) {
-    NoteModel model;
-    QString why;
-    if (!model.load(&why)) {
+    const auto fail = [&](const QString& why) {
         t.cancel = t.halt = t.ended = true;
+        {
+            QMutexLocker l(&t.lock);
+            t.more.wakeAll();
+        }
         post(t, [this, why] {
             m_error = why;
             set(State::Failed);
         });
-        return;
-    }
+    };
+    NoteModel model;
+    QString why;
+    if (!model.load(&why)) { fail(why); return; }
     t.loaded = true;
     if (t.opened) post(t, [this] { if (m_state == State::Starting) set(State::Listening); });
 
     std::vector<float> window(NoteModel::kWindow), note(size_t(NoteModel::kFrames) * kKeys), onset(note.size());
-    std::deque<float> before;
+    std::vector<float> before;
     bool started = false, resting = false;
     double quiet = 0;
-    const size_t lead = size_t(kLeadIn * kWideRate);
+    const size_t lead = 2 * size_t(kLeadIn * kWideRate);
 
-    const auto keepSound = [&](const std::vector<float>& mono, qint64 at) {
-        const qint64 size = qint64(t.sound.size());
+    const auto keepSound = [&](const std::vector<float>& stereo, qint64 at) {
+        const qint64 size = t.tape.size();
         if (t.places.isEmpty() || t.places.last().captured + (size - t.places.last().take) != at) t.places.append({size, at});
-        for (const float v : mono) t.sound.push_back(qint16(std::lround(std::clamp(v, -1.f, 1.f) * 32767.f)));
+        t.tape.add(stereo.data(), qint64(stereo.size()) / 2);
+        t.facts.kept += qint64(stereo.size()) / 2;
     };
     const auto place = [&](const Chunk& c) {
         QMutexLocker l(&t.lock);
         if (c.cut && started) {
-            const int fade = std::min<int>(kWideRate / 120, int(t.sound.size()));
-            for (int i = 0; i < fade; ++i) {
-                qint16& v = t.sound[t.sound.size() - 1 - size_t(i)];
-                v = qint16(v * i / fade);
-            }
-            t.sound.insert(t.sound.end(), size_t(kPauseGap * kWideRate), qint16(0));
+            t.tape.fadeOut(kWideRate / 120);
+            t.tape.addSilence(qint64(kPauseGap * kWideRate));
         }
-        bool loud = false;
-        for (const float v : c.mono) loud |= std::abs(v) > kSilence;
-        quiet = loud ? 0 : quiet + double(c.mono.size()) / kWideRate;
+        const bool loud = std::any_of(c.stereo.begin(), c.stereo.end(), [](float v) { return std::abs(v) > kSilence; });
+        quiet = loud ? 0 : quiet + double(c.frames()) / kWideRate;
         if (!started || resting) {
             if (!loud) {
-                before.insert(before.end(), c.mono.begin(), c.mono.end());
-                while (before.size() > lead) before.pop_front();
+                before.insert(before.end(), c.stereo.begin(), c.stereo.end());
+                if (before.size() > lead) {
+                    t.facts.silent += qint64(before.size() - lead) / 2;
+                    before.erase(before.begin(), before.end() - qptrdiff(lead));
+                }
                 return;
             }
             started = true;
             resting = false;
-            if (!before.empty()) keepSound(std::vector<float>(before.begin(), before.end()), c.at - qint64(before.size()));
+            if (!before.empty()) keepSound(before, c.at - qint64(before.size()) / 2);
             before.clear();
         }
-        keepSound(c.mono, c.at);
+        keepSound(c.stereo, c.at);
+        if (loud) t.lastLoud = t.seconds();
         resting = quiet > kPatience;
     };
 
     const auto listen = [&](int first, int last) {
-        t.lower(qint64(first) * kHop, NoteModel::kWindow, window.data());
+        const qint64 from = qint64(first) * kHop;
+        halve(t.tape, from, NoteModel::kWindow, window.data());
+        if (const float by = NoteModel::raise(t.tape.loudest(2 * from, 2 * NoteModel::kWindow)); by > 1) for (float& v : window) v *= by;
         if (!model.run(window.data(), 1, note.data(), onset.data(), &why)) return false;
         QMutexLocker l(&t.lock);
-        const int from = std::max(0, t.frames);
+        const int done = std::max(0, t.frames);
         t.so.frames = last;
         t.so.note.resize(qsizetype(last) * kKeys);
         t.so.onset.resize(qsizetype(last) * kKeys);
         auto* n8 = reinterpret_cast<quint8*>(t.so.note.data());
         auto* o8 = reinterpret_cast<quint8*>(t.so.onset.data());
-        for (int f = from; f < last; ++f)
+        for (int f = done; f < last; ++f)
             for (int k = 0; k < kKeys; ++k) {
                 const size_t at = size_t(f - first) * kKeys + size_t(k);
                 n8[qsizetype(f) * kKeys + k] = quint8(std::lround(std::clamp(note[at], 0.f, 1.f) * 255.f));
@@ -552,9 +764,7 @@ void LiveListener::recognize(Take& t) {
             part.onset = t.so.onset.mid(qsizetype(from) * kKeys);
         }
         const double base = frameTime(from), after = from ? frameTime(from + kSettled) : -1, until = frameTime(sure);
-        Transcription found;
-        found.notes = findNotes(part, t.settings).notes;
-        assess(&found, t.settings);
+        const QVector<Note> found = findNotes(part, t.settings).notes;
         QVector<Judged> old;
         {
             QMutexLocker l(&t.lock);
@@ -562,39 +772,52 @@ void LiveListener::recognize(Take& t) {
         }
         QVector<Judged> now;
         for (const Judged& j : std::as_const(old)) if (j.note.start < after) now << j;
-        for (Note n : std::as_const(found.notes)) {
+        const int kept = int(now.size());
+        for (Note n : found) {
+            const double falls = base + fallsAt(part, n);
             n.start += base;
             n.end += base;
             if (n.start < after || n.start >= until) continue;
             const Judged* known = nullptr;
             for (int i = int(old.size()) - 1; i >= 0 && old[i].note.start > n.start - 1; --i)
                 if (old[i].note.midi == n.midi && std::abs(old[i].note.start - n.start) < kSame) known = &old[i];
-            if (known && known->heard >= std::min(PianoCheck::kLook, n.length()) - 0.06) now.append({n, known->score, known->heard});
-            else now << t.judge(n, n.attack);
-            now.last().weak = n.confidence == Confidence::Low;
+            if (known && Take::watched(*known, n)) {
+                Judged j = *known;
+                j.note = n;
+                now << j;
+            } else now << t.judge(n);
+            now.last().falls = falls;
         }
         order(now);
         QMutexLocker l(&t.lock);
+        QVector<Judged> recent = now.mid(std::max(0, kept - 200));
+        weighQuick(recent, t.so);
+        for (int i = 0; i < recent.size(); ++i) if (recent[i].note.start >= after) now[int(now.size() - recent.size()) + i].sure = recent[i].sure;
         t.quick = now;
+        return until;
     };
 
+    QElapsedTimer cost;
     while (true) {
         std::deque<Chunk> fresh;
         bool ended = false;
         {
             QMutexLocker l(&t.lock);
-            while (!t.cancel && !t.ended && t.waiting < kStep) t.more.wait(&t.lock, 200);
+            while (!t.cancel && !t.closed && t.waiting < kStep) t.more.wait(&t.lock, 200);
             if (t.cancel) return;
-            ended = t.ended;
+            ended = t.closed;
             fresh.swap(t.incoming);
+            t.facts.backlogWorst = std::max(t.facts.backlogWorst, double(t.waiting) / kWideRate);
             t.waiting = 0;
         }
+        cost.start();
         for (const Chunk& c : fresh) place(c);
-        qint64 have = 0;
-        {
+        if (ended && !before.empty()) {
             QMutexLocker l(&t.lock);
-            have = qint64(t.sound.size()) / 2;
+            t.facts.silent += qint64(before.size()) / 2;
+            before.clear();
         }
+        const qint64 have = t.tape.size() / 2;
         bool heard = false;
         while (!t.cancel) {
             const int whole = int((have + kHop - 1) / kHop), ready = int(std::floor(double(have - NoteModel::kWindow) / kHop));
@@ -605,190 +828,278 @@ void LiveListener::recognize(Take& t) {
             } else if (have < kHop || first + NoteModel::kEdge + NoteModel::kUsable < t.frames + kProgress) break;
             if (!listen(first, ended ? std::min(whole, first + NoteModel::kFrames) : first + NoteModel::kFrames)) break;
             heard = true;
+            QMutexLocker l(&t.lock);
+            ++t.facts.quickPasses;
+            t.facts.heardQuickly = std::min<qint64>(t.tape.size(), qint64(t.frames) * kHop * 2);
         }
         if (t.cancel) return;
-        if (!why.isEmpty()) {
-            post(t, [this, why] {
-                m_error = why;
-                set(State::Failed);
-            });
-            t.cancel = t.halt = t.ended = true;
-            return;
-        }
+        if (!why.isEmpty()) { fail(why); return; }
         if (heard || ended) {
-            findRecent(ended);
-            compose(t, ended);
+            const double until = findRecent(ended);
+            compose(t);
+            QMutexLocker l(&t.lock);
+            const double ms = cost.nsecsElapsed() / 1e6, behind = double(t.captured) / kWideRate - t.capturedAt(until);
+            t.facts.quickMs += ms;
+            t.facts.quickWorstMs = std::max(t.facts.quickWorstMs, ms);
+            if (!ended) {
+                t.facts.behind += (behind - t.facts.behind) / t.facts.quickPasses;
+                t.facts.behindWorst = std::max(t.facts.behindWorst, behind);
+            }
         }
         if (ended) break;
-        if (have > qint64(kLongest * kSampleRate)) {
-            t.ended = true;
+        {
             QMutexLocker l(&t.lock);
-            t.remark = QStringLiteral("Stopped after %1 minutes, the longest shhh listens in one go.").arg(int(kLongest / 60));
+            const double needed = t.following ? (alongside() > 0 ? t.looked - AdvancedEngine::kWindow : 0.0) : t.seconds();
+            t.tape.forget(qint64((std::min(needed, t.seconds() - kKept)) * kWideRate));
+        }
+        if (have > qint64(kLongest * kSampleRate) && !t.ended) {
+            t.ended = true;
+            {
+                QMutexLocker l(&t.lock);
+                t.remark = QStringLiteral("Stopped after %1 minutes, the longest shhh listens in one go.").arg(int(kLongest / 60));
+            }
+            post(t, [this] { if (listening()) set(State::Finishing); });
         }
     }
-    const bool more = !t.halt && t.settings.engine == Engine::Advanced && AdvancedEngine::available();
+    bool more = false;
     {
         QMutexLocker l(&t.lock);
         t.settled = true;
+        more = t.following;
         t.more.wakeAll();
     }
-    post(t, [this, more] {
-        m_checking = more && notes() > 0 && !m_take->over;
-        set(State::Done);
+    if (!more) { finish(t, false); return; }
+    post(t, [this] {
+        m_checking = m_state == State::Finishing;
         emit textChanged();
         emit checkChanged();
     });
 }
 
 void LiveListener::check(Take& t) {
-    const auto enough = [&t] {
-        if (t.settled) return true;
-        return alongside() > 0 && t.sound.size() > size_t(16 * kWideRate);
-    };
+    QString why;
+    const bool ok = follow(t, &why);
+    if (t.cancel) return;
+    bool settled = false;
     {
         QMutexLocker l(&t.lock);
-        while (!t.halt && !enough()) t.more.wait(&t.lock, 500);
-        if (t.halt) return;
-        if (t.settled && t.shown.isEmpty()) return;
-        t.checkClock.start();
+        t.following = false;
+        settled = t.settled;
+        if (!ok && !why.isEmpty())
+            t.remark = QStringLiteral("The Shhh Audio Engine couldn't go over the notes, so they stay as they were heard while it played. %1").arg(why);
     }
-    const auto give = [&] {
-        t.over = true;
-        post(t, [this] {
-            m_checking = false;
-            emit checkChanged();
-        });
-    };
-    const auto weigh = [&t](const Note& n, const std::function<double()>& attack) {
-        for (auto it = std::lower_bound(t.careful.cbegin(), t.careful.cend(), n.start - kAgain, [](const Judged& j, double at) { return j.note.start < at; });
-             it != t.careful.cend() && it->note.start <= n.start + kAgain; ++it)
-            if (it->note.midi == n.midi && it->heard >= std::min(PianoCheck::kLook, n.length()) - 0.06) return Judged{n, it->score, it->heard};
-        const double struck = attack();
-        return t.judge(n, struck > 0 ? struck : 0.6);
-    };
+    if (settled) finish(t, ok);
+}
+
+bool LiveListener::follow(Take& t, QString* why) {
+    static std::atomic<double> usual{0};
+    const FullSpeed fast;
+    const double share = alongside();
+    {
+        QMutexLocker l(&t.lock);
+        while (!t.halt && !t.settled && !(share > 0 && t.seconds() >= kFirstLook)) t.more.wait(&t.lock, 500);
+        if (t.halt) return false;
+        if (t.settled && t.tape.size() == 0) return true;
+    }
     AdvancedEngine engine(&t.halt);
-    QString why;
-    if (!engine.load(&why)) { give(); return; }
-    std::vector<float> mono;
-    qint64 fed = 0;
-    bool slow = false;
-    while (!t.halt) {
+    if (!engine.load(why)) return false;
+    std::vector<float> sound(size_t(2 * AdvancedEngine::kWindow * kWideRate));
+    const qint64 width = qint64(sound.size()) / 2;
+    double until = 0, cost = 0, step = kFirstLook;
+    QElapsedTimer begun;
+    while (true) {
+        double from = 0, total = 0, last = 0;
         bool settled = false;
         {
             QMutexLocker l(&t.lock);
-            while (!t.halt && !t.settled && (slow || qint64(t.sound.size()) - fed < kWideRate)) t.more.wait(&t.lock, 500);
-            if (t.halt) return;
+            const auto due = [&] {
+                if (t.settled) return true;
+                const bool rested = !begun.isValid() || begun.elapsed() / 1000.0 >= std::min(cost / std::max(0.01, share), std::max(kMostStep, cost / kMostBusy));
+                const bool lull = t.seconds() - t.lastLoud > kLull && t.lastWorth() > until;
+                return share > 0 && ((rested && t.seconds() - until >= step) || lull);
+            };
+            while (!t.halt && !due()) t.more.wait(&t.lock, 200);
+            if (t.halt) return false;
             settled = t.settled;
-            const qint64 until = std::min<qint64>(qint64(t.sound.size()), fed + 2 * kWideRate);
-            mono.resize(size_t(until - fed));
-            for (qint64 i = fed; i < until; ++i) mono[size_t(i - fed)] = t.sound[size_t(i)] / 32767.f;
-        }
-        if (mono.empty()) {
-            if (settled) break;
-            continue;
-        }
-        const double before = engine.heard();
-        QElapsedTimer cost;
-        cost.start();
-        if (!engine.add(mono.data(), qint64(mono.size()), 1, &why)) { if (!t.halt) give(); return; }
-        fed += qint64(mono.size());
-        const double heard = engine.heard();
-        if (heard > before) {
-            if (!settled) {
-                QVector<Judged> careful;
-                for (const Note& n : engine.soFar()) {
-                    if (t.halt) return;
-                    careful << weigh(n, [&] {
-                        QMutexLocker l(&t.lock);
-                        return startHeard(t.so, n.midi, n.start);
-                    });
-                }
-                order(careful);
-                {
-                    QMutexLocker l(&t.lock);
-                    t.careful = careful;
-                    t.carefulTo = heard;
-                }
-                compose(t, false);
-                slow = cost.elapsed() / 1000.0 > alongside() * (heard - before);
+            total = t.seconds();
+            last = t.lastWorth();
+            if (settled && until >= last - 0.01) {
+                t.carefulTo = std::numeric_limits<double>::infinity();
+                t.verified = true;
+                return true;
             }
+            const double to = std::min(until + kMostStep, settled ? last : total);
+            const qint64 first = std::llround(to * kWideRate) - width;
+            from = double(first) / kWideRate;
+            t.tape.read(first, width, sound.data());
+            t.passTo = to;
+            t.passCost = cost > 0 ? cost : usual.load();
+            t.pass.start();
         }
+        if (settled) QThread::currentThread()->setPriority(QThread::NormalPriority);
+        begun.start();
+        if (!engine.listen(sound, 2, from, why)) return false;
+        usual = cost = begun.nsecsElapsed() / 1e9;
+        until = engine.until();
+        step = std::clamp(cost / std::max(0.01, share), kLeastStep, kMostStep);
+        const bool over = settled && until >= last - 0.01;
+
+        QVector<Note> heard;
+        QVector<Pedal> pedals;
+        engine.take(&heard, &pedals);
+        QVector<Judged> known, careful;
         {
             QMutexLocker l(&t.lock);
-            t.part = std::clamp(heard / std::max(0.1, t.seconds()), 0.0, 0.98);
+            known = t.careful;
         }
+        careful.reserve(heard.size());
+        for (Note n : std::as_const(heard)) {
+            if (t.halt) return false;
+            if (n.midi < t.settings.lowest || n.midi > t.settings.highest || n.length() < t.settings.shortestSureMs / 1000.0 || n.start >= total) continue;
+            n.end = std::min(n.end, total);
+            const Judged* same = nullptr;
+            for (auto it = std::lower_bound(known.cbegin(), known.cend(), n.start - kAgain, [](const Judged& j, double at) { return j.note.start < at; });
+                 it != known.cend() && it->note.start <= n.start + kAgain; ++it)
+                if (it->note.midi == n.midi && Take::watched(*it, n)) same = &*it;
+            Judged j = same ? *same : t.judge(n);
+            j.note = n;
+            j.careful = true;
+            careful << j;
+        }
+        order(careful);
+        {
+            QMutexLocker l(&t.lock);
+            const auto recent = std::lower_bound(careful.cbegin(), careful.cend(), from - 1, [](const Judged& j, double at) { return j.note.start < at; }) - careful.cbegin();
+            QVector<Judged> weighed = careful.mid(recent);
+            weighCareful(weighed, t.so);
+            careful.resize(recent);
+            careful << weighed;
+            t.careful = careful;
+            t.pedals = pedals;
+            t.looked = until;
+            t.carefulTo = over ? std::numeric_limits<double>::infinity() : until - kUnsureEdge;
+            t.pass.invalidate();
+            t.verified = over;
+            ++t.facts.carefulPasses;
+            t.facts.carefulMs += cost * 1000;
+            t.facts.carefulWorstMs = std::max(t.facts.carefulWorstMs, cost * 1000);
+            t.facts.heardCarefully = qint64(std::min(until, total) * kWideRate);
+        }
+        if (over) return true;
+        compose(t);
         if (settled) post(t, [this] { emit checkChanged(); });
     }
-    if (t.halt) return;
-    Heard heard;
-    if (!engine.finish(&heard.notes, &heard.pedals, &why)) { if (!t.halt) give(); return; }
-    QVector<Judged> careful;
-    const Found chosen = choose(heard, t.so, t.settings);
-    for (const Note& n : chosen.notes) {
-        if (t.halt) return;
-        careful << weigh(n, [&n] { return n.second; });
-    }
-    order(careful);
-    if (t.halt) return;
+}
+
+void LiveListener::finish(Take& t, bool checked) {
     {
         QMutexLocker l(&t.lock);
-        t.careful = careful;
-        t.pedals = heard.pedals;
-        t.verified = true;
-        t.part = 1;
+        t.finished = true;
     }
-    compose(t, true);
-    t.over = true;
-    post(t, [this] {
+    compose(t);
+    Diagnostics facts;
+    {
+        QMutexLocker l(&t.lock);
+        t.facts.lost = t.facts.received - t.facts.kept - t.facts.silent - t.facts.paused;
+        t.facts.verified = checked;
+        t.facts.pianoCheck = t.pianoCheck;
+        t.facts.device.filled = std::round(t.facts.device.filled * 1000) / 1000;
+        facts = t.facts;
+    }
+    if (facts.received > 0) {
+        QJsonArray takes;
+        if (QFile f(diagnosticsFile()); f.open(QIODevice::ReadOnly)) takes = QJsonDocument::fromJson(f.readAll()).array();
+        QJsonObject o = facts.toJson();
+        o.insert(QStringLiteral("started"), t.record.created.toString(Qt::ISODate));
+        takes.prepend(o);
+        while (takes.size() > kTakesNoted) takes.removeLast();
+        if (QSaveFile f(diagnosticsFile()); f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(takes).toJson());
+            f.commit();
+        }
+    }
+    post(t, [this, checked] {
         m_checking = false;
-        m_checked = true;
+        m_checked = checked;
+        set(State::Done);
+        emit textChanged();
         emit checkChanged();
     });
 }
 
-void LiveListener::compose(Take& t, bool final) {
+bool LiveListener::compose(Take& t, bool now) {
     QMutexLocker one(&t.composing);
     QVector<Judged> list;
-    bool verified = false;
+    QVector<Pedal> pedals;
+    const bool pianoCheck = t.pianoCheck;
+    bool verified = false, final = false;
     double seconds = 0;
     {
         QMutexLocker l(&t.lock);
         verified = t.verified;
+        final = t.finished;
         seconds = t.seconds();
-        if (verified) list = t.careful;
-        else {
-            for (const Judged& j : std::as_const(t.careful)) if (j.note.start < t.carefulTo) list << j;
-            const auto checked = list.size();
-            for (const Judged& j : std::as_const(t.quick)) {
-                if (j.note.start < t.carefulTo - kOverlap) continue;
-                bool twice = false;
-                for (qsizetype i = checked - 1; i >= 0 && list[i].note.start > j.note.start - 1; --i)
-                    twice |= list[i].note.midi == j.note.midi && std::abs(list[i].note.start - j.note.start) < kOverlap;
-                if (!twice) list << j;
-            }
+        pedals = t.pedals;
+        const auto others = pianoCheck ? QVector<QPair<double, double>>() : otherInstruments(t.quick, t.careful, t.carefulTo);
+        const auto elsewhere = [&others](double at) {
+            const auto it = std::upper_bound(others.cbegin(), others.cend(), at, [](double x, const QPair<double, double>& o) { return x < o.first; });
+            return it != others.cbegin() && at <= std::prev(it)->second;
+        };
+        const bool goesOn = !others.isEmpty() && others.last().second > t.carefulTo - 3;
+        for (const Judged& j : std::as_const(t.careful)) if (j.note.start < t.carefulTo && !elsewhere(j.note.start)) list << j;
+        const auto checked = list.size();
+        for (const Judged& j : overheard(t.quick, t.careful, t.carefulTo, pianoCheck)) if (!elsewhere(j.note.start)) list << j;
+        for (Judged j : std::as_const(t.quick)) {
+            const bool later = j.note.start >= t.carefulTo - kOverlap;
+            j.taken = later ? goesOn : elsewhere(j.note.start);
+            if (later ? verified : !j.taken) continue;
+            if (!j.taken) j.note.end = std::min(j.note.end, j.falls);
+            bool twice = false;
+            for (qsizetype i = checked - 1; i >= 0 && list[i].note.start > j.note.start - 1; --i)
+                twice |= list[i].note.midi == j.note.midi && std::abs(list[i].note.start - j.note.start) < kOverlap;
+            if (!twice) list << j;
         }
     }
     order(list);
+    Tally tally;
     Transcription out;
-    out.notes = pianoOnly(list, final);
+    out.notes = chosen(list, t.settings, pianoCheck, &tally);
     out.nextId = int(out.notes.size()) + 1;
     out.source = verified ? QStringLiteral("advanced") : QString();
     double end = 0;
     for (const Note& n : std::as_const(out.notes)) end = std::max(end, n.end);
     out.duration = final ? std::min(seconds, end + 0.5) : seconds;
+    bool same = false;
     {
         QMutexLocker l(&t.lock);
-        bool same = !final && out.notes.size() == t.shown.size();
+        same = out.notes.size() == t.shown.size();
         for (int i = 0; same && i < out.notes.size(); ++i)
             same = out.notes[i].midi == t.shown[i].midi && std::abs(out.notes[i].start - t.shown[i].start) < 0.01 && std::abs(out.notes[i].end - t.shown[i].end) < 0.01;
         t.shown = out.notes;
-        if (same && !t.stale) return;
-        t.stale = !final && t.written.isValid() && t.written.elapsed() < t.rest;
-        if (t.stale) return;
+        Diagnostics& f = t.facts;
+        f.unsure = tally.unsure;
+        f.foreign = tally.foreign;
+        f.joined = tally.joined;
+        f.starts = int(out.notes.size());
+        f.ends = f.together = f.mostAtOnce = 0;
+        f.sure = 0;
+        QVector<double> sounding;
+        for (int i = 0; i < out.notes.size(); ++i) {
+            const Note& n = out.notes[i];
+            f.ends += n.end < seconds;
+            f.sure += (n.attack - f.sure) / (i + 1);
+            f.together += (i > 0 && n.start - out.notes[i - 1].start < kTogether) || (i + 1 < out.notes.size() && out.notes[i + 1].start - n.start < kTogether);
+            sounding.removeIf([&n](double e) { return e <= n.start; });
+            sounding << n.end;
+            f.mostAtOnce = std::max(f.mostAtOnce, int(sounding.size()));
+        }
+        if (same && !t.stale && !final) return false;
+        t.stale = !final && !now && t.written.isValid() && t.written.elapsed() < t.rest;
+        if (t.stale) return false;
     }
     if (final && !out.notes.isEmpty()) {
         out.beats = findBeats(verified ? synthesize(out.notes, out.duration) : t.so, out.notes, t.settings, out.duration);
-        out.pedals = verified ? t.pedals : QVector<Pedal>();
+        out.pedals = verified ? pedals : QVector<Pedal>();
         assess(&out, t.settings);
     }
     QElapsedTimer cost;
@@ -802,6 +1113,25 @@ void LiveListener::compose(Take& t, bool final) {
         t.written.start();
     }
     post(t, [this] { emit textChanged(); });
+    return !same;
+}
+
+QString LiveListener::diagnosticsFile() { return QDir(Paths::dataDir()).filePath(QStringLiteral("listening.json")); }
+
+QJsonObject LiveListener::Diagnostics::toJson() const {
+    const auto seconds = [](qint64 frames) { return std::round(double(frames) / kWideRate * 1000) / 1000; };
+    const auto rounded = [](double v) { return std::round(v * 1000) / 1000; };
+    return QJsonObject{
+        {"framesReceived", received}, {"framesRecognized", kept}, {"framesLost", lost},
+        {"secondsSilent", seconds(silent)}, {"secondsPaused", seconds(paused)},
+        {"secondsHeardQuickly", seconds(heardQuickly)}, {"secondsHeardExactly", seconds(heardCarefully)},
+        {"deviceGaps", device.gaps}, {"deviceBreaks", device.breaks}, {"deviceReopened", device.reopened}, {"secondsFilled", device.filled}, {"deviceLag", rounded(device.lag)},
+        {"loudest", rounded(loudest)},
+        {"quickPasses", quickPasses}, {"quickMs", rounded(quickPasses ? quickMs / quickPasses : 0)}, {"quickWorstMs", rounded(quickWorstMs)},
+        {"exactPasses", carefulPasses}, {"exactMs", rounded(carefulPasses ? carefulMs / carefulPasses : 0)}, {"exactWorstMs", rounded(carefulWorstMs)},
+        {"secondsBehind", rounded(behind)}, {"secondsBehindWorst", rounded(behindWorst)}, {"secondsWaitingWorst", rounded(backlogWorst)},
+        {"noteStarts", starts}, {"noteEnds", ends}, {"notesTogether", together}, {"mostAtOnce", mostAtOnce},
+        {"leftOutUnsure", unsure}, {"leftOutForeign", foreign}, {"strikesJoined", joined}, {"confidence", rounded(sure)}, {"checked", verified}, {"pianoCheck", pianoCheck}};
 }
 
 }

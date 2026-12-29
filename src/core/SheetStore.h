@@ -56,6 +56,7 @@ public:
 
     static SheetStore& instance();
     static constexpr qint64 kMaxBytes = 512 * 1024;
+    static constexpr qint64 kMaxFileBytes = 4 * 1024 * 1024;
     static constexpr int kMaxVersions = 30;
     static constexpr int kVersionGapSecs = 120;
 

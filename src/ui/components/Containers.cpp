@@ -45,9 +45,22 @@ Card::Card(QMargins padding, bool interactive, int spacing, QWidget* parent) : Q
     }
 }
 
-void headStrip(QPainter& p, const QRectF& r, double corner) {
+bool deepBoxes(const QWidget* w) {
+    for (const QWidget* up = w; up; up = up->parentWidget())
+        if (up->property("deepBoxes").toBool()) return true;
+    return inCompactWindow(w);
+}
+
+QColor headFill(const QWidget* w) {
     const Palette& t = Theme::p();
-    const QColor fill = Glass::instance().active() ? withAlpha(t.bg, t.dark ? 0.32 : 0.38) : t.bg;
+    const bool glass = Glass::instance().active();
+    if (t.dark && !deepBoxes(w)) return withAlpha(t.bg, glass ? 0.2 : 0.45);
+    return glass ? withAlpha(t.bg, t.dark ? 0.32 : 0.38) : t.bg;
+}
+
+void headStrip(QPainter& p, const QWidget* on, const QRectF& r, double corner) {
+    const Palette& t = Theme::p();
+    const QColor fill = headFill(on);
     p.save();
     p.setClipRect(r, Qt::IntersectClip);
     if (corner > 0) roundRect(p, r.adjusted(0, 0, 0, 24), corner, fill);
@@ -109,7 +122,7 @@ void Card::paintEvent(QPaintEvent*) {
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const double corner = cornerFor(this, Corner::Card, 10);
     Glass::instance().paint(p, this, r, corner, mix(t.panel, mix(t.panel, t.hover, 0.35), m_hover), QColor(), Glass::Layer::Card);
-    if (m_head) headStrip(p, QRectF(1, 1, width() - 2, kHead), corner - 0.5);
+    if (m_head) headStrip(p, this, QRectF(1, 1, width() - 2, kHead), corner - 0.5);
     paintDecoration(p, r);
     roundRect(p, r, corner, QColor(), mix(t.border, t.borderStrong, m_hover));
     if (t.edgeLight > 0) {
@@ -141,8 +154,8 @@ Tag::Tag(const QString& text, Tone tone, bool dot, QWidget* parent) : QWidget(pa
 
 void Tag::setText(const QString& text) {
     m_text = text;
-    const QFontMetrics fm(uiFont(11, QFont::Medium));
-    setFixedSize(fm.horizontalAdvance(text) + 16 + (m_dot ? 12 : 0), 22);
+    const QFontMetrics fm(uiFont(m_bare ? 13 : 11, QFont::Medium));
+    setFixedSize(fm.horizontalAdvance(text) + (m_bare ? 2 : 16) + (m_dot ? (m_bare ? 14 : 12) : 0), 22);
     update();
 }
 
@@ -158,6 +171,17 @@ void Tag::paintEvent(QPaintEvent*) {
     case Info: c = t.info; break;
     case Accent: c = t.accent; break;
     default: break;
+    }
+    if (m_bare) {
+        if (m_dot) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(m_dotColor.isValid() ? m_dotColor : c.isValid() ? c : t.text3);
+            p.drawEllipse(QRectF(0.5, height() / 2.0 - 3.5, 7, 7));
+        }
+        p.setFont(uiFont(13, QFont::Medium));
+        p.setPen(t.text);
+        p.drawText(QRectF(m_dot ? 14 : 0, 0, width(), height()), Qt::AlignVCenter, m_text);
+        return;
     }
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const double corner = cornerFor(this, Corner::Tag, 5);
@@ -230,7 +254,9 @@ PageHeader::PageHeader(const QString& crumb, const QString& title, const QString
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(10);
 
-    auto* crumbs = new QHBoxLayout;
+    m_crumbs = new QWidget;
+    auto* crumbs = new QHBoxLayout(m_crumbs);
+    crumbs->setContentsMargins(0, 0, 0, 0);
     crumbs->setSpacing(6);
     const QStringList parts = crumb.split('/');
     for (int i = 0; i < parts.size(); ++i) {
@@ -239,12 +265,13 @@ PageHeader::PageHeader(const QString& crumb, const QString& title, const QString
         if (!last) crumbs->addWidget(new IconView("chevron-right", 12, "3"));
     }
     crumbs->addStretch();
-    outer->addLayout(crumbs);
+    outer->addWidget(m_crumbs);
 
     outer->setSizeConstraint(QLayout::SetNoConstraint);
     m_row = new QBoxLayout(QBoxLayout::LeftToRight);
     m_row->setSpacing(16);
-    auto* text = new QVBoxLayout;
+    m_text = new QVBoxLayout;
+    auto* text = m_text;
     text->setSpacing(4);
     m_heading = makeLabel(title, 24, QFont::DemiBold, "1", false, true, -0.3);
     m_heading->setWordWrap(true);
@@ -262,17 +289,39 @@ PageHeader::PageHeader(const QString& crumb, const QString& title, const QString
     outer->addLayout(m_row);
 }
 
+ElidedLabel* PageHeader::useName() {
+    auto* name = new ElidedLabel;
+    name->setElideMode(Qt::ElideRight);
+    name->setFont(m_heading->font());
+    name->setMinimumHeight(QFontMetrics(name->font()).height() + 2);
+    delete m_text->replaceWidget(m_heading, name);
+    delete m_heading;
+    m_heading = name;
+    m_named = true;
+    m_crumbs->hide();
+    m_subtitle->hide();
+    m_side->setLeastAtWidth(true);
+    m_row->setAlignment(m_side, Qt::AlignVCenter);
+    return name;
+}
+
+void PageHeader::showSide(bool on) {
+    m_side->setVisible(on);
+    place();
+}
+
 void PageHeader::add(QWidget* w) { m_side->add(w); }
 
 QSize PageHeader::minimumSizeHint() const {
-    return {std::max(m_side->minimumSizeHint().width(), m_heading->minimumSizeHint().width()), QWidget::minimumSizeHint().height()};
+    const int words = m_named ? 0 : m_heading->minimumSizeHint().width();
+    return {std::max(m_side->isHidden() ? 0 : m_side->minimumSizeHint().width(), words), QWidget::minimumSizeHint().height()};
 }
 
 void PageHeader::place() {
     if (!placeBeside(m_row, m_side, width(), m_side->count() ? 250 : 0, 16)) return;
     const bool below = m_row->direction() == QBoxLayout::TopToBottom;
     m_row->setSpacing(below ? 14 : 16);
-    m_row->setAlignment(m_side, below ? Qt::AlignLeft : Qt::AlignBottom);
+    m_row->setAlignment(m_side, below ? Qt::AlignLeft : m_named ? Qt::AlignVCenter : Qt::AlignBottom);
     updateGeometry();
 }
 
@@ -629,6 +678,7 @@ private:
 };
 
 Panel::Panel(const QString& icon, const QString& title, const QString& subtitle, QWidget* parent) : QFrame(parent), m_title(title) {
+    setProperty("deepBoxes", true);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(1, 1, 1, 1);
     v->setSpacing(0);
@@ -723,8 +773,8 @@ void Panel::paintEvent(QPaintEvent*) {
     const bool open = m_content->isVisible() && m_content->height() > 0;
     Glass::instance().paint(p, this, r, Corner::Card, t.panel, QColor(), Glass::Layer::Card);
     const double strip = m_header->geometry().bottom() + 1;
-    if (open) headStrip(p, QRectF(1, 1, width() - 2, strip), Corner::Card - 0.5);
-    else roundRect(p, r, Corner::Card, Glass::instance().active() ? withAlpha(t.bg, t.dark ? 0.32 : 0.38) : t.bg);
+    if (open) headStrip(p, this, QRectF(1, 1, width() - 2, strip), Corner::Card - 0.5);
+    else roundRect(p, r, Corner::Card, headFill(this));
     roundRect(p, r, Corner::Card, QColor(), t.border);
     if (t.edgeLight > 0) {
         p.setClipRect(QRectF(0, 0, width(), 4));
@@ -936,7 +986,10 @@ void BriefRow::setBlocked(const QString& reason) {
 
 void BriefRow::paintEvent(QPaintEvent*) {
     int top = -1;
-    if (const auto* group = qobject_cast<const FieldGroup*>(parentWidget())) top = group->rowsTop();
+    if (const auto* group = qobject_cast<const FieldGroup*>(parentWidget())) {
+        if (group->plain()) return;
+        top = group->rowsTop();
+    }
     else if (const auto* card = qobject_cast<const Card*>(parentWidget()); card && card->headLabel()) top = card->headBottom();
     if (top >= 0 && y() <= top + 1) return;
     QPainter p(this);
@@ -994,10 +1047,22 @@ FieldGroup::FieldGroup(const QString& title, const QString& icon, const QString&
     v->addLayout(m_body);
 }
 
+void FieldGroup::setPlain(bool first) {
+    m_plain = true;
+    m_lined = !first;
+    layout()->setContentsMargins(0, first ? 8 : 30, 0, 0);
+    m_head->setContentsMargins(0, 0, 0, 4);
+    m_body->setContentsMargins(0, 0, 0, 0);
+    m_strip->setMinimumHeight(28);
+    m_title->setFont(uiFont(14, QFont::DemiBold));
+    update();
+}
+
 void FieldGroup::addHeaderWidget(QWidget* w) { m_head->addWidget(w, 0, Qt::AlignVCenter); }
 
 void FieldGroup::adoptHead(QWidget* w) {
     if (auto* inner = w->layout()) inner->setContentsMargins(0, 0, 0, 0);
+    for (int i = 0; i < m_head->count(); ++i) m_head->setStretch(i, 0);
     m_head->addWidget(w, 1);
     m_strip->show();
 }
@@ -1030,6 +1095,10 @@ void FieldGroup::setSubtitle(const QString& text) {
 
 void FieldGroup::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    if (!m_strip->isHidden()) headStrip(p, QRectF(0, 0, width(), rowsTop()));
+    if (m_plain) {
+        if (m_lined) p.fillRect(QRectF(0, 13, width(), 1), Theme::p().borderStrong);
+        return;
+    }
+    if (!m_strip->isHidden()) headStrip(p, this, QRectF(0, 0, width(), rowsTop()));
     if (y() > 0) p.fillRect(QRectF(0, 0, width(), 1), Theme::p().border);
 }
