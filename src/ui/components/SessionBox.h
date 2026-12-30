@@ -17,6 +17,7 @@ class Toggle;
 class Button;
 class BriefRow;
 class FieldGroup;
+class IconButton;
 class KeyRecorder;
 
 QString sustainWarning();
@@ -43,6 +44,7 @@ private:
     void refreshSheets();
     void refreshProfiles();
     void refreshPresets();
+    void refreshHumanization();
     void showGroup(QWidget* group);
     QString tabKey() const;
 
@@ -64,6 +66,12 @@ private:
     QLabel* m_profileNote = nullptr;
     SegmentedControl* m_timingMode = nullptr;
     BriefRow* m_timingRow = nullptr;
+    BriefRow* m_humanizeRow = nullptr;
+    BriefRow* m_humanizeEvery = nullptr;
+    Toggle* m_humanizeParts[3] = {};
+    BriefRow* m_humanizeRandom = nullptr;
+    BriefRow* m_humanizeConfig = nullptr;
+    QWidget* m_humanizeOffer = nullptr;
     SliderField* m_speed = nullptr;
     Button* m_speedReset = nullptr;
     QSpinBox* m_bpm = nullptr;

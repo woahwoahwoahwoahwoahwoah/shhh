@@ -291,6 +291,9 @@ void buildNextNote(FloaterWindow*, QVBoxLayout* body) {
 
 void buildSession(FloaterWindow* w, QVBoxLayout* body) {
     body->addWidget(new SessionBox(true, w), 1);
+    const auto name = [w] { w->setTitleDetail(Autoplayer::instance().sheetName()); };
+    QObject::connect(&Autoplayer::instance(), &Autoplayer::sheetChanged, w, name);
+    name();
 }
 
 void buildPitch(FloaterWindow* w, QVBoxLayout* body) {

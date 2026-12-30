@@ -876,7 +876,7 @@ static void testTranscribeUi(const QString& tmp) {
     CHECK(window.sidebar()->item("transcribe") && MainWindow::pageOrder().contains("transcribe"));
     const QStringList order = MainWindow::pageOrder();
     CHECK(window.sidebar()->item("transcribe")->text() == "PDF Transcriber");
-    CHECK(order.indexOf("library") == order.indexOf("humanizer") + 1 && order.indexOf("midi") == order.indexOf("collections") + 1
+    CHECK(order.indexOf("humanization") == order.indexOf("humanizer") + 1 && order.indexOf("library") == order.indexOf("humanization") + 1 && order.indexOf("midi") == order.indexOf("collections") + 1
           && order.indexOf("librescore") == order.indexOf("midi") + 1 && order.indexOf("transcribe") == order.indexOf("librescore") + 1 && order.indexOf("audio") == order.indexOf("transcribe") + 1
           && order.indexOf("video") == order.indexOf("audio") + 1
           && order.indexOf("history") == order.indexOf("video") + 1);

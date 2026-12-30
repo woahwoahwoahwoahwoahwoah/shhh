@@ -16,6 +16,7 @@
 #include "core/WorkspaceStore.h"
 #include "ui/shell/MainWindow.h"
 #include "ui/shell/UpdateDialog.h"
+#include "core/youtube/Renewal.h"
 #include "core/update/Updater.h"
 #include "ui/AppShortcuts.h"
 #include "ui/SheetEditor.h"
@@ -279,7 +280,7 @@ QWidget* group(const QString& title, QWidget** cardBody = nullptr, QMargins padd
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* card = new Card(padding, false, 0);
-    card->addHead(title);
+    card->addHead(title, 20);
     v->addWidget(card);
     if (cardBody) *cardBody = card;
     return w;
@@ -528,6 +529,43 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         connect(&prefs, &Preferences::changed, group, sync);
         connect(&u, &Updater::changed, group, sync);
         sync();
+
+        using YouTube::Renewal;
+        auto& tool = Renewal::instance();
+        auto* look = new Button(QStringLiteral("Look for a newer one"), "refresh", Button::Secondary);
+        look->setObjectName("renewYtDlp");
+        connect(look, &QAbstractButton::clicked, this, [] {
+            auto& r = Renewal::instance();
+            if (r.state() == Renewal::State::Getting) r.cancel();
+            else if (r.state() == Renewal::State::Newer) r.get();
+            else r.look();
+        });
+        auto* links = new SettingRow("YouTube links", QString(), look);
+        links->setObjectName("ytDlpStatus");
+        group->add(links);
+        const auto show = [links, look] {
+            const auto& r = Renewal::instance();
+            using State = Renewal::State;
+            const QString version = r.version();
+            const QString have = version.isEmpty() ? QStringLiteral("The part of shhh that gets videos from YouTube is missing.")
+                                                   : QStringLiteral("yt-dlp %1 gets the videos for the Audio Reader and the Synthesia Video Reader.").arg(version);
+            QString more;
+            switch (r.state()) {
+            case State::Idle: more = QStringLiteral("A newer one can help when YouTube refuses downloads."); break;
+            case State::Looking: more = QStringLiteral("Asking GitHub…"); break;
+            case State::Current: more = QStringLiteral("It's the newest."); break;
+            case State::Newer: more = QStringLiteral("%1 is out.").arg(r.newerVersion()); break;
+            case State::Getting: more = QStringLiteral("Getting %1: %2%.").arg(r.newerVersion()).arg(int(r.part() * 100)); break;
+            case State::Done: more = QStringLiteral("It's the newest."); break;
+            case State::Failed: more = r.problem(); break;
+            }
+            links->descriptionLabel()->setText(have + QLatin1Char(' ') + more);
+            look->setEnabled(r.state() != State::Looking);
+            look->setText(r.state() == State::Newer ? QStringLiteral("Get %1").arg(r.newerVersion()) : r.state() == State::Getting ? QStringLiteral("Cancel") : QStringLiteral("Look for a newer one"));
+            look->setIconName(r.state() == State::Newer ? "download" : r.state() == State::Getting ? "x" : "refresh");
+        };
+        connect(&tool, &Renewal::changed, group, show);
+        show();
         m_anchors.insert("updates", group);
         place("application", group);
     }
@@ -1366,8 +1404,8 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
     nh->addWidget(fromFile);
     nh->addWidget(backupNow);
     auto* nowRow = new SettingRow("Back up now",
-        "Sheets with their details, collections, custom themes, playback history and settings: key bindings, profiles and "
-        "your dashboard included. Sheet version history isn't included.", now);
+        "Sheets with their details, bookmarks and note settings, collections, Note Configuration profiles, presets, layouts, "
+        "custom themes, playback history and all settings. Earlier versions of sheets, recordings, transcriptions and background pictures aren't included.", now);
     bc->body()->addWidget(nowRow);
     auto* listHost = new QWidget;
     m_backupList = new QVBoxLayout(listHost);
@@ -1388,7 +1426,9 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
                 QStringLiteral("Restore the backup from %1?").arg(info.created.toString("d MMMM yyyy, HH:mm")),
                 QStringLiteral("It has %1 sheets, %2 collections, %3 custom themes and %4 sessions. Everything here now is "
                                "replaced, after a backup of it is made, so you can go back. shhh restarts to finish.")
-                    .arg(info.sheets).arg(info.collections).arg(info.themes).arg(info.sessions),
+                        .arg(info.sheets).arg(info.collections).arg(info.themes).arg(info.sessions)
+                    + (info.everything ? QString() : QStringLiteral(" An older shhh made this backup, so it has no Note Configuration profiles, presets, layouts or "
+                                                                    "settings of single sheets and notes. Those stay as they are now.")),
                 "Restore"))
             return;
         Autoplayer::instance().stop();

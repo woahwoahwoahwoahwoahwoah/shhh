@@ -4,6 +4,7 @@
 #include "core/audio/Transcription.h"
 #include "core/transcribe/Job.h"
 #include "core/transcribe/Preview.h"
+#include "core/youtube/Fetch.h"
 #include "ui/pages/Page.h"
 
 #include <QJsonObject>
@@ -32,6 +33,7 @@ class SheetEditor;
 class Slider;
 class Tag;
 class Toggle;
+class YouTubeRow;
 namespace Audio { class Playback; class Reading; }
 namespace TranscribeUi { class CheckPanel; class DropZone; class ProgressLine; class StageRow; }
 
@@ -50,17 +52,31 @@ signals:
 public:
     virtual bool startFile(const QString& path, QString* error = nullptr) = 0;
     virtual void chooseFile() = 0;
+    bool startLink(const QString& text, QString* error = nullptr);
+    void askForLink();
+    bool getAgain(QString* error = nullptr);
     Audio::Reading* reading() const { return m_job; }
+    YouTube::Fetch* fetching() const { return m_fetch; }
+    Transcribe::Steps* working() const;
+    QString workingOn() const;
+    YouTubeRow* linkRow() const { return m_linkRow; }
     Audio::Store& store() const { return m_kind.store; }
     bool openRecord(const QString& id, QString* error = nullptr);
     void closeReview();
     bool tryAgain(QString* error = nullptr);
     void leaveProgress();
+    void stopWorking();
+    bool againMayHelp() const;
+    QString newerTool() const;
+    void getNewerTool();
+    bool renewing() const { return m_renewing; }
+    QString whyFailed() const;
     int doubtful() const;
     void convertFrom(QWidget* host, QWidget* anchor, const std::function<void()>& check, const std::function<void(const QString& sheet)>& made = {}, bool loads = false);
     void exportFrom(QWidget* host);
-    bool takesFile(const QMimeData* m) const { return takes(m); }
+    bool takesFile(const QMimeData* m) const { return !fileIn(m).isEmpty(); }
     QString droppedFile(const QMimeData* m) const { return fileIn(m); }
+    QString droppedLink(const QMimeData* m) const { return linkIn(m); }
     QString recordId() const { return m_recordId; }
     const Audio::Record& record() const { return m_record; }
     const Audio::Transcription& transcription() const { return m_t; }
@@ -133,7 +149,14 @@ protected:
     virtual bool takes(const QMimeData* m) const;
     virtual void drop(const QMimeData* m);
     QString fileIn(const QMimeData* m) const;
+    QString linkIn(const QMimeData* m) const;
+    virtual bool canStart(QString* why) const { Q_UNUSED(why); return true; }
+    virtual void beforeFetch() {}
+    void forgetFetch();
+    bool startFetch(const YouTube::Link& link, const QString& forRecord, QString* error);
+    bool sourceIsThere(const Audio::Record& r) const;
     void follow(Audio::Reading* job);
+    void showWork(const Transcribe::Steps* work, const QString& about);
     QWidget* unsureRow();
     QString busy() const;
     QWidget* buildHistory();
@@ -151,6 +174,9 @@ protected:
     void rebuildHistory();
     void onJobChanged();
     void onJobFinished(bool ok);
+    void onFetchFinished(bool ok);
+    void showFailure(const QString& headline, const QString& why);
+    void renew();
     void load(const Audio::Record& r, const Audio::Transcription& t, const Audio::Activations& a, const Audio::Waveform& w);
     void changed(bool save = true);
     void setFromHistory(const Audio::Transcription& t);
@@ -171,6 +197,9 @@ protected:
     const Kind m_kind;
     Audio::Settings m_settings;
     QPointer<Audio::Reading> m_job;
+    QPointer<YouTube::Fetch> m_fetch;
+    QString m_fetchFor;
+    bool m_renewing = false, m_renewFailed = false;
     QString m_recordId;
     Audio::Record m_record;
     Audio::Transcription m_t;
@@ -194,6 +223,7 @@ protected:
     View m_view = View::Start;
     bool m_building = false;
     TranscribeUi::DropZone* m_dropZone = nullptr;
+    YouTubeRow* m_linkRow = nullptr;
     QWidget* m_head = nullptr;
     QVBoxLayout* m_headSlot = nullptr;
     QVBoxLayout* m_setupSlot = nullptr;
@@ -215,6 +245,8 @@ protected:
     QVector<TranscribeUi::StageRow*> m_stageRows;
     Button* m_cancel = nullptr;
     Button* m_retry = nullptr;
+    Button* m_renew = nullptr;
+    Button* m_report = nullptr;
     Button* m_back = nullptr;
     QLabel* m_title = nullptr;
     QLabel* m_meta = nullptr;

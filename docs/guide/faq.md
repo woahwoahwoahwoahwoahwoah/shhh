@@ -24,7 +24,7 @@ shhh doesn't change a game, doesn't read its memory and doesn't inject anything.
 
 ### Does shhh send anything about me?
 
-No. There is no tracking and no account. It connects to the internet for three things: the public boards and score collections of the Sheet Library, the files you choose there, and the question to GitHub whether a new version is out. Recordings, videos, PDFs and sheets stay on your PC.
+No. There is no tracking and no account. It connects to the internet for four things: the public boards and score collections of the Sheet Library, the files you choose there, links you paste, and the question to GitHub whether a new version is out. Recordings, videos, PDFs and sheets stay on your PC.
 
 ## Sheets
 
@@ -42,7 +42,9 @@ Because the notation only says which notes come after one another. Use Manual to
 
 ### Can I turn a YouTube video into a sheet?
 
-Not from its link. Play the video in your browser and use the [Listening floater](listening-floater.md), which writes down the piano it hears.
+Yes. Paste its link into the Audio Reader, which reads the sound, or into the Synthesia Video Reader if the video shows keys that light up. [YouTube links](transcription.md#youtube-links) explains both.
+
+YouTube's terms allow downloads only where YouTube or the owner of the video allows them. So use it for your own videos, for videos with an open license, and where you have permission.
 
 ### Are transcribed notes exact?
 
@@ -60,7 +62,9 @@ Not with key presses, because Windows sends those to the window in front. With a
 
 ### How do I make it sound more human?
 
-Choose **Configured** in Session › Playing and try a profile in [Note Configuration](note-configuration.md). A little variation and chord spread do more than random mistakes.
+Press **Start Humanization** on the [Smart Humanization](smart-humanization.md) page. An AI pianist adds the pedal and decides how loud each note is, and the timing gets small random changes. Your original stays in the sheet. Turn on **Humanize every sheet** beside it, and shhh does this for each sheet you load.
+
+For your own touch, choose **Configured** in Session › Playing and try a profile in [Note Configuration](note-configuration.md). A little variation and chord spread do more than random mistakes.
 
 ### Can I record what is played?
 

@@ -46,7 +46,9 @@ private:
     void refreshMore();
     QWidget* buildPlayer();
     QWidget* buildPlayback();
+    QWidget* buildHumanize();
     QWidget* buildMidi();
+    void refreshHumanize();
     ::Panel* section(const QString& key, const QString& title, const QString& description, QWidget* content);
     QLabel* m_title;
     QLabel* m_detail;
@@ -69,6 +71,9 @@ private:
     Toggle* m_smartTranspose;
     QList<::Panel*> m_sections;
     ::Panel* m_tracks;
+    BriefRow* m_humanizeRow;
+    BriefRow* m_humanizeEvery;
+    QLabel* m_humanizeNow;
     QLabel* m_tracksNow;
     QLabel* m_velocityNow;
     QLabel* m_midiNow;

@@ -7,10 +7,10 @@ shhh comes as a zip file. You unpack it and start it. There is no installer, and
 | | |
 | --- | --- |
 | Windows | Windows 10 or 11, 64-bit |
-| Disk space | About 350 MB for shhh itself, plus your sheets and recordings |
+| Disk space | About 700 MB for shhh itself, plus your sheets and recordings |
 | Memory | The Shhh Audio Engine uses about 1 GB while it listens to a recording. Playing needs far less |
 | Processor | Any 64-bit processor. Reading audio is faster on one with AVX2 |
-| Internet | Only for the Sheet Library, the score search and updates. Everything else works offline |
+| Internet | Only for the Sheet Library, the score search, links you paste and updates. Everything else works offline |
 
 Two things are optional:
 
@@ -32,7 +32,7 @@ The program is not signed with a paid certificate, so Windows may say that it pr
 You can check that the download is the original one. GitHub shows a SHA-256 checksum beside every file of a release. Compare it with the one of your file:
 
 ```powershell
-Get-FileHash .\shhh-0.8.3-windows-x64.zip
+Get-FileHash .\shhh-0.9.2-windows-x64.zip
 ```
 
 ## The first start

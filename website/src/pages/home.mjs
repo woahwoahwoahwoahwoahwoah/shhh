@@ -13,7 +13,7 @@ const opening = `
 <canvas class="roll" aria-hidden="true"></canvas>
 <div class="pitch">
 <h1 id="headline"><span>Virtual piano autoplayer</span> <span>for Windows</span></h1>
-<p>shhh is free and plays sheets in Roblox and other piano games. You can also set the rhythm yourself or play along on your own keyboard, and make sheets from MIDI files, scores, recordings and videos.</p>
+<p>shhh is free and plays sheets in Roblox and other piano games, with the pedal and the touch of a pianist. You can also set the rhythm yourself or play along on your own keyboard, and make sheets from MIDI files, scores, recordings and videos.</p>
 <div class="actions"><a class="button main" href="${site.latest}" data-asset>${icon('download')}Download for Windows</a><a class="button" href="${site.repo}">${mark}GitHub</a></div>
 <p class="fine">Version <span data-version>${site.version}</span> for Windows 10 and 11, 64-bit. Open source.</p>
 </div>
@@ -30,6 +30,20 @@ const opening = `
 <button class="mute" type="button" aria-pressed="false" aria-label="Mute">${icon('sound')}${icon('silent')}</button>
 </div>
 </div>
+</section>`
+
+const touches = [
+  ['Pedal', 'The AI presses and lifts the sustain pedal along with the music, like a pianist\'s foot. You hear it in the game with Sustain on, and on a MIDI output.', '#pedal'],
+  ['Velocity', 'Every key gets a loudness of its own, also inside a chord, so phrases can swell and fade. You hear it on a MIDI output.', '#velocity'],
+  ['Timing', 'The music runs ahead and falls behind a little, and notes start and end a few milliseconds off, as they do under real hands.', '#midi-randomization'],
+  ['For every sheet', 'One switch humanizes each sheet as soon as you load it. Most take about a second, and the original always stays in the sheet.', '#humanize-every-sheet']
+]
+
+const pianist = `
+<section class="bring" aria-labelledby="pianist">
+<div class="page grid"><h2 id="pianist">It plays like a pianist</h2><p class="lead">A sheet only says which notes to play. It doesn't say how loud they are, when the pedal goes down or where a pianist takes a little time. Smart Humanization adds all of that, with an AI trained on recordings of real pianists. That sets shhh apart from an autoplayer that only presses keys in time.</p></div>
+<figure class="page">${shot('smart-humanization', 'The Smart Humanization page with Chopin\'s Waltz in A minor: the humanized notes over the original ones, with velocity and pedal below', { sizes: '100vw' })}<figcaption>Chopin's Waltz in A minor. The outlines are the notes as written, the filled bars are how shhh plays them. Below are the loudness of every note and the pedal, which the AI pressed 39 times in two minutes.</figcaption></figure>
+<div class="page grid"><dl>${touches.map(([name, text, to]) => `<div><dt><a href="~/docs/smart-humanization/${to}">${name}</a></dt><dd>${text}</dd></div>`).join('')}</dl></div>
 </section>`
 
 const score = [['u', 0], ['[6p]', 500], ['a', 750], ['[etus]', 1000], ['[etus]', 1500], ['[2d]', 2000], ['f', 2250], ['[eyig]', 2500], ['[eyi]', 3000]]
@@ -80,8 +94,8 @@ const sources = [
   ['A MIDI file', 'Every note, length, velocity and tempo change of the file, to the microsecond.', 'transcription/#midi-importer'],
   ['A MuseScore score', 'Read as written, with its repeats played out, its ornaments and its dynamics. MusicXML too.', 'transcription/#librescore'],
   ['Printed music', 'A PDF, digital or scanned. The page stays beside the notes, so you can check them.', 'transcription/#pdf-transcriber'],
-  ['A recording', 'Heard note by note by a network trained for piano. Notes it is unsure of are marked.', 'audio-reader/'],
-  ['A video of lit keys', 'shhh finds the keyboard in the picture and follows every key from lit to dark.', 'transcription/#synthesia-video-reader'],
+  ['A recording', 'Heard note by note by a network trained for piano. Notes it is unsure of are marked. A YouTube link works too.', 'audio-reader/'],
+  ['A video of lit keys', 'shhh finds the keyboard in the picture and follows every key from lit to dark, in a file or from a YouTube link.', 'transcription/#synthesia-video-reader'],
   ['Sound from your PC', 'The Listening floater writes a sheet while a video or a song plays.', 'listening-floater/'],
   ['The Sheet Library', 'Search more than 30,000 community sheets and 3,000 scores, also without a connection.', 'sheet-library/']
 ]
@@ -152,6 +166,6 @@ export const page = {
   path: '',
   kind: 'home',
   title: 'shhh: the virtual piano autoplayer for Windows',
-  description: 'shhh plays piano sheets in Roblox and other universal piano games, follows you when you play yourself, and writes new sheets from MIDI files, scores, recordings and videos. Free and open source.',
-  body: opening + ways + tour + bring + punctual + windows + looks + end
+  description: 'shhh plays piano sheets in Roblox and other universal piano games, with the pedal and the touch of a real pianist, follows you when you play yourself, and writes new sheets from MIDI files, scores, recordings and videos. Free and open source.',
+  body: opening + pianist + ways + tour + bring + punctual + windows + looks + end
 }

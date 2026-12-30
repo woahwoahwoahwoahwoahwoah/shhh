@@ -1,7 +1,6 @@
 #include "Reading.h"
 #include "AudioMidi.h"
 #include "Decoder.h"
-#include "core/FullSpeed.h"
 #include "core/Midi.h"
 #include "core/transcribe/Store.h"
 
@@ -9,7 +8,6 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QThread>
 #include <algorithm>
 #include <cmath>
 
@@ -29,25 +27,7 @@ QString sizeText(qint64 bytes) {
 }
 
 Reading::Reading(Store& store, const QVector<StepInfo>& steps, const QString& threadName, QObject* parent)
-    : QObject(parent), m_store(store), m_steps(steps), m_threadName(threadName) {
-    m_states.fill(StageState::Pending, steps.size());
-    m_parts.fill(0, steps.size());
-    for (int i = 0; i < steps.size(); ++i) m_details << QString();
-}
-
-Reading::~Reading() { stop(); }
-
-void Reading::stop() {
-    m_cancel = true;
-    if (!m_thread) return;
-    m_thread->wait();
-    delete m_thread;
-    m_thread = nullptr;
-}
-
-StageState Reading::state(int s) const { QMutexLocker l(&m_lock); return m_states.value(s, StageState::Pending); }
-QString Reading::detail(int s) const { QMutexLocker l(&m_lock); return m_details.value(s); }
-QString Reading::error() const { QMutexLocker l(&m_lock); return m_error; }
+    : Steps(steps, threadName, parent), m_store(store) {}
 
 QString Reading::draft() const { QMutexLocker l(&m_lock); return m_draft; }
 int Reading::draftNotes() const { QMutexLocker l(&m_lock); return m_draftNotes; }
@@ -71,55 +51,9 @@ void Reading::showDraft(const std::function<QVector<Note>()>& find) {
     notify(true);
 }
 
-double Reading::progress() const {
-    QMutexLocker l(&m_lock);
-    double done = 0, all = 0;
-    for (int i = 0; i < m_steps.size(); ++i) {
-        all += m_steps[i].weight;
-        if (m_states[i] == StageState::Done || m_states[i] == StageState::Skipped) done += m_steps[i].weight;
-        else if (m_states[i] == StageState::Running) done += m_steps[i].weight * m_parts[i];
-    }
-    return all > 0 ? std::clamp(done / all, 0.0, 1.0) : 0.0;
-}
-
-void Reading::set(int s, StageState st, const QString& detail) {
-    {
-        QMutexLocker l(&m_lock);
-        m_states[s] = st;
-        m_details[s] = detail;
-        if (st == StageState::Running) m_parts[s] = 0;
-    }
-    notify(true);
-}
-
-void Reading::part(int s, double done, const QString& detail) {
-    {
-        QMutexLocker l(&m_lock);
-        m_parts[s] = std::clamp(done, 0.0, 1.0);
-        m_details[s] = detail;
-    }
-    notify();
-}
-
-void Reading::fail(int s, const QString& why) {
-    {
-        QMutexLocker l(&m_lock);
-        m_states[s] = StageState::Failed;
-        m_details[s] = why;
-        m_error = why;
-    }
-    notify(true);
-}
-
-void Reading::notify(bool now) {
-    if (!now && m_lastNotify.isValid() && m_lastNotify.elapsed() < 100) return;
-    m_lastNotify.start();
-    QMetaObject::invokeMethod(this, [this] { emit changed(); }, Qt::QueuedConnection);
-}
-
 bool Reading::begin(const QString& path, const Settings& settings, QString* error, const QString& again) {
     auto failStart = [&](const QString& m) { if (error) *error = m; return false; };
-    if (m_running || m_thread) return failStart(QStringLiteral("This reading has started already"));
+    if (!idle()) return failStart(QStringLiteral("This reading has started already"));
     const QFileInfo fi(path);
     if (!fi.isFile()) return failStart(QStringLiteral("%1 isn't there").arg(fi.fileName()));
     m_path = fi.absoluteFilePath();
@@ -132,32 +66,22 @@ bool Reading::begin(const QString& path, const Settings& settings, QString* erro
         m_record.title = fi.completeBaseName();
         m_record.created = QDateTime::currentDateTime();
     }
+    if (const YouTube::Media from = YouTube::Shelf::at(m_path); !from.address.isEmpty()) {
+        m_record.link = from.address;
+        if (!before && !from.title.isEmpty()) m_record.title = from.title;
+    }
     m_record.sourcePath = m_path;
     m_record.sourceName = fi.fileName();
     m_record.sourceSize = fi.size();
     m_record.modified = QDateTime::currentDateTime();
     m_record.format = fi.suffix().toUpper() + (isVideoExtension(fi.suffix()) ? QStringLiteral(" video") : QString());
-    for (int i = 0; i < m_steps.size(); ++i) { m_states[i] = StageState::Pending; m_details[i].clear(); m_parts[i] = 0; }
-    m_error.clear();
     m_draft.clear();
     m_draftNotes = 0;
     m_drafted.invalidate();
-    m_cancel = false;
-    m_ok = false;
-    m_running = true;
-    m_elapsed = 0;
-    m_clock.start();
-    m_thread = QThread::create([this] {
-        const FullSpeed fast;
-        work();
-    });
-    m_thread->setObjectName(m_threadName);
-    connect(m_thread, &QThread::finished, this, &Reading::complete, Qt::QueuedConnection);
-    m_thread->start(QThread::LowPriority);
+    m_hold.reset(m_path);
+    launch();
     return true;
 }
-
-void Reading::cancel() { m_cancel = true; }
 
 bool Reading::keep(int step, const Transcription& t) {
     set(step, StageState::Running);
@@ -208,21 +132,11 @@ void Reading::succeed(Transcription&& t) {
     m_ok = true;
 }
 
-void Reading::complete() {
-    if (m_thread) {
-        m_thread->wait();
-        delete m_thread;
-        m_thread = nullptr;
-    }
-    m_elapsed = m_clock.isValid() ? m_clock.elapsed() : 0;
-    m_running = false;
+void Reading::ended() {
     if (m_ok) {
         m_store.put(m_record);
     } else {
-        if (m_cancel) {
-            QMutexLocker l(&m_lock);
-            m_error = QStringLiteral("Cancelled");
-        }
+        if (m_cancel) setError(QStringLiteral("Cancelled"));
         if (!m_again) {
             Transcribe::removeFolder(m_store.folderOf(m_record.id));
             if (!m_cancel) {
@@ -234,8 +148,7 @@ void Reading::complete() {
             }
         }
     }
-    emit changed();
-    emit finished(m_ok);
+    m_hold.reset();
 }
 
 }

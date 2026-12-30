@@ -1031,7 +1031,6 @@ static void testUpdate(const QString& tmp, const QString& only = {}) {
     if (want("brackets")) testBrackets();
     if (want("glass")) testGlass(tmp);
     if (want("logo")) testLogo();
-    if (want("youtube")) testNoYouTube(tmp);
     if (want("audiocheck")) testAudioCheck(tmp);
     if (want("pdfcheck")) testScoreCheck(tmp);
     if (only == "probe") testProbe();

@@ -1230,7 +1230,8 @@ void NoteWorkspace::Impl::refreshTransport() {
         timeAll->clear();
     }
     if (timingInfo) timingInfo->setText(pl.original ? QStringLiteral("Original timing (Note Configuration off)")
-                        : pl.sourceTiming ? QStringLiteral("Timing from the MIDI file") : QStringLiteral("Timing from the Automatic Configuration"));
+                        : pl.sourceTiming ? (doc->state().timing.contains("humanized") ? QStringLiteral("Timing from Smart Humanization") : QStringLiteral("Timing from the MIDI file"))
+                                          : QStringLiteral("Timing from the Automatic Configuration"));
 }
 
 void NoteWorkspace::Impl::noteMenu(int i, const QPoint& g) {
@@ -2068,7 +2069,7 @@ void NoteWorkspace::Impl::refreshInfo() {
     };
     QString html = QStringLiteral("<table width='100%' cellspacing=0 cellpadding=0 style='border-collapse:collapse'>");
     html += row("Plays at", clock(n.startMs));
-    html += row(pl.sourceTiming ? "In the MIDI file" : "Before humanizing", clock(n.originalStartMs));
+    html += row(!pl.sourceTiming ? "Before humanizing" : doc->state().timing.contains("humanized") ? "In the sheet" : "In the MIDI file", clock(n.originalStartMs));
     html += row("Delay before", QStringLiteral("%1 ms").arg(n.gapMs) + (n.baseGapMs != n.gapMs ? QStringLiteral("  (was %1)").arg(n.baseGapMs) : QString()));
     html += row("Length", QStringLiteral("%1 ms").arg(n.durationMs) + (n.customHold ? QStringLiteral("  (its own)") : QString()));
     if (i < doc->sheet().events.size()) {

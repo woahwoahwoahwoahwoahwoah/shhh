@@ -1,5 +1,6 @@
 #include "ReaderPage.h"
 #include "AudioRoll.h"
+#include "YouTubeRow.h"
 #include "core/Bus.h"
 #include "core/Midi.h"
 #include "core/Paths.h"
@@ -10,6 +11,7 @@
 #include "core/audio/Decoder.h"
 #include "core/audio/Playback.h"
 #include "core/audio/Reading.h"
+#include "core/youtube/Renewal.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
@@ -22,12 +24,14 @@
 #include "ui/transcribe/CheckPanel.h"
 #include "ui/transcribe/TranscribeWidgets.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
@@ -117,7 +121,7 @@ ReaderPage::ReaderPage(const Kind& kind) : Page(kind.id, kind.title, kind.subtit
     connect(&m_previewTimer, &QTimer::timeout, this, &ReaderPage::updateSheetPreview);
     m_clock.setInterval(500);
     connect(&m_clock, &QTimer::timeout, this, [this] {
-        if (m_job && m_progressElapsed) m_progressElapsed->setText(clock(m_job->elapsedMs() / 1000.0, false));
+        if (const auto* now = working(); now && m_progressElapsed) m_progressElapsed->setText(clock(now->elapsedMs() / 1000.0, false));
     });
     m_playback = new Playback(this);
     m_playback->setVolume(std::clamp(Paths::settings().value(settingKey("volume"), 90).toInt(), 0, 100) / 100.0);
@@ -180,6 +184,7 @@ void ReaderPage::build() {
         refreshTime();
     });
     connect(&m_preview, &Transcribe::Preview::stopped, this, [this] { refreshTools(); });
+    connect(&YouTube::Renewal::instance(), &YouTube::Renewal::changed, this, &ReaderPage::renew);
 
     rebuildHistory();
     refreshReady();
@@ -357,26 +362,28 @@ void ReaderPage::rebuildHistory() {
         auto* t = new QVBoxLayout;
         t->setSpacing(2);
         t->addWidget(label(nameFor(r), 13, QFont::DemiBold, nullptr, true));
-        QStringList meta{r.sourceName};
+        QStringList meta{r.link.isEmpty() ? r.sourceName : QStringLiteral("YouTube")};
         if (r.seconds > 0) meta << clock(r.seconds, false);
         meta << Library::relativeTime(r.modified.isValid() ? r.modified : r.created);
         if (r.notes) meta << QStringLiteral("%1 notes").arg(r.notes);
         if (r.bpm > 0 && r.status != QLatin1String("failed")) meta << QStringLiteral("%1 BPM").arg(std::lround(r.bpm));
         if (r.status == QLatin1String("failed") && !r.error.isEmpty()) meta << r.error;
         auto* sub = label(meta.join(QStringLiteral(" · ")), 12, QFont::Normal, "3", true);
-        sub->setToolTip(QDir::toNativeSeparators(r.sourcePath));
+        sub->setToolTip(r.link.isEmpty() ? QDir::toNativeSeparators(r.sourcePath) : r.link);
         t->addWidget(sub);
         h->addLayout(t, 1);
         h->addWidget(new Tag(statusWord(r.status), statusTone(r.status)));
         const QString id = r.id;
-        const QString source = r.sourcePath;
+        const QString source = r.sourcePath, link = r.link;
+        const bool there = sourceIsThere(r);
+        const auto readAgain = [this, source, link, there](QString* err) { return there ? startFile(source, err) : startLink(link, err); };
         if (r.status == QLatin1String("failed")) {
             auto* again = new Button(QStringLiteral("Try again"), "refresh", Button::Secondary, true);
-            again->setEnabled(QFileInfo::exists(source));
+            again->setEnabled(there || !link.isEmpty());
             again->setToolTip(again->isEnabled() ? say(QStringLiteral("Read the recording again")) : say(QStringLiteral("The recording isn't there anymore")));
-            connect(again, &QAbstractButton::clicked, this, [this, source, id] {
+            connect(again, &QAbstractButton::clicked, this, [this, readAgain, id] {
                 QString err;
-                if (startFile(source, &err)) m_kind.store.remove(id);
+                if (readAgain(&err)) m_kind.store.remove(id);
                 else notifyError(err);
             });
             h->addWidget(again);
@@ -393,7 +400,7 @@ void ReaderPage::rebuildHistory() {
         const QString sheetId = r.sheetId;
         const QString name = nameFor(r);
         const bool hasMidi = QFileInfo::exists(m_kind.store.midiPath(id));
-        connect(more, &QAbstractButton::clicked, this, [this, more, id, sheetId, name, hasMidi, source] {
+        connect(more, &QAbstractButton::clicked, this, [this, more, id, sheetId, name, hasMidi, link, there, readAgain] {
             Menu m(this);
             if (hasMidi)
                 m.add(QStringLiteral("Export MIDI…"), "download", {}, [this, id, name] {
@@ -406,15 +413,21 @@ void ReaderPage::rebuildHistory() {
                 });
             if (!sheetId.isEmpty() && SheetStore::instance().find(sheetId))
                 m.add(QStringLiteral("Open its sheet"), "sheets", {}, [sheetId] { navigateTo("sheets"); emit Bus::instance().openSheet(sheetId); });
-            if (QFileInfo::exists(source))
-                m.add(say(QStringLiteral("Read the recording again")), "refresh", {}, [this, source] {
+            if (there || !link.isEmpty())
+                m.add(say(QStringLiteral("Read the recording again")), "refresh", {}, [this, readAgain] {
                     QString err;
-                    if (!startFile(source, &err)) notifyError(err);
+                    if (!readAgain(&err)) notifyError(err);
+                });
+            if (!link.isEmpty())
+                m.add(QStringLiteral("Copy its YouTube link"), "link", {}, [link] {
+                    QGuiApplication::clipboard()->setText(link);
+                    toast(QStringLiteral("Link copied"), "link");
                 });
             m.addSeparator();
-            m.add(QStringLiteral("Delete"), "trash", {}, [this, id, name] {
+            m.add(QStringLiteral("Delete"), "trash", {}, [this, id, name, link] {
                 if (!Library::confirm(this, QStringLiteral("Delete reading"), QStringLiteral("Delete “%1”?").arg(name),
-                                      say(QStringLiteral("Its notes, corrections and MIDI go. The recording and any sheet made from it stay.")), QStringLiteral("Delete")))
+                                      link.isEmpty() ? say(QStringLiteral("Its notes, corrections and MIDI go. The recording and any sheet made from it stay."))
+                                                     : QStringLiteral("Its notes, corrections, MIDI and the sound from YouTube go. Any sheet made from it stays."), QStringLiteral("Delete")))
                     return;
                 if (m_recordId == id) closeReview();
                 m_kind.store.remove(id);
@@ -427,7 +440,8 @@ void ReaderPage::rebuildHistory() {
 }
 
 QWidget* ReaderPage::buildProgress() {
-    auto* card = new Card(QMargins(24, 22, 24, 22), false, 14);
+    auto* card = new Card(QMargins(0, 4, 0, 0), false, 14);
+    card->setClear();
     auto* head = new QHBoxLayout;
     head->setSpacing(14);
     head->addWidget(new IconTile(m_kind.icon, 40, 20), 0, Qt::AlignTop);
@@ -448,6 +462,7 @@ QWidget* ReaderPage::buildProgress() {
     bar->addWidget(m_progressBar, 1);
     m_progressPercent = label(QStringLiteral("0%"), 12, QFont::DemiBold, "2");
     m_progressPercent->setMinimumWidth(40);
+    m_progressPercent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     bar->addWidget(m_progressPercent);
     card->body()->addLayout(bar);
     card->body()->addSpacing(4);
@@ -465,13 +480,24 @@ QWidget* ReaderPage::buildProgress() {
     m_back = new Button(QStringLiteral("Back"), "chevron-left", Button::Ghost);
     m_retry = new Button(QStringLiteral("Try again"), "refresh", Button::Primary);
     m_retry->setToolTip(say(QStringLiteral("Read the recording again")));
-    m_cancel = new Button(QStringLiteral("Cancel"), "x");
+    m_renew = new Button({}, "download", Button::Primary);
+    m_renew->setObjectName(named("Renew"));
+    m_renew->setToolTip(QStringLiteral("yt-dlp gets the videos from YouTube. A newer one may know what YouTube has changed. It comes from its page on GitHub, and its checksum is compared"));
+    m_report = new Button(QStringLiteral("Show details"), {}, Button::Ghost);
+    m_report->setObjectName(named("Report"));
+    m_report->setToolTip(QStringLiteral("The messages of the download, for finding out what went wrong"));
+    m_cancel = new Button(QStringLiteral("Cancel"), "x", Button::Link);
+    m_cancel->setObjectName(named("Cancel"));
     m_cancel->setToolTip(QStringLiteral("Stop reading: nothing is kept"));
     buttons->addWidget(m_back);
+    buttons->addWidget(m_report);
     buttons->addWidget(m_retry);
+    buttons->addWidget(m_renew);
     buttons->addWidget(m_cancel);
     card->body()->addLayout(buttons);
-    connect(m_cancel, &QAbstractButton::clicked, this, [this] { if (m_job) m_job->cancel(); });
+    connect(m_cancel, &QAbstractButton::clicked, this, &ReaderPage::stopWorking);
+    connect(m_renew, &QAbstractButton::clicked, this, &ReaderPage::getNewerTool);
+    connect(m_report, &QAbstractButton::clicked, this, [this] { YouTubeRow::showReport(this); });
     connect(m_retry, &QAbstractButton::clicked, this, [this] { if (QString err; !tryAgain(&err) && !err.isEmpty()) notifyError(err); });
     connect(m_back, &QAbstractButton::clicked, this, &ReaderPage::leaveProgress);
     auto* w = new QWidget;
@@ -482,8 +508,20 @@ QWidget* ReaderPage::buildProgress() {
     return w;
 }
 
+Transcribe::Steps* ReaderPage::working() const {
+    if (m_fetch && (m_fetch->running() || !m_job)) return m_fetch.data();
+    return m_job.data();
+}
+
+QString ReaderPage::workingOn() const {
+    if (working() == m_fetch && m_fetch) return m_fetch->videoTitle().isEmpty() ? m_fetch->link().address() : m_fetch->videoTitle();
+    return m_job ? QFileInfo(m_job->path()).fileName() : QString();
+}
+
 bool ReaderPage::tryAgain(QString* error) {
-    if (!m_job || m_job->running()) return false;
+    auto* last = working();
+    if (!last || last->running()) return false;
+    if (last == m_fetch) return !m_fetch->succeeded() && startFetch(m_fetch->link(), m_fetchFor, error);
     const QString failedId = m_job->isAgain() ? QString() : m_job->record().id;
     if (!retry(error)) return false;
     if (!failedId.isEmpty()) m_kind.store.remove(failedId);
@@ -491,22 +529,101 @@ bool ReaderPage::tryAgain(QString* error) {
 }
 
 void ReaderPage::leaveProgress() {
-    if (m_view != View::Progress || (m_job && m_job->running())) return;
+    const auto* now = working();
+    if (m_view != View::Progress || m_renewing || (now && now->running())) return;
+    forgetFetch();
     showView(comeBackTo());
     rebuildHistory();
 }
 
+void ReaderPage::stopWorking() {
+    if (m_renewing) YouTube::Renewal::instance().cancel();
+    else if (auto* now = working()) now->cancel();
+}
+
+bool ReaderPage::againMayHelp() const {
+    const auto* now = working();
+    if (!now || now->running() || now->succeeded() || m_renewing || now->error() == QLatin1String("Cancelled")) return false;
+    return now != m_fetch || (m_fetch->newer().isEmpty() && m_fetch->trouble().againMayHelp);
+}
+
+QString ReaderPage::newerTool() const {
+    const auto* now = working();
+    return now && now == m_fetch && !now->running() && !now->succeeded() && !m_renewing ? m_fetch->newer() : QString();
+}
+
+void ReaderPage::getNewerTool() {
+    auto& r = YouTube::Renewal::instance();
+    m_renewing = true;
+    r.get();
+    if (r.busy()) return;
+    m_renewing = false;
+    r.look();
+}
+
+QString ReaderPage::whyFailed() const {
+    const auto* now = working();
+    if (!now) return {};
+    if (now != m_fetch) return now->error();
+    if (m_fetch->newer().isEmpty()) return m_fetch->error();
+    if (m_renewFailed) return QStringLiteral("%1 The newer yt-dlp couldn't be fetched either: %2").arg(m_fetch->error(), YouTube::Renewal::instance().problem());
+    return QStringLiteral("%1 A newer yt-dlp is out, the part of shhh that gets videos from YouTube. It may help.").arg(m_fetch->error());
+}
+
 void ReaderPage::onJobChanged() {
-    if (!m_job) return;
-    for (int i = 0; i < m_stageRows.size(); ++i) m_stageRows[i]->set(m_job->state(i), m_job->detail(i));
-    const double p = m_job->progress();
+    auto* now = working();
+    if (!now) return;
+    const bool fetch = now == m_fetch;
+    for (int i = 0; i < now->steps() && i < m_stageRows.size(); ++i) m_stageRows[i]->set(now->state(i), now->detail(i));
+    const double p = now->progress();
     m_progressBar->setValue(p);
     m_progressPercent->setText(QStringLiteral("%1%").arg(int(std::floor(p * 100))));
-    const bool running = m_job->running();
-    m_cancel->setVisible(running);
-    m_retry->setVisible(!running && !m_job->succeeded() && m_job->error() != QLatin1String("Cancelled"));
-    m_back->setVisible(!running);
+    const bool running = now->running(), failed = !running && !now->succeeded() && now->error() != QLatin1String("Cancelled");
+    if (fetch) m_progressTitle->setText(m_fetch->videoTitle().isEmpty() ? QStringLiteral("Getting a video from YouTube") : QStringLiteral("Downloading “%1”").arg(m_fetch->videoTitle()));
+    const QString newer = newerTool();
+    m_cancel->setVisible(running || m_renewing);
+    m_cancel->setToolTip(m_renewing ? QStringLiteral("Stop getting the newer yt-dlp") : fetch ? QStringLiteral("Stop the download. Nothing is kept") : QStringLiteral("Stop reading: nothing is kept"));
+    m_retry->setVisible(againMayHelp());
+    m_retry->setToolTip(fetch ? QStringLiteral("Download it again") : say(QStringLiteral("Read the recording again")));
+    m_renew->setVisible(!newer.isEmpty());
+    if (!newer.isEmpty()) m_renew->setText(QStringLiteral("Get yt-dlp %1 and try again").arg(newer));
+    m_report->setVisible(fetch && failed);
+    m_back->setVisible(!running && !m_renewing);
     emit readingChanged();
+}
+
+void ReaderPage::renew() {
+    if (!m_renewing) return;
+    const auto& r = YouTube::Renewal::instance();
+    using State = YouTube::Renewal::State;
+    if (m_view != View::Progress || !m_fetch || m_fetch->running()) { m_renewing = false; return; }
+    if (r.state() == State::Getting) {
+        m_progressBar->setFailed(false);
+        m_progressBar->setValue(r.part());
+        m_progressPercent->setText(QStringLiteral("%1%").arg(int(std::floor(r.part() * 100))));
+        m_progressTitle->setText(QStringLiteral("Getting yt-dlp %1").arg(r.newerVersion()));
+        m_progressError->hide();
+        for (Button* b : {m_retry, m_renew, m_back, m_report}) b->hide();
+        m_cancel->show();
+        emit readingChanged();
+        return;
+    }
+    m_renewing = false;
+    if (r.state() == State::Done) {
+        toast(QStringLiteral("yt-dlp %1 is ready").arg(r.version()), "download");
+        if (QString err; !startFetch(m_fetch->link(), m_fetchFor, &err)) notifyError(err);
+        return;
+    }
+    m_renewFailed = r.state() == State::Failed;
+    onJobChanged();
+    showFailure(QStringLiteral("It couldn't be downloaded."), whyFailed());
+}
+
+void ReaderPage::showFailure(const QString& headline, const QString& why) {
+    m_progressBar->setFailed(true);
+    m_progressError->setText(QStringLiteral("<b>%1</b> %2").arg(headline, why.toHtmlEscaped()));
+    m_progressError->setTextFormat(Qt::RichText);
+    m_progressError->show();
 }
 
 void ReaderPage::onJobFinished(bool ok) {
@@ -534,10 +651,51 @@ void ReaderPage::onJobFinished(bool ok) {
         toast(m_recordId.isEmpty() ? QStringLiteral("Cancelled. Nothing was kept") : QStringLiteral("Cancelled. The notes are as they were"), "x");
         return;
     }
-    m_progressBar->setFailed(true);
-    m_progressError->setText(QStringLiteral("<b>It couldn't be read.</b> %1").arg(m_job->error().toHtmlEscaped()));
-    m_progressError->setTextFormat(Qt::RichText);
-    m_progressError->show();
+    showFailure(QStringLiteral("It couldn't be read."), m_job->error());
+    emit readingChanged();
+}
+
+void ReaderPage::onFetchFinished(bool ok) {
+    m_clock.stop();
+    if (!m_fetch) return;
+    onJobChanged();
+    refreshReady();
+    if (!ok && m_fetch->error() == QLatin1String("Cancelled")) {
+        showView(comeBackTo());
+        toast(m_fetchFor.isEmpty() ? QStringLiteral("Cancelled. Nothing was kept") : QStringLiteral("Cancelled. The notes are as they were"), "x");
+        forgetFetch();
+        return;
+    }
+    if (!ok) {
+        showFailure(QStringLiteral("It couldn't be downloaded."), whyFailed());
+        emit readingChanged();
+        return;
+    }
+    const YouTube::Media media = m_fetch->media();
+    forgetFetch();
+    if (m_linkRow) m_linkRow->setText({});
+    QString err;
+    if (!m_fetchFor.isEmpty()) {
+        const Record* found = m_kind.store.find(m_fetchFor);
+        if (!found) { YouTube::Shelf::drop(media.path); showView(View::Start); return; }
+        Record r = *found;
+        const QString before = r.sourcePath;
+        r.sourcePath = media.path;
+        r.sourceName = QFileInfo(media.path).fileName();
+        m_playback->close();
+        m_kind.store.put(r);
+        YouTube::Shelf::dropUnused(before);
+        if (!openRecord(r.id, &err)) { showView(View::Start); notifyError(err); return; }
+        toast(QStringLiteral("The video is here again"), m_kind.icon);
+        return;
+    }
+    if (startFile(media.path, &err)) {
+        if (m_kind.videos) toast(QStringLiteral("Downloaded “%1”. Check where the keys are, then read it").arg(media.title), "download");
+        return;
+    }
+    YouTube::Shelf::dropUnused(media.path);
+    showFailure(QStringLiteral("It couldn't be read."), err);
+    m_back->show();
     emit readingChanged();
 }
 
@@ -1802,11 +1960,12 @@ void ReaderPage::refreshHeader() {
     m_title->setText(nameFor(m_record));
     QStringList meta;
     meta << clock(m_t.duration > 0 ? m_t.duration : m_record.seconds, false);
+    if (!m_record.link.isEmpty()) meta << QStringLiteral("from YouTube");
     if (!m_record.format.isEmpty()) meta << m_record.format;
     if (!m_record.engine.isEmpty()) meta << m_record.engine;
     meta << QStringLiteral("read %1").arg(Library::relativeTime(m_record.created));
     m_meta->setText(meta.join(QStringLiteral(" · ")));
-    m_meta->setToolTip(QDir::toNativeSeparators(m_record.sourcePath));
+    m_meta->setToolTip(m_record.link.isEmpty() ? QDir::toNativeSeparators(m_record.sourcePath) : m_record.link);
     const int high = m_t.count(Confidence::High), medium = m_t.count(Confidence::Medium), low = m_t.count(Confidence::Low);
     int checked = 0;
     for (const Note& n : m_t.notes) checked += n.edited || n.added;
@@ -2007,7 +2166,9 @@ QWidget* ReaderPage::buildHistory() {
     connect(m_historyClear, &QAbstractButton::clicked, this, [this] {
         const int n = int(m_kind.store.all().size());
         if (!Library::confirm(this, say(QStringLiteral("Clear recordings read")), n == 1 ? QStringLiteral("Delete the reading in this list?") : QStringLiteral("Delete all %1 readings?").arg(n),
-                              say(QStringLiteral("Their notes, corrections and MIDI go, and this can't be undone. The recordings and any sheets made from them stay.")), QStringLiteral("Clear")))
+                              std::any_of(m_kind.store.all().cbegin(), m_kind.store.all().cend(), [](const Record& r) { return !r.link.isEmpty(); })
+                                  ? QStringLiteral("Their notes, corrections and MIDI go, and the sound of those from YouTube. This can't be undone. Your own files and any sheets made from them stay.")
+                                  : say(QStringLiteral("Their notes, corrections and MIDI go, and this can't be undone. The recordings and any sheets made from them stay.")), QStringLiteral("Clear")))
             return;
         if (!m_recordId.isEmpty()) closeReview();
         m_kind.store.clear();
@@ -2035,14 +2196,13 @@ QWidget* ReaderPage::unsureRow() {
 }
 
 QString ReaderPage::busy() const {
+    if (m_fetch && (m_fetch->running() || m_renewing)) return QStringLiteral("A video is being downloaded already. Wait for it, or cancel it.");
     return m_job && m_job->running() ? say(QStringLiteral("A recording is being read already: wait for it, or cancel it")) : QString();
 }
 
-void ReaderPage::follow(Reading* job) {
-    if (m_job) m_job->deleteLater();
-    m_job = job;
-    QStringList titles, shown;
-    for (int i = 0; i < job->steps(); ++i) titles << job->title(i);
+void ReaderPage::showWork(const Transcribe::Steps* work, const QString& about) {
+    QStringList titles;
+    for (int i = 0; i < work->steps(); ++i) titles << work->title(i);
     if (titles != m_stageTitles) {
         qDeleteAll(m_stageRows);
         m_stageRows.clear();
@@ -2054,17 +2214,81 @@ void ReaderPage::follow(Reading* job) {
             m_stageBox->addWidget(row);
         }
     }
-    connect(job, &Reading::changed, this, &ReaderPage::onJobChanged);
-    connect(job, &Reading::finished, this, &ReaderPage::onJobFinished);
-    const QFileInfo fi(job->path());
-    m_progressTitle->setText(QStringLiteral("Reading “%1”").arg(fi.fileName()));
-    m_progressSub->setText(QDir::toNativeSeparators(fi.absoluteFilePath()));
+    m_progressSub->setText(about);
     m_progressError->hide();
     m_progressBar->setFailed(false);
     m_progressElapsed->setText(QStringLiteral("0:00"));
     m_clock.start();
     showView(View::Progress);
     onJobChanged();
+}
+
+void ReaderPage::forgetFetch() {
+    if (m_fetch) m_fetch->deleteLater();
+    m_fetch = nullptr;
+}
+
+void ReaderPage::follow(Reading* job) {
+    forgetFetch();
+    if (m_job) m_job->deleteLater();
+    m_job = job;
+    connect(job, &Transcribe::Steps::changed, this, &ReaderPage::onJobChanged);
+    connect(job, &Transcribe::Steps::finished, this, &ReaderPage::onJobFinished);
+    const QFileInfo fi(job->path());
+    const YouTube::Media from = YouTube::Shelf::at(job->path());
+    m_progressTitle->setText(QStringLiteral("Reading “%1”").arg(from.address.isEmpty() ? fi.fileName() : from.title));
+    showWork(job, from.address.isEmpty() ? QDir::toNativeSeparators(fi.absoluteFilePath()) : from.address);
+}
+
+static QString elsewhere() { return QStringLiteral("Another video is being downloaded already. Wait for it, or cancel it."); }
+
+bool ReaderPage::startLink(const QString& text, QString* error) {
+    const auto no = [error](const QString& why) { if (error) *error = why; return false; };
+    const YouTube::Link link = YouTube::Link::read(text);
+    if (!link.valid()) return no(link.why);
+    if (const QString why = busy(); !why.isEmpty()) return no(why);
+    if (YouTube::Fetch::current()) return no(elsewhere());
+    if (QString why; !canStart(&why)) return no(why);
+    beforeFetch();
+    if (!recordId().isEmpty()) closeReview();
+    return startFetch(link, {}, error);
+}
+
+bool ReaderPage::getAgain(QString* error) {
+    const auto no = [error](const QString& why) { if (error) *error = why; return false; };
+    if (recordId().isEmpty() || record().link.isEmpty()) return no(say(QStringLiteral("No recording is open")));
+    if (const QString why = busy(); !why.isEmpty()) return no(why);
+    if (YouTube::Fetch::current()) return no(elsewhere());
+    pause();
+    cancelCheck();
+    saveNow();
+    return startFetch(YouTube::Link::read(record().link), recordId(), error);
+}
+
+bool ReaderPage::startFetch(const YouTube::Link& link, const QString& forRecord, QString* error) {
+    auto* fetch = new YouTube::Fetch(m_kind.videos ? YouTube::Want::Video : YouTube::Want::Sound, this);
+    if (!fetch->start(link, error)) { delete fetch; return false; }
+    if (m_job) m_job->deleteLater();
+    m_job = nullptr;
+    forgetFetch();
+    m_fetch = fetch;
+    m_fetchFor = forRecord;
+    m_renewing = m_renewFailed = false;
+    connect(fetch, &Transcribe::Steps::changed, this, &ReaderPage::onJobChanged);
+    connect(fetch, &Transcribe::Steps::finished, this, &ReaderPage::onFetchFinished);
+    showWork(fetch, link.address());
+    return true;
+}
+
+void ReaderPage::askForLink() {
+    beforeFetch();
+    if (m_view == View::Review) closeReview();
+    if (m_view == View::Start && m_linkRow) m_linkRow->takeFocus();
+}
+
+bool ReaderPage::sourceIsThere(const Record& r) const {
+    const QFileInfo fi(r.sourcePath);
+    return fi.isFile() && (!m_kind.videos || isVideoExtension(fi.suffix()));
 }
 
 bool ReaderPage::retry(QString* error) { return m_job && startFile(m_job->path(), error); }
@@ -2087,11 +2311,21 @@ QString ReaderPage::foundText(const Note& n) const {
     return parts.join(QStringLiteral(" · "));
 }
 
-bool ReaderPage::takes(const QMimeData* m) const { return !fileIn(m).isEmpty(); }
+bool ReaderPage::takes(const QMimeData* m) const { return !fileIn(m).isEmpty() || !linkIn(m).isEmpty(); }
 
 void ReaderPage::drop(const QMimeData* m) {
     QString err;
-    if (!startFile(fileIn(m), &err)) notifyError(err);
+    const QString file = fileIn(m);
+    if (!(file.isEmpty() ? startLink(linkIn(m), &err) : startFile(file, &err))) notifyError(err);
+}
+
+QString ReaderPage::linkIn(const QMimeData* m) const {
+    if (!m) return {};
+    QStringList texts;
+    for (const QUrl& u : m->urls()) if (!u.isLocalFile()) texts << u.toString(QUrl::FullyEncoded);
+    if (m->hasText()) texts << m->text().section(QLatin1Char('\n'), 0, 0);
+    for (const QString& t : texts) if (YouTube::Link::read(t).valid()) return t;
+    return {};
 }
 
 QString ReaderPage::fileIn(const QMimeData* m) const {

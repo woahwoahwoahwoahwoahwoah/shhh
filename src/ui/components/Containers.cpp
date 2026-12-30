@@ -116,6 +116,7 @@ void Card::mouseReleaseEvent(QMouseEvent* e) {
 }
 
 void Card::paintEvent(QPaintEvent*) {
+    if (m_clear) return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Palette& t = Theme::p();
@@ -1096,7 +1097,7 @@ void FieldGroup::setSubtitle(const QString& text) {
 void FieldGroup::paintEvent(QPaintEvent*) {
     QPainter p(this);
     if (m_plain) {
-        if (m_lined) p.fillRect(QRectF(0, 13, width(), 1), Theme::p().borderStrong);
+        if (m_lined) p.fillRect(QRectF(0, layout()->contentsMargins().top() * 13 / 30, width(), 1), Theme::p().borderStrong);
         return;
     }
     if (!m_strip->isHidden()) headStrip(p, this, QRectF(0, 0, width(), rowsTop()));

@@ -1,6 +1,6 @@
 # Audio Reader
 
-The **Audio Reader** listens to a recording and writes down the piano notes it hears. It takes audio files (MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more) and the sound of videos (MP4, MOV, MKV, WebM, AVI), up to two hours long.
+The **Audio Reader** listens to a recording and writes down the piano notes it hears. It takes audio files (MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more), the sound of videos (MP4, MOV, MKV, WebM, AVI) and YouTube links, up to two hours long.
 
 Solo piano works best. Dense chords, a lot of pedal, other instruments, voices and echo all cost accuracy, and shhh marks the notes it is unsure of.
 
@@ -10,6 +10,14 @@ Solo piano works best. Dense chords, a lot of pedal, other instruments, voices a
 2. Choose an engine, see below.
 3. Wait while it listens. You can keep using shhh, and **Cancel** stops at once.
 4. Check the notes, then press **Load**.
+
+## Reading a YouTube video
+
+1. Copy the link of the video.
+2. Paste it into the field under **Choose a recording…** and press **Read**. You can also drag the link onto the page.
+3. shhh gets the details of the video, downloads its sound and reads it like any recording. It shows how far each step is, and **Cancel** stops at once.
+
+The sound stays with the reading, so you can play it while you check the notes. It goes when you delete the reading. More about links, and what to do when one doesn't work, is under [YouTube links](transcription.md#youtube-links).
 
 ## The two engines
 
@@ -27,7 +35,7 @@ You can read the same recording again with the other engine. Undo takes you back
 
 The card beside the file field starts the [Listening floater](listening-floater.md) from this page. It writes down the piano music your PC is playing right now. The card has the same buttons as the floater, so you can start, pause, stop and save without leaving the page.
 
-![The Audio Reader before a recording is chosen: a field for files on the left and the card Listen to this PC on the right](../screenshots/audio-start.webp)
+![The Audio Reader before a recording is chosen: a field for files with a line for YouTube links on the left, and the card Listen to this PC on the right](../screenshots/audio-start.webp)
 
 ## Checking the notes
 
@@ -50,4 +58,4 @@ shhh also looks for the beat, so that bars start where you hear them. If it is w
 
 **Load** makes a sheet with the timing exactly as played and opens it in the Autoplayer. Notes that start within 30 ms of each other become one chord, because nobody presses all keys at the same instant. Each of them still plays at its own time. **Export** saves a MIDI file with a tempo map.
 
-Recordings you have read stay on the page. shhh keeps the notes and the waveform but doesn't copy the recording itself. If you moved the file, **Locate recording…** finds it again.
+Recordings you have read stay on the page. shhh keeps the notes and the waveform but doesn't copy your file. If you moved it, **Locate recording…** finds it again. Only the sound of YouTube videos is kept.

@@ -39,6 +39,7 @@ public:
     SectionLabel* headLabel() const { return m_headLabel; }
     int headBottom() const { return m_head ? kHead + 1 : 0; }
     static constexpr int kHead = 36;
+    void setClear() { m_clear = true; update(); }
 signals:
     void clicked();
     void hoverChanged(double value);
@@ -56,7 +57,7 @@ private:
     QHBoxLayout* m_headExtras = nullptr;
     SectionLabel* m_headLabel = nullptr;
     bool m_interactive;
-    bool m_pressed = false;
+    bool m_pressed = false, m_clear = false;
     double m_hover = 0.0;
     Tween* m_tween = nullptr;
 };

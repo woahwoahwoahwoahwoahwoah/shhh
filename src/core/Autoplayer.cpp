@@ -13,6 +13,7 @@
 #include <QMap>
 #include <QRandomGenerator>
 #include <algorithm>
+#include <utility>
 
 using Action = Preferences::Action;
 
@@ -119,8 +120,9 @@ void Autoplayer::makeTakes() {
             return t;
         };
         const Timing::NotePlan& n = m_plan.notes[i];
-        *notes << Engine::Note{n.gapMs, take(n.manual, velManual.value(i)), take(n.automatic, velAuto.value(i))};
+        *notes << Engine::Note{n.gapMs, take(n.manual, velManual.value(i)), take(n.automatic, velAuto.value(i)), n.pedalDown, n.pedal};
     }
+    notes->ownPedal = m_plan.pedals > 0;
     m_engine->made = notes;
 }
 
@@ -508,13 +510,14 @@ void Autoplayer::startFromKey(quint32 vk) {
     const QString key = Keys::name(vk);
     if (m_startKeyAt.isValid() && m_startKeyAt.elapsed() < kStartKeyGapMs) return;
     m_startKeyAt.start();
-    if (inSession() || scheduled()) {
+    if (inSession() || scheduled() || waiting()) {
         stop();
         emit notice(QStringLiteral("Stopped with %1").arg(key));
         return;
     }
     QString err;
     if (!start(&err)) { emit notice(QStringLiteral("Couldn't start: %1").arg(err)); return; }
+    if (waiting()) return;
     emit notice(scheduled() ? QStringLiteral("Starting in %1 s (%2)").arg(m_scheduleLeft).arg(key)
                             : QStringLiteral("Started with %1").arg(key));
 }
@@ -760,11 +763,12 @@ QStringList Autoplayer::noteIds() const {
 
 bool Autoplayer::loadSheet(const QString& id, QString* error) {
     const SheetEntry* e = SheetStore::instance().find(id);
-    if (!e) {
-        if (error) *error = QStringLiteral("That sheet no longer exists");
+    if (!e || (!m_heldFor.isEmpty() && !m_startsAfter)) {
+        if (error) *error = e ? m_heldFor : QStringLiteral("That sheet no longer exists");
         return false;
     }
     Edit edit(this);
+    m_waiting.reset();
     if (m_state != State::Stopped) stop();
     m_sheetId = e->id;
     m_sheetName = e->name;
@@ -789,6 +793,7 @@ bool Autoplayer::loadSheet(const QString& id, QString* error) {
 
 void Autoplayer::unload() {
     Edit edit(this);
+    m_waiting.reset();
     if (m_state != State::Stopped) stop();
     m_sheetId.clear();
     m_sheetName.clear();
@@ -809,6 +814,7 @@ void Autoplayer::unload() {
 
 void Autoplayer::setDraft(const QString& name, const QString& text) {
     Edit edit(this);
+    m_waiting.reset();
     if (m_state != State::Stopped) stop();
     m_sheetName = name.simplified().isEmpty() ? QStringLiteral("Untitled sheet") : name.simplified();
     m_text = Notation::sanitize(text);
@@ -853,6 +859,26 @@ bool Autoplayer::keepDraftAs(const QString& id) {
     return true;
 }
 
+void Autoplayer::keepTiming(const QJsonObject& timing) {
+    if (!m_draft) return;
+    m_draftTiming = timing;
+    rebuild();
+}
+
+void Autoplayer::hold(const QString& why, bool startsAfter) {
+    if (why == m_heldFor) return;
+    m_heldFor = why;
+    m_startsAfter = startsAfter && !why.isEmpty();
+    publish();
+    emit planChanged();
+    if (!why.isEmpty() || !m_waiting) return;
+    QTimer::singleShot(0, this, [this] {
+        if (!m_waiting || !m_heldFor.isEmpty()) return;
+        const Waiting w = *std::exchange(m_waiting, std::nullopt);
+        if (QString err; !begin(&err, w.countdown, w.leadMs)) emit notice(QStringLiteral("Couldn't start “%1”: %2").arg(m_sheetName, err));
+    });
+}
+
 void Autoplayer::reloadIfCurrent(const QString& id) {
     const SheetEntry* e = SheetStore::instance().find(id);
     if (!e || id != m_sheetId || m_draft) return;
@@ -877,6 +903,7 @@ int Autoplayer::eventAt(int textPos) const {
 
 bool Autoplayer::canStart(QString* error) const {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
+    if (!m_heldFor.isEmpty() && !m_startsAfter) return fail(m_heldFor);
     if (m_text.trimmed().isEmpty()) return fail(QStringLiteral("Choose or paste a piano sheet first"));
     if (const int errors = m_sheet.errorCount())
         return fail(QStringLiteral("Fix %1 notation error%2 in “%3” first").arg(errors).arg(errors == 1 ? "" : "s", m_sheetName));
@@ -904,6 +931,11 @@ bool Autoplayer::startNow(QString* error) {
 bool Autoplayer::begin(QString* error, bool countdown, int leadMs) {
     cancelSchedule();
     if (!canStart(error)) return false;
+    if (!m_heldFor.isEmpty()) {
+        m_waiting = Waiting{countdown, leadMs};
+        if (countdown) emit notice(QStringLiteral("Starts as soon as the sheet is humanized"));
+        return true;
+    }
     if (!KeyListener::instance().install()) {
         if (error) *error = QStringLiteral("Couldn't listen for the keyboard");
         return false;
@@ -1132,6 +1164,7 @@ void Autoplayer::cancelPending() {
 
 void Autoplayer::stop() {
     cancelSchedule();
+    m_waiting.reset();
     Edit edit(this);
     m_run = Run::None;
     m_countdownTimer.stop();
@@ -1592,6 +1625,7 @@ void Autoplayer::perform(int index, int extraDelayMs, quint32 holdVk) {
     const bool keyHeld = holdVk && m_held.contains(holdVk);
     PlaybackThread::instance().run([&] {
         if (keyHeld) m_engine->down.insert(holdVk);
+        m_engine->pedalNote(*notes, index, PlaybackThread::nowUs() + extraDelayMs * 1000LL, false);
         m_tailUs = std::max(m_tailUs, m_engine->play(take, PlaybackThread::nowUs(), extraDelayMs, holdVk));
     });
     KeySender::instance().flush();

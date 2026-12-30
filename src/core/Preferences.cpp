@@ -117,7 +117,7 @@ Preferences::Preferences() {
     m_keepMidiPlaying = s.value("midi/keepPlaying", true).toBool();
     m_smartTranspose = s.value("pitch/smartTranspose", false).toBool();
     m_checkUpdates = s.value("updates/check", true).toBool();
-    m_installUpdates = s.value("updates/install", false).toBool();
+    m_installUpdates = s.value("updates/install", true).toBool();
     m_skippedUpdate = s.value("updates/skip").toString();
     m_onboarded = s.value("onboarding/done", s.contains("playback/mode")).toBool();
     m_historyOn = s.value("history/enabled", true).toBool();

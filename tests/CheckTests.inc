@@ -97,49 +97,6 @@ static void testLogo() {
     }
 }
 
-static void testNoYouTube(const QString& tmp) {
-    section("The Audio Reader reads files only: no YouTube link, card or listening; dropping a recording still works");
-    MainWindow window;
-    window.askRecover = [](const RecoveryDraft&) { return 1; };
-    window.resize(1280, 860);
-    window.show();
-    window.go("audio", false);
-    wait(200);
-    auto* page = window.findChild<AudioReaderPage*>();
-    CHECK(page && page->isVisible());
-    if (!page) return;
-    bool named = false, said = false, linkField = false;
-    for (QObject* o : page->findChildren<QObject*>()) {
-        named |= o->objectName().contains("youtube", Qt::CaseInsensitive) || o->objectName().contains("link", Qt::CaseInsensitive);
-        if (auto* l = qobject_cast<QLabel*>(o)) said |= l->text().contains("YouTube", Qt::CaseInsensitive);
-        if (auto* b = qobject_cast<QAbstractButton*>(o)) said |= b->text().contains("YouTube", Qt::CaseInsensitive) || b->toolTip().contains("YouTube", Qt::CaseInsensitive);
-        if (auto* e = qobject_cast<QLineEdit*>(o)) linkField |= e->placeholderText().contains("youtu", Qt::CaseInsensitive) || e->placeholderText().contains("link", Qt::CaseInsensitive);
-    }
-    CHECK(!named && !said && !linkField);
-    shootWidget(page, "audio_reader_no_youtube");
-    auto enter = [&](QMimeData* mime) {
-        QDragEnterEvent ev(page->viewport()->rect().center(), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
-        ev.ignore();
-        QCoreApplication::sendEvent(page->viewport(), &ev);
-        return ev.isAccepted();
-    };
-    QMimeData link;
-    link.setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    link.setUrls({QUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")});
-    CHECK(!enter(&link));
-    std::vector<float> quiet(4410, 0.f);
-    const QString wav = tmp + "/dropped.wav";
-    CHECK(writeWav(wav, quiet, 44100, 1));
-    QMimeData file;
-    file.setUrls({QUrl::fromLocalFile(wav)});
-    CHECK(enter(&file));
-    QDragLeaveEvent leave;
-    QCoreApplication::sendEvent(page->viewport(), &leave);
-    bool helpOffers = false;
-    for (const Guide::Topic& t : Guide::topics()) helpOffers |= t.body.contains("YouTube", Qt::CaseInsensitive);
-    CHECK(!helpOffers);
-}
-
 namespace {
 struct Score2 { int found = 0, extra = 0; double f1 = 0; };
 Score2 scoreOf(const QVector<Audio::Note>& notes, const QVector<Expected>& expected, double tolerance = 0.05) {

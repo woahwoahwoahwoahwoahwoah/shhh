@@ -32,6 +32,13 @@
 
 Press **Stop**. shhh lets go of every key it holds. If the pedal seems stuck, tap the pedal key (`Space`) once in the game.
 
+## I hear no difference after humanizing
+
+- The pedal needs **Sustain** in Session › Sound, set to **Pedal**. In a game the pedal key has to be the right one, and some games have no pedal.
+- Loudness is only heard on a [MIDI output](midi.md). Key presses are always equally loud.
+- The timing changes are a few milliseconds, as with a good player. For more, raise **Drift** and **Starts** on the [Smart Humanization](smart-humanization.md) page and press Start Humanization again.
+- With **Configured** in Session › Playing, your own Note Configuration may set the pace instead of the sheet. The page tells you when that's so.
+
 ## The sound of the PC isn't heard
 
 This is about the [Listening floater](listening-floater.md).
@@ -44,6 +51,20 @@ This is about the [Listening floater](listening-floater.md).
 ## Reading a recording is slow
 
 The Shhh Audio Engine needs time, above all on a processor with few cores. Close other programs, or choose **Legacy** for a quick look. If it says that there isn't enough memory, it needs about 1 GB free.
+
+## A YouTube link doesn't work
+
+shhh says why, and **Show details** has the messages of the download.
+
+| Message | What to do |
+| --- | --- |
+| **YouTube refused the download** | Try again in a few minutes. If a button offers a newer yt-dlp, take it |
+| **YouTube's answer couldn't be understood** | YouTube has changed something. Look for a newer yt-dlp in Settings › Application › Updates |
+| **YouTube wants a sign in from this connection** | YouTube takes your connection for a robot. This often ends after some hours, and sooner without a VPN |
+| **This video is private**, **for members only**, or asks for your age | shhh doesn't sign in to YouTube, so it can't read these |
+| **A part of shhh is missing** or **damaged** | An antivirus program may have removed it. Unpack the zip again |
+
+You can always read a file instead: a video or recording you have, or whatever plays on your PC with the [Listening floater](listening-floater.md).
 
 ## The Sheet Library is empty
 

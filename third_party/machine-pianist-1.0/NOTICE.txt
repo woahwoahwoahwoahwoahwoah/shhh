@@ -1,0 +1,20 @@
+Smart Humanization in shhh, and where it comes from
+===================================================
+
+The AI pianist (pedal and velocity): pianist-5.bin, pianist-6.bin, pianist-7.bin
+  What it is  The trained networks "model 5", "model 6" and "model 7" of Machine Pianist, with
+              their scales, written into files shhh can read. shhh runs them itself, inside shhh.exe.
+  By          ArthurlotLi, https://github.com/ArthurlotLi/machine_pianist
+  Trained on  The MAESTRO dataset by Google Magenta: Hawthorne et al., "Enabling factorized piano
+              music modeling and generation with the MAESTRO dataset", arXiv:1810.12247
+  Used with the author's permission.
+
+MIDI Randomization (drift, starts and durations)
+  What it is  The method of MIDI Humanizer, written in C++ and compiled into shhh.exe. The same seed
+              gives the same random numbers.
+  By          vincerubinetti, https://github.com/vincerubinetti/midi-humanizer
+  Also        The random numbers follow seedrandom by David Bau (MIT License), the drift curve
+              follows d3-interpolate by Mike Bostock (ISC License).
+  Used with the author's permission.
+
+Everything runs on this computer: no sheet is sent anywhere.

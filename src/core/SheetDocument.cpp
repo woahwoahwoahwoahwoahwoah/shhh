@@ -225,6 +225,7 @@ bool SheetDocument::editable(QString* why) const {
     auto fail = [&](const QString& m) { if (why) *why = m; return false; };
     if (!m_live) return m_state.text.trimmed().isEmpty() ? fail(QStringLiteral("Load a sheet first")) : true;
     const auto& ap = Autoplayer::instance();
+    if (!ap.heldFor().isEmpty()) return fail(ap.heldFor());
     if (ap.text().trimmed().isEmpty()) return fail(QStringLiteral("Load a sheet first"));
     if (ap.hasDraft() || !SheetStore::instance().find(ap.sheetId()))
         return fail(QStringLiteral("Save the sheet to your library to edit its notes here, or open it in the Sheet Editor"));

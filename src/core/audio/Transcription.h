@@ -158,6 +158,7 @@ struct Record {
     QString id;
     QString title;
     QString sourcePath, sourceName, sourceHash;
+    QString link;
     qint64 sourceSize = 0;
     double seconds = 0;
     QString format;

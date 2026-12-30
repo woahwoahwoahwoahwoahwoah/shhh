@@ -648,10 +648,11 @@ static void testImprovementUi(const QString& tmp) {
                 if (w->objectName() == "qtooltip_label" && w->isVisible()) return w;
             return nullptr;
         };
-        const auto hover = [&](QWidget* w, const QPoint& at) -> QRect {
-            for (int round = 0; round < 3; ++round) {
+        const auto hover = [&](const QPointer<QWidget>& w, const QPoint& at) -> QRect {
+            for (int round = 0; round < 3 && w; ++round) {
                 QToolTip::hideText();
                 waitUntil([&] { return !shownTip(); }, 2000);
+                if (!w) break;
                 QHelpEvent help(QEvent::ToolTip, at, w->mapToGlobal(at));
                 QApplication::sendEvent(w, &help);
                 wait(30);
@@ -681,16 +682,21 @@ static void testImprovementUi(const QString& tmp) {
             window.setGeometry(QRect(corner, QSize(880, 540)));
             wait(150);
             int tried = 0, good = 0;
-            for (QWidget* w : window.findChildren<QWidget*>()) {
-                if (w->toolTip().isEmpty() || !w->isVisible() || w->visibleRegion().isEmpty() || w->height() > 64 || w->window() != &window) continue;
+            QVector<QPointer<QWidget>> all;
+            for (QWidget* w : window.findChildren<QWidget*>()) all << w;
+            for (const QPointer<QWidget>& w : std::as_const(all)) {
+                if (!w || w->toolTip().isEmpty() || !w->isVisible() || w->visibleRegion().isEmpty() || w->height() > 64 || w->window() != &window) continue;
                 const QRect seen = w->visibleRegion().boundingRect();
                 if (seen.width() < 8 || seen.height() < 8) continue;
                 const QString text = w->toolTip();
                 for (const QString& t : {text, longTip}) {
                     w->setToolTip(t);
+                    const QRect tip = hover(w, seen.center());
+                    if (!w) break;
                     ++tried;
-                    good += beside(hover(w, seen.center()), onGlobe(w), qPrintable(w->objectName() + " " + text.left(30)));
+                    good += beside(tip, onGlobe(w), qPrintable(w->objectName() + " " + text.left(30)));
                 }
+                if (!w) continue;
                 w->setToolTip(text);
                 if (tried >= 40) break;
             }
@@ -976,7 +982,7 @@ static void testClippingAudit(const QString& tmp) {
         Page* page = window.page(key);
         CHECK(page);
         if (!page) continue;
-        const bool fits = page->widget()->width() <= page->viewport()->width();
+        const bool fits = waitUntil([&] { return page->widget()->width() <= page->viewport()->width(); }, 2000);
         CHECK(fits);
         if (!fits) std::printf("  FAILINFO %s: content %d px wide in %d\n", qPrintable(key), page->widget()->width(), page->viewport()->width());
         QStringList clipped = clippedText(page->widget());

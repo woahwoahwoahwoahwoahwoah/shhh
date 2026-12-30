@@ -337,11 +337,13 @@ Transcription Transcription::fromJson(const QJsonObject& o) {
 }
 
 QJsonObject Record::toJson() const {
-    return QJsonObject{{"id", id}, {"title", title}, {"sourcePath", sourcePath}, {"sourceName", sourceName}, {"sourceHash", sourceHash},
-                       {"sourceSize", double(sourceSize)}, {"seconds", seconds}, {"format", format},
-                       {"created", created.toString(Qt::ISODateWithMs)}, {"modified", modified.toString(Qt::ISODateWithMs)},
-                       {"engine", engine}, {"status", status}, {"error", error}, {"sheetId", sheetId}, {"midiExport", midiExport},
-                       {"notes", notes}, {"high", high}, {"medium", medium}, {"low", low}, {"bpm", bpm}};
+    QJsonObject o{{"id", id}, {"title", title}, {"sourcePath", sourcePath}, {"sourceName", sourceName}, {"sourceHash", sourceHash},
+                  {"sourceSize", double(sourceSize)}, {"seconds", seconds}, {"format", format},
+                  {"created", created.toString(Qt::ISODateWithMs)}, {"modified", modified.toString(Qt::ISODateWithMs)},
+                  {"engine", engine}, {"status", status}, {"error", error}, {"sheetId", sheetId}, {"midiExport", midiExport},
+                  {"notes", notes}, {"high", high}, {"medium", medium}, {"low", low}, {"bpm", bpm}};
+    if (!link.isEmpty()) o.insert("link", link);
+    return o;
 }
 
 Record Record::fromJson(const QJsonObject& o) {
@@ -351,6 +353,7 @@ Record Record::fromJson(const QJsonObject& o) {
     r.sourcePath = o.value("sourcePath").toString();
     r.sourceName = o.value("sourceName").toString();
     r.sourceHash = o.value("sourceHash").toString();
+    r.link = o.value("link").toString();
     r.sourceSize = qint64(o.value("sourceSize").toDouble());
     r.seconds = o.value("seconds").toDouble();
     r.format = o.value("format").toString();

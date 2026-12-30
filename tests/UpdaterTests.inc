@@ -461,6 +461,8 @@ static void testUpdateWindow() {
     u.folder = home;
     QFile::remove(QDir(Paths::sub("updates")).filePath("latest.json"));
     prefs.setSkippedUpdate({});
+    CHECK(prefs.installUpdates());
+    prefs.setInstallUpdates(false);
 
     MainWindow window;
     window.quit = [] {};

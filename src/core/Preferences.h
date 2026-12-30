@@ -318,7 +318,7 @@ private:
     quint32 m_pedalKey = 0x20;
     QJsonObject m_velocity;
     bool m_keepMidiPlaying = true, m_smartTranspose = false;
-    bool m_checkUpdates = true, m_installUpdates = false, m_onboarded = false;
+    bool m_checkUpdates = true, m_installUpdates = true, m_onboarded = false;
     QString m_skippedUpdate;
     bool m_historyOn = true;
     bool m_autoScheduling = true;

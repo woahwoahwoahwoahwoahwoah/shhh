@@ -12,7 +12,7 @@ namespace Audio {
 struct MidiOptions {
     bool followBeat = true;
     QString title;
-    bool pedals = false;
+    bool pedals = true;
 };
 
 QByteArray toMidi(const Transcription& t, const MidiOptions& options, int* ppqOut = nullptr);

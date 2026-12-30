@@ -5,6 +5,7 @@
 #include "core/Recovery.h"
 #include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
+#include "core/humanize/Studio.h"
 #include "ui/AppShortcuts.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
@@ -185,6 +186,10 @@ void SheetWindow::setEditing(bool on) {
 bool SheetWindow::beginEdit() {
     if (m_editing) return true;
     if (!SheetStore::instance().claimEdit(m_id, this)) {
+        if (SheetStore::instance().editor(m_id) == &Humanize::Studio::instance()) {
+            notifyInfo("shhh is humanizing this sheet. Try again in a moment", "wand");
+            return false;
+        }
         m_lock->show();
         notifyInfo("This sheet is being edited elsewhere: finish there first", "window");
         return false;

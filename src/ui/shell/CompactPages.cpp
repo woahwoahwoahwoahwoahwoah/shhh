@@ -9,10 +9,12 @@
 #include "core/audio/AudioJob.h"
 #include "core/audio/AudioMidi.h"
 #include "core/library/SheetLibrary.h"
+#include "core/youtube/Renewal.h"
 #include "ui/SheetEditor.h"
 #include "ui/Theme.h"
 #include "ui/audio/AudioReaderPage.h"
 #include "ui/audio/EngineChoice.h"
+#include "ui/audio/YouTubeRow.h"
 #include "ui/components/BindingEditor.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -269,6 +271,10 @@ QWidget* CompactTranscribe::buildStart() {
     formats->setObjectName("compactReaderFormats");
     formats->setAlignment(Qt::AlignCenter);
     d->addWidget(formats);
+    d->addWidget(new Divider);
+    m_link = new YouTubeRow(QStringLiteral("compact"), QStringLiteral("Read"), {}, QStringLiteral("Downloads the video's sound and reads it like a recording"));
+    connect(m_link, &YouTubeRow::asked, this, [this](const QString& link) { if (QString err; !m_reader->startLink(link, &err)) notifyError(err); });
+    d->addWidget(m_link);
     v->addWidget(m_drop);
 
     auto* engine = new QHBoxLayout;
@@ -328,6 +334,11 @@ QWidget* CompactTranscribe::buildProgress() {
     m_error->setObjectName("compactReaderError");
     m_error->setTextInteractionFlags(Qt::TextSelectableByMouse);
     card->body()->addWidget(m_error);
+    m_renew = new Button({}, "download", Button::Primary, true);
+    m_renew->setObjectName("compactReaderRenew");
+    m_renew->setToolTip("yt-dlp gets the videos from YouTube. A newer one may know what YouTube has changed. It comes from its page on GitHub, and its checksum is compared");
+    connect(m_renew, &QAbstractButton::clicked, m_reader, &ReaderPage::getNewerTool);
+    card->body()->addWidget(m_renew, 0, Qt::AlignLeft);
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(6);
     m_leave = new Button("Back", "chevron-left", Button::Ghost, true);
@@ -339,9 +350,14 @@ QWidget* CompactTranscribe::buildProgress() {
     m_cancel = new Button("Cancel", "x", Button::Secondary, true);
     m_cancel->setObjectName("compactReaderCancel");
     m_cancel->setToolTip("Stop reading: nothing is kept");
-    connect(m_cancel, &QAbstractButton::clicked, this, [this] { if (auto* job = m_reader->reading()) job->cancel(); });
+    connect(m_cancel, &QAbstractButton::clicked, m_reader, &ReaderPage::stopWorking);
+    m_details = new Button("Show details", {}, Button::Ghost, true);
+    m_details->setObjectName("compactReaderDetails");
+    m_details->setToolTip("The messages of the download, for finding out what went wrong");
+    connect(m_details, &QAbstractButton::clicked, this, [this] { YouTubeRow::showReport(window()); });
     buttons->addWidget(m_leave);
     buttons->addStretch(1);
+    buttons->addWidget(m_details);
     buttons->addWidget(m_again);
     buttons->addWidget(m_cancel);
     card->body()->addLayout(buttons);
@@ -465,9 +481,9 @@ void CompactTranscribe::hideEvent(QHideEvent* e) {
 
 void CompactTranscribe::refresh() {
     const auto view = m_reader->view();
-    const bool progress = view == ReaderPage::View::Progress && m_reader->reading();
+    const bool progress = view == ReaderPage::View::Progress && m_reader->working();
     const bool result = view == ReaderPage::View::Review && !m_reader->recordId().isEmpty();
-    const bool ticking = isVisible() && ((progress && m_reader->reading()->running()) || (result && m_reader->playing()));
+    const bool ticking = isVisible() && ((progress && (m_reader->working()->running() || m_reader->renewing())) || (result && m_reader->playing()));
     if (!ticking) m_tick.stop();
     else if (const int every = progress ? 500 : 60; !m_tick.isActive() || m_tick.interval() != every) m_tick.start(every);
     m_views->setCurrentIndex(progress ? 1 : result ? 2 : 0);
@@ -481,6 +497,7 @@ void CompactTranscribe::showStart() {
     const bool ready = m_reader->engineChoice()->ready(&why);
     m_choose->setEnabled(ready);
     m_choose->setToolTip(ready ? QStringLiteral("An audio file, or a video (its sound is used)") : why);
+    m_link->setReady(ready, why);
     m_engine->setCurrent(Audio::engineTitle(m_reader->engineChoice()->engine()), false);
     m_engineNote->setVisible(!ready && !why.isEmpty());
     m_engineNote->setText(why);
@@ -505,13 +522,13 @@ void CompactTranscribe::showRecent() {
         auto* row = new PickRow(failed ? "refresh" : "sheets", Audio::nameFor(r), meta.join(QStringLiteral(" · ")));
         row->setObjectName(QStringLiteral("compactReading-") + r.id);
         row->setToolTip(failed ? QStringLiteral("Read it again. %1").arg(r.error) : QStringLiteral("Open “%1”").arg(Audio::nameFor(r)));
-        connect(row, &QAbstractButton::clicked, this, [this, id = r.id, source = r.sourcePath, failed] {
+        connect(row, &QAbstractButton::clicked, this, [this, id = r.id, source = r.sourcePath, link = r.link, failed] {
             QString err;
             if (!failed) {
                 if (!m_reader->openRecord(id, &err)) notifyError(err);
                 return;
             }
-            if (m_reader->startFile(source, &err)) m_reader->store().remove(id);
+            if (link.isEmpty() || QFileInfo(source).isFile() ? m_reader->startFile(source, &err) : m_reader->startLink(link, &err)) m_reader->store().remove(id);
             else notifyError(err);
         }, Qt::QueuedConnection);
         m_recent->addWidget(row);
@@ -520,14 +537,20 @@ void CompactTranscribe::showRecent() {
 }
 
 void CompactTranscribe::showProgress() {
-    auto* job = m_reader->reading();
-    const bool running = job->running();
-    job->followDraft(running && isVisible());
-    const QString error = job->error();
+    const auto* job = m_reader->working();
+    auto* reading = m_reader->reading();
+    const auto& tool = YouTube::Renewal::instance();
+    const bool renewing = m_reader->renewing(), running = job->running() || renewing;
+    if (reading) {
+        reading->followDraft(running && isVisible());
+        m_link->setText({});
+    }
+    const QString error = m_reader->whyFailed(), newer = m_reader->newerTool();
     const bool failed = !running && !job->succeeded();
-    static_cast<ElidedLabel*>(m_file)->setFullText(QFileInfo(job->path()).fileName());
-    m_percent->setText(QStringLiteral("%1%").arg(int(std::floor(job->progress() * 100))));
-    m_bar->setValue(job->progress());
+    const double part = renewing ? tool.part() : job->progress();
+    static_cast<ElidedLabel*>(m_file)->setFullText(renewing ? QStringLiteral("Getting yt-dlp %1").arg(tool.newerVersion()) : m_reader->workingOn());
+    m_percent->setText(QStringLiteral("%1%").arg(int(std::floor(part * 100))));
+    m_bar->setValue(part);
     m_bar->setFailed(failed && !error.isEmpty());
     int step = 0;
     for (int i = 0; i < job->steps(); ++i) {
@@ -537,16 +560,23 @@ void CompactTranscribe::showProgress() {
         if (state == Transcribe::StageState::Running || state == Transcribe::StageState::Failed) break;
     }
     const QString detail = job->detail(step);
-    static_cast<ElidedLabel*>(m_step)->setFullText(detail.isEmpty() ? job->title(step) : job->title(step) + QStringLiteral(" · ") + detail);
+    static_cast<ElidedLabel*>(m_step)->setFullText(renewing ? QStringLiteral("Then the video is tried again") : detail.isEmpty() ? job->title(step) : job->title(step) + QStringLiteral(" · ") + detail);
     m_error->setVisible(failed && !error.isEmpty());
-    m_error->setText(QStringLiteral("It couldn't be read. %1").arg(error));
+    m_error->setText((reading ? QStringLiteral("It couldn't be read. %1") : QStringLiteral("It couldn't be downloaded. %1")).arg(error));
     m_cancel->setVisible(running);
-    m_again->setVisible(failed && error != QLatin1String("Cancelled"));
+    m_cancel->setToolTip(renewing ? QStringLiteral("Stop getting the newer yt-dlp") : reading ? QStringLiteral("Stop reading: nothing is kept") : QStringLiteral("Stop the download. Nothing is kept"));
+    m_again->setVisible(m_reader->againMayHelp());
+    m_renew->setVisible(!newer.isEmpty());
+    if (!newer.isEmpty()) m_renew->setText(QStringLiteral("Get yt-dlp %1 and try again").arg(newer));
+    m_details->setVisible(failed && !reading);
     m_leave->setVisible(!running);
     m_draft->setVisible(!failed);
-    if (running) {
-        const int notes = job->draftNotes();
-        m_draft->write(job->draft());
+    if (running && !reading) {
+        m_draft->write({});
+        m_draft->setInfo(QStringLiteral("Downloading…"));
+    } else if (running) {
+        const int notes = reading->draftNotes();
+        m_draft->write(reading->draft());
         m_draft->setInfo(notes ? QStringLiteral("%1 note%2 so far").arg(notes).arg(notes == 1 ? "" : "s") : QStringLiteral("Listening…"));
     } else {
         m_draft->rest();
@@ -606,7 +636,7 @@ void CompactTranscribe::showSheet() {
 
 void CompactTranscribe::showTime() {
     if (m_views->currentIndex() == 1) {
-        if (const auto* job = m_reader->reading()) m_elapsed->setText(minutes(double(job->elapsedMs()) / 1000.0));
+        if (const auto* job = m_reader->working()) m_elapsed->setText(minutes(double(job->elapsedMs()) / 1000.0));
         return;
     }
     if (m_views->currentIndex() != 2) return;
@@ -649,7 +679,7 @@ void CompactTranscribe::playSheet(const QString& id) {
 }
 
 void CompactTranscribe::dragEnterEvent(QDragEnterEvent* e) {
-    if (m_views->currentIndex() == 1 || !m_reader->takesFile(e->mimeData())) return;
+    if (m_views->currentIndex() == 1 || (!m_reader->takesFile(e->mimeData()) && m_reader->droppedLink(e->mimeData()).isEmpty())) return;
     m_drop->setHot(true);
     e->acceptProposedAction();
 }
@@ -658,10 +688,10 @@ void CompactTranscribe::dragLeaveEvent(QDragLeaveEvent*) { m_drop->setHot(false)
 
 void CompactTranscribe::dropEvent(QDropEvent* e) {
     m_drop->setHot(false);
-    const QString path = m_reader->droppedFile(e->mimeData());
-    if (path.isEmpty()) return;
+    const QString path = m_reader->droppedFile(e->mimeData()), link = m_reader->droppedLink(e->mimeData());
+    if (path.isEmpty() && link.isEmpty()) return;
     e->acceptProposedAction();
-    QTimer::singleShot(0, this, [this, path] { if (QString err; !m_reader->startFile(path, &err)) notifyError(err); });
+    QTimer::singleShot(0, this, [this, path, link] { if (QString err; !(path.isEmpty() ? m_reader->startLink(link, &err) : m_reader->startFile(path, &err))) notifyError(err); });
 }
 
 CompactSettings::CompactSettings(QWidget* parent) : CompactPage(QStringLiteral("settings"), QStringLiteral("Settings"), parent) {

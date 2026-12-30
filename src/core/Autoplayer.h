@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 class Autoplayer : public QObject {
@@ -53,6 +54,11 @@ public:
     void loadDraft(const QString& name, const QString& text, const QJsonObject& timing);
     QJsonObject draftTiming() const { return m_draft ? m_draftTiming : QJsonObject(); }
     bool keepDraftAs(const QString& id);
+    void keepTiming(const QJsonObject& timing);
+    void hold(const QString& why, bool startsAfter = false);
+    QString heldFor() const { return m_heldFor; }
+    bool startsAfterHold() const { return m_startsAfter; }
+    bool waiting() const { return m_waiting.has_value(); }
     void reloadIfCurrent(const QString& id);
     const Notation::Sheet& sheet() const { return m_sheet; }
     int droppedNotes() const { return m_dropped; }
@@ -254,6 +260,10 @@ private:
     QString m_sheetId, m_sheetName, m_text, m_display;
     bool m_draft = false;
     QJsonObject m_draftTiming;
+    QString m_heldFor;
+    bool m_startsAfter = false;
+    struct Waiting { bool countdown; int leadMs; };
+    std::optional<Waiting> m_waiting;
     Notation::Sheet m_sheet;
     Timing::SourceTiming m_source;
     QVector<int> m_sourceIndex;

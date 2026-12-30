@@ -23,6 +23,7 @@
 #include "core/Backups.h"
 #include "core/Configurations.h"
 #include "core/WorkspaceStore.h"
+#include "core/humanize/Studio.h"
 #include "core/update/Updater.h"
 #include "ui/viewer/RollView.h"
 #include "ui/transcribe/TranscribePage.h"
@@ -48,6 +49,7 @@
 #include "ui/components/FocusKeeper.h"
 #include "ui/library/LibraryWidgets.h"
 #include "ui/pages/Pages.h"
+#include "ui/pages/HumanizationPage.h"
 #include "ui/pages/ThemeEditor.h"
 
 #include <QApplication>
@@ -106,6 +108,7 @@ static QStringList digitOrder() {
     order.removeAll(QStringLiteral("audio"));
     order.removeAll(QStringLiteral("video"));
     order.removeAll(QStringLiteral("piano"));
+    order.removeAll(QStringLiteral("humanization"));
     order.removeAll(QStringLiteral("midi"));
     order.removeAll(QStringLiteral("librescore"));
     return order;
@@ -173,6 +176,7 @@ MainWindow::MainWindow() {
     addPage(new ViewerPage);
     addPage(new PianoVisualizerPage);
     addPage(new HumanizerPage);
+    addPage(new HumanizationPage);
     addPage(new LibraryPage);
     addPage(new SheetsPage);
     addPage(new CollectionsPage);
@@ -195,6 +199,11 @@ MainWindow::MainWindow() {
         toast(QStringLiteral("Using the settings saved with “%1”").arg(name), "layers");
     });
 
+    connect(&Humanize::Studio::instance(), &Humanize::Studio::finished, this, [](Humanize::End end, const QString& message) {
+        if (end == Humanize::End::Done) toast(message, "wand");
+        else if (end == Humanize::End::Stopped) notifyInfo(message, "wand");
+        else notifyError(message);
+    });
     m_toasts = new ToastHost(m_root);
     DesktopNotices::instance().windowInFront = [w = QPointer<MainWindow>(this)] {
         return w && !w->m_compactOn && w->isVisible() && !w->isMinimized() && w->isActiveWindow();
@@ -611,11 +620,12 @@ QVector<Command> MainWindow::commands() {
         {"viewer", "Visual Viewer", "eye", "notes roll piano timeline select delay bookmarks diagnostics"},
         {"piano", "Piano Visualizer", "piano", "piano visualizer keys keyboard glow light falling notes style night letters matching colors preview tempo"},
         {"humanizer", "Note Configuration", "settings", "humanizer humanization natural timing delay manual automatic brackets profiles rules"},
+        {"humanization", "Smart Humanization", "wand", "smart humanization humanize ai pianist pedal sustain velocity loudness random drift starts durations human feel realistic"},
         {"midi", "MIDI Importer", "midi", "midi importer import mid midi file tracks chords convert sheet transcribe"},
         {"librescore", "LibreScore", "clef", "librescore musescore mscz mscx musicxml mxl score sheet music notation convert import transcribe"},
         {"transcribe", "PDF Transcriber", "transcribe", "transcribe transcriber piano sheet music pdf scan omr recognize score notation convert"},
-        {"audio", "Audio Reader", "waveform", "audio reader recording record mp3 wav flac m4a ogg video mp4 sound listen hear transcribe notes midi pitch"},
-        {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 transcribe midi watch see"},
+        {"audio", "Audio Reader", "waveform", "audio reader recording record mp3 wav flac m4a ogg video mp4 sound listen hear transcribe notes midi pitch youtube link"},
+        {"video", "Synthesia Video Reader", "film", "synthesia video reader piano tutorial keyboard keys falling notes mp4 transcribe midi watch see youtube link"},
         {"library", "Sheet Library", "library", "catalog browse discover trello boards community musescore scores classical video game anime pop movies tv traditional packs favorites"},
         {"sheets", "Sheets", "sheets", "my sheets editor import export notation"},
         {"collections", "Collections", "layers", "groups favorites playlists"},
@@ -699,6 +709,29 @@ QVector<Command> MainWindow::commands() {
     }};
     out << Command{"action:humanizer-natural", "Actions", "piano", "Natural Configuration", "Recognition, wrong notes, skipping, Note Assist",
                    "natural assist note assist play yourself recognition skip", {}, [] { emit Bus::instance().openNaturalSettings(); }};
+    {
+        const bool every = Humanize::SettingsStore::instance().everySheet();
+        out << Command{"action:humanize-every", "Actions", "wand", "Humanize every sheet", every ? "On: as soon as you load it" : "Off: only when you press Start", "smart humanization automatic always switch", {}, [every] {
+            Humanize::SettingsStore::instance().setEverySheet(!every);
+            toast(every ? "Sheets are only humanized when you press Start" : "Every sheet you load is humanized", "wand");
+        }};
+    }
+    if (auto& studio = Humanize::Studio::instance(); studio.loaded()) {
+        if (studio.running())
+            out << Command{"action:humanize-stop", "Actions", "stop", "Stop humanizing", "The sheet stays as it was", "smart humanization cancel", {}, [] { Humanize::Studio::instance().cancel(); }};
+        else
+            out << Command{"action:humanize", "Actions", "wand", "Start Humanization", QStringLiteral("Makes “%1” sound as if a person played it").arg(ap.sheetName()),
+                           "smart humanization humanize ai pedal velocity random", {}, [] {
+                QString why;
+                if (!Humanize::Studio::instance().start(&why)) notifyError(why);
+            }};
+        if (studio.humanized() && !studio.running())
+            out << Command{"action:humanize-undo", "Actions", "undo", "Back to the original sheet", "Undoes the humanization", "smart humanization undo restore", {}, [] {
+                QString why;
+                if (Humanize::Studio::instance().restore(&why)) toast(QStringLiteral("The sheet is back to its original"), "undo");
+                else notifyError(why);
+            }};
+    }
     out << Command{"action:variation", "Actions", "refresh", "New variation", "New random timing values", "random humanize reroll", {},
                    [] { Autoplayer::instance().newVariation(); toast("New variation", "refresh"); }};
     out << Command{"action:import-midi", "Actions", "midi", "Import MIDI file", ".mid or .midi", "midi import", {},
@@ -731,6 +764,18 @@ QVector<Command> MainWindow::commands() {
         if (m_focus) setFocusMode(false);
         go("video");
         if (auto* page = qobject_cast<VideoReaderPage*>(m_pages.value("video"))) page->chooseFile();
+    }};
+    out << Command{"action:listen-link", "Actions", "link", "Read the sound of a YouTube video", "Audio Reader: paste its link",
+                   "youtube link url address download audio reader sound music transcribe notes", {}, [this] {
+        if (m_focus) setFocusMode(false);
+        go("audio");
+        if (auto* page = qobject_cast<AudioReaderPage*>(m_pages.value("audio"))) page->askForLink();
+    }};
+    out << Command{"action:watch-link", "Actions", "link", "Read a piano video from YouTube", "Synthesia Video Reader: paste its link",
+                   "youtube link url address download synthesia video reader keys keyboard falling notes transcribe", {}, [this] {
+        if (m_focus) setFocusMode(false);
+        go("video");
+        if (auto* page = qobject_cast<VideoReaderPage*>(m_pages.value("video"))) page->askForLink();
     }};
     {
         const int speed = Preferences::instance().speedPercent();

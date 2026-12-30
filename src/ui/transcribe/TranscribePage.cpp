@@ -613,7 +613,8 @@ void TranscribePage::rebuildHistory() {
 }
 
 QWidget* TranscribePage::buildProgress() {
-    auto* card = new Card(QMargins(24, 22, 24, 22), false, 14);
+    auto* card = new Card(QMargins(0, 4, 0, 0), false, 14);
+    card->setClear();
     auto* head = new QHBoxLayout;
     head->setSpacing(14);
     head->addWidget(new IconTile("transcribe", 40, 20), 0, Qt::AlignTop);
@@ -635,6 +636,7 @@ QWidget* TranscribePage::buildProgress() {
     bar->addWidget(line, 1);
     m_progressPercent = label(QStringLiteral("0%"), 12, QFont::DemiBold, "2");
     m_progressPercent->setMinimumWidth(40);
+    m_progressPercent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     bar->addWidget(m_progressPercent);
     card->body()->addLayout(bar);
     card->body()->addSpacing(4);
@@ -655,7 +657,8 @@ QWidget* TranscribePage::buildProgress() {
     m_back = new Button(QStringLiteral("Back"), "chevron-left", Button::Ghost);
     m_retry = new Button(QStringLiteral("Try again"), "refresh", Button::Primary);
     m_retry->setToolTip(QStringLiteral("From the stage that failed: what was finished isn't done again"));
-    m_cancel = new Button(QStringLiteral("Cancel"), "x");
+    m_cancel = new Button(QStringLiteral("Cancel"), "x", Button::Link);
+    m_cancel->setObjectName("transcribeCancel");
     m_cancel->setToolTip(QStringLiteral("Stop reading: nothing is kept"));
     buttons->addWidget(m_back);
     buttons->addWidget(m_retry);

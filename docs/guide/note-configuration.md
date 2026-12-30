@@ -10,14 +10,16 @@ Your settings only count while playback is set to **Configured** (Session › Pl
 
 ## Profiles
 
-The bar at the top holds your profiles. The built-in ones are starting points and never change. Move a slider while one of them is chosen, and shhh makes a copy of your own.
+A profile holds all settings of a mode. The built-in ones are starting points. What you change in one of them stays there until you choose **Reset to its defaults** in the ⋯ menu, and the word *Changed* beside its name tells you so.
+
+**Save as new profile**, beside the ⋯ menu, keeps your settings as a profile of their own. The built-in one goes back to how it was. Changes to your own profiles are saved in them as you make them.
 
 | Mode | Built-in profiles |
 | --- | --- |
 | Automatic | Default Automatic, Precision Timing, Custom Delays, Randomized Timing, Experimental |
 | Manual | Default Manual, Custom Brackets, Precision Manual, Advanced Sequence |
 
-You can rename, duplicate, export and import profiles.
+The ⋯ menu also renames, exports, imports and deletes profiles.
 
 **Basic**, **Advanced** and **Expert** at the top of the page show more or fewer settings. What is hidden keeps working, and Basic tells you how many hidden settings are in effect.
 

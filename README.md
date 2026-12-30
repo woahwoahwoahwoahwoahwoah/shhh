@@ -7,11 +7,12 @@
 
 # SHHH
 
-**A virtual piano autoplayer for Windows.**<br>
-It plays sheets in Roblox and other piano games, follows you when you play yourself,<br>
+**The virtual piano autoplayer for Windows that plays like a pianist.**<br>
+An AI trained on real pianists gives your sheets their pedal, their loud and soft notes and a living sense of time.<br>
+shhh plays in Roblox and other piano games, follows you when you play yourself,<br>
 and writes new sheets from MIDI files, scores, recordings and videos.
 
-[![Version 0.8.3](https://img.shields.io/badge/version-0.8.3-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
+[![Version 0.9.2](https://img.shields.io/badge/version-0.9.2-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-111111)](#system-requirements)
 [![C++20 and Qt 6](https://img.shields.io/badge/C%2B%2B20-Qt%206-111111)](#building-from-source)
 [![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
@@ -31,19 +32,40 @@ and writes new sheets from MIDI files, scores, recordings and videos.
   <br><sub>Left, the Autoplayer. Right, shhh's floaters on top of a piano game.</sub>
 </p>
 
+## Playback that sounds like a pianist
+
+A virtual piano sheet only says which notes to play. It doesn't say how loud each one is, when the pedal goes down or where a pianist takes a little time. Play only what is written, and you hear a machine.
+
+**Smart Humanization adds what the sheet leaves out.** An AI pianist reads the whole piece, forwards and backwards, and decides how a person would play it. This is the most expressive and most human playback shhh has ever had, and it's what sets it apart from an autoplayer that only presses keys in time.
+
+<img src="docs/screenshots/smart-humanization.webp" alt="The Smart Humanization page with Chopin's Waltz in A minor: the humanized notes over the original ones, with velocity and pedal below, and the settings on the right" width="100%">
+
+| | What it adds | Where you hear it |
+| --- | --- | --- |
+| **Pedal** | The AI presses and lifts the sustain pedal along with the music, like a pianist's foot | In your game with **Sustain** on, and on a MIDI output |
+| **Velocity** | Every key gets a loudness of its own, also inside a chord, so phrases can swell and fade | On a MIDI output. Key presses in a game are always equally loud |
+| **Timing** | The music runs ahead and falls behind a little, and notes start and end a few milliseconds off | Everywhere |
+
+- **It learned from real pianists.** The AI is [Machine Pianist](https://github.com/ArthurlotLi/machine_pianist), trained on the MAESTRO dataset, which has the force of every key and every use of the pedal.
+- **It runs inside shhh.** Most sheets take about a second. Nothing has to be installed, and no sheet leaves your PC.
+- **One switch is enough.** With **Humanize every sheet**, each sheet is humanized as soon as you load it. Pieces that a person really played stay as they are.
+- **You stay in charge.** Set how much of each part you want, compare before and after, and go back to the original at any time.
+
+More in the [documentation](docs/guide/smart-humanization.md), and in [how it works](#humanizing-a-sheet).
+
 ## Contents
 
 | | |
 | --- | --- |
-| **Start** | [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [How to start](#how-to-start) |
+| **Start** | [Human playback](#playback-that-sounds-like-a-pianist) · [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [How to start](#how-to-start) |
 | **Use it** | [Playing](#playing) · [Page by page](#the-application-page-by-page) · [Compact window and floaters](#compact-window-floaters-and-sessions) · [Themes](#themes-and-appearance) · [Notation](#notation) · [Shortcuts](#keyboard-shortcuts) · [Settings and files](#settings-and-files) · [Updates](#updates-and-releases) |
 | **Get help** | [Troubleshooting](#troubleshooting) · [Questions and answers](#questions-and-answers) · [Known limitations](#known-limitations) |
-| **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Self-updating](#how-shhh-updates-itself) |
+| **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Humanizing](#humanizing-a-sheet) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Self-updating](#how-shhh-updates-itself) |
 | **Build it** | [Building from source](#building-from-source) · [Tests](#tests) · [Project structure](#project-structure) · [Contributing](#contributing) · [License and credits](#license-and-credits) |
 
 ## What shhh is
 
-**shhh is an open source virtual piano autoplayer for Windows, written in C++.** It plays sheets in Roblox and other piano games by itself, or helps you play them yourself with Note Assist. It comes with a library of more than 30,000 sheets, a bridge from MIDI keyboards to your game, velocity you can shape and a playback engine with very low latency. In all there are [more than 90 features in 12 groups](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/), made to be easy to use.
+**shhh is an open source virtual piano autoplayer for Windows, written in C++.** It plays sheets in Roblox and other piano games by itself, with the pedal, loudness and timing of a pianist if you like, or helps you play them yourself with Note Assist. It comes with a library of more than 30,000 sheets, a bridge from MIDI keyboards to your game, velocity you can shape and a playback engine with very low latency. In all there are [more than 100 features in 13 groups](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/), made to be easy to use.
 
 Each key is a note, and players share pieces as plain text, such as `[6p] a [etus] [etus]`. shhh reads these sheets and presses the keys in time, as if you had played them.
 
@@ -61,6 +83,18 @@ shhh is written in C++20 with Qt 6. It is an independent project and not associa
 The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/features/).
 
 <table>
+<tr>
+<td colspan="2" valign="top">
+
+**Smart Humanization**
+
+- Plays a sheet the way a pianist would. An AI trained on recordings of real pianists **presses the pedal** and gives **every key its own loudness**, and small changes **loosen the timing**.
+- **Humanize every sheet** does it by itself as soon as you load a sheet, and leaves pieces alone that a person really played.
+- A picture shows the notes, the loudness and the pedal before and after, on top of each other. The original is always kept.
+- It runs on your PC in about a second, with nothing to install. [How it works](#humanizing-a-sheet).
+
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 
@@ -117,6 +151,7 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 - **PDF Transcriber** reads printed piano music, digital or scanned, to check beside the page.
 - **Audio Reader** turns recordings and the sound of videos into notes, with shhh's own audio engine (most accurate) or Basic Pitch (faster).
 - **Synthesia Video Reader** watches the keys light up, and listens to the sound as well.
+- Both also take **YouTube links**.
 
 </td>
 <td width="50%" valign="top">
@@ -166,23 +201,23 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 | | |
 | --- | --- |
 | Windows | 10 or 11, 64-bit |
-| Disk space | About 550 MB, plus your sheets and recordings |
+| Disk space | About 700 MB, plus your sheets and recordings |
 | Memory | The Shhh Audio Engine uses about 1 GB while it reads a recording. Playing needs far less |
 | Processor | 64-bit. Reading audio is faster with AVX2 |
-| Internet | Only for the Sheet Library, the score search, MuseScore links and updates |
+| Internet | Only for the Sheet Library, the score search, links you paste and updates |
 | Optional | [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) for the Legacy audio engine and the Listening floater. Most PCs have it |
 | Optional | [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) to create virtual MIDI devices |
 
 ### Setting it up
 
-1. Download `shhh-0.8.3-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
+1. Download `shhh-0.9.2-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
 2. Unpack it. In `Program Files`, Windows would keep shhh from updating itself.
 3. Start `shhh.exe`.
 
 The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**. Make sure you have the original file:
 
 ```powershell
-Get-FileHash .\shhh-0.8.3-windows-x64.zip
+Get-FileHash .\shhh-0.9.2-windows-x64.zip
 ```
 
 When it first starts, it reads the public sheet boards of the community. That takes a few minutes and happens once.
@@ -229,7 +264,8 @@ To play a QWERTY sheet from a website, press **Edit sheet** and paste it.
 | --- | --- | --- |
 | Speed, tempo | Session › Sound | 25 to 400%, at once and also in the middle of a sheet |
 | Transpose, octave | Session › Sound | Moves every note. Notes that fall off the keyboard come back by whole octaves |
-| Sustain | Session › Sound | Holds the game's pedal key along with the music, or all the way through, or switches sustain on and off in games that work that way |
+| Smart Humanization | Its own page, or Session › Playing | An AI pianist adds pedal and velocity, and the timing gets small random changes |
+| Sustain | Session › Sound | Plays the pedal in the sheet on the game's pedal key, or one that fits the music. It can also hold the key all the way through, or switch sustain on and off in games that work that way |
 | Original or Configured | Session › Playing | The sheet as written, or with your Note Configuration |
 | Playback profile | Session › Playing | How long keys stay down and how often each is struck: Normal 30 ms, Slow 60 ms, Fast 20 ms, or your own |
 | No Doubles | Session › Playing | A key that is still down is held on instead of being struck again |
@@ -263,9 +299,13 @@ Notes fall onto a piano or rise from it, in one of three styles: **Matching Colo
 
 ### Note Configuration
 
-<img src="docs/screenshots/note-configuration.webp" alt="The Note Configuration page for Manual playback" width="100%">
+<img src="docs/screenshots/note-configuration.webp" alt="The Note Configuration page with the Automatic settings" width="100%">
 
 Where a sheet stops sounding like a machine. Set the gaps between notes, how chords and runs spread, how much varies, curves and rules, and small mistakes if you want them. Profiles hold all of it, and a preview shows the first notes before and after. See the [documentation](docs/guide/note-configuration.md).
+
+### Smart Humanization
+
+The page in the [picture above](#playback-that-sounds-like-a-pianist). It makes the loaded sheet sound as if a person played it. **Pedal** and **Velocity** come from an AI pianist, **MIDI Randomization** lets the music drift and moves the start and the length of notes a little. Each part has its own switch, and **Basic**, **Advanced** and **Expert** decide how many settings you see. **Back to the original** undoes all of it. Turn on **Humanize every sheet** and each sheet is humanized as soon as you load it. Save your settings as a config to load them again later. See the [documentation](docs/guide/smart-humanization.md).
 
 ### Sheet Library
 
@@ -285,10 +325,12 @@ Your own library, with search, tags, favorites, collections and every earlier ve
 | **MIDI Importer** | `.mid`, `.midi` | Exact: every note, length, velocity and tempo change |
 | **LibreScore** | MuseScore 2, 3 and 4 (`.mscz`, `.mscx`), MusicXML (`.mxl`, `.musicxml`, `.xml`) | Exact, with repeats, ornaments, swing and dynamics played out |
 | **PDF Transcriber** | Printed piano music, digital or scanned | Recognized, to check beside the page |
-| **Audio Reader** | MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more, and the sound of videos | Heard, to check beside the recording |
-| **Synthesia Video Reader** | Videos of a keyboard that lights up | Seen and heard, to check beside the video |
+| **Audio Reader** | MP3, WAV, FLAC, M4A, OGG, Opus, WMA and more, the sound of videos, and YouTube links | Heard, to check beside the recording |
+| **Synthesia Video Reader** | Videos of a keyboard that lights up, as files or YouTube links | Seen and heard, to check beside the video |
 
 **MuseScore links.** Paste a link into **LibreScore** and choose **Import**. shhh reads an available score with the LibreScore CLI from [NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore), which is part of the Windows release. It needs a browser for that, so shhh asks for your permission first. The notes open in the preview, and nothing is added to your sheets until you save.
+
+**YouTube links.** Paste one into the **Audio Reader** or the **Synthesia Video Reader**. shhh downloads the sound of the video, or the video itself, and reads it like a file. No browser opens, and nothing has to be installed. Use it for videos you are allowed to download: your own, ones with an open license, or ones whose owner agreed. The [guide](docs/guide/transcription.md#youtube-links) has the details.
 
 <img src="docs/screenshots/audio-reader.webp" alt="The Audio Reader with forty seconds of Handel's Passacaglia: the waveform above and the 278 notes it found below" width="100%">
 
@@ -308,7 +350,7 @@ Eleven categories, from the tray icon to extensions. Everything is explained whe
 
 <img align="right" src="docs/screenshots/compact-play.webp" alt="The compact window with the player, its notes and the playback settings" width="300">
 
-**The compact window** (`Ctrl+Shift+M`) is all of shhh in the width of a phone. It has the player, the Sheet Library, Note Configuration, the Audio Reader and the most important settings. It stays on top of your game and never takes the keyboard. Change a setting in the middle of a song, and the next key you press still goes to the game.
+**The compact window** (`Ctrl+Shift+M`) is all of shhh in the width of a phone. It has the player, Smart Humanization, the Sheet Library, Note Configuration, the Audio Reader with YouTube links, and the most important settings. It stays on top of your game and never takes the keyboard. Change a setting in the middle of a song, and the next key you press still goes to the game.
 
 **Floaters** are small windows that show or control one thing each. There are eleven kinds, and you can open as many as you like:
 
@@ -459,7 +501,7 @@ You can repeat it with the test group `pace`, see [Tests](#tests).
 - **Repeated notes.** A key that is still down when it has to play again is let go first. With No Doubles it is held on instead.
 - **The right window.** Before every note, shhh checks what is in front. If it's shhh itself, or not the program you chose as the target, playback pauses instead of typing into something else.
 
-**Sustain** holds the game's pedal key along with the music. In **Pedal** mode it goes down with a note, comes up for 40 ms when a new chord begins, and is let go after a silence of your choice. **Always** holds it from the first note to the last. **Toggle** presses the key once at the start and once at the end, for games where a press turns sustain on or off. If you change windows, the key is let go there and pressed again when you return.
+**Sustain** holds the game's pedal key along with the music. In **Pedal** mode it follows the pedal in the sheet, which comes from the file it was made of or from Smart Humanization. For a sheet without one, it goes down with a note, comes up for 40 ms when a new chord begins, and is let go after a silence of your choice. **Always** holds it from the first note to the last. **Toggle** follows the same pedal, but presses the key once each time the pedal goes down or comes up, for games where a press turns sustain on or off. If you change windows, the key is let go there and pressed again when you return.
 
 ### Following a player
 
@@ -488,11 +530,32 @@ flowchart LR
 ```
 
 - **Input** arrives on the playback thread and never takes a detour through the window. With **Bridge MIDI to QWERTY**, each note from C2 to C7 presses its key in the game and lets it go when you do. It works without the Autoplayer.
-- **Output** takes the place of key presses. While one is connected, notes go only there, with note-on, velocity and note-off.
+- **Output** takes the place of key presses. While one is connected, notes go only there, with note-on, velocity and note-off. The pedal of a sheet is sent as controller 64.
 - **Velocity** comes from the sheet, or is constant, random, dynamic, drawn as a curve, or worked out from how fast the music is.
 - **88 Keys** plays notes from a MIDI file at their real pitch, beyond the 61 keys of a game.
 - **Devices** are looked up every two seconds. If one is unplugged, its sounding notes are let go, and it is connected again when it returns.
 - **Virtual outputs** make shhh a MIDI device for other programs. Windows can't create those, so shhh uses the driver of loopMIDI if you installed it.
+
+### Humanizing a sheet
+
+`src/core/humanize`
+
+```mermaid
+flowchart LR
+    S[The sheet's original] --> A[AI pianist] --> V[Velocity]
+    A --> P[Pedal]
+    S --> R[Drift, starts, durations]
+    P -->|moves along| R
+    V --> C[Check]
+    R --> C --> N[Humanized sheet<br>with its original inside]
+```
+
+- **The AI pianist** is [Machine Pianist](https://github.com/ArthurlotLi/machine_pianist), a recurrent network that reads a piece forwards and backwards. It learned from the MAESTRO dataset, recordings of pianists with the force of every key and every use of the pedal. For every key that goes down or up it knows the pitch and the time since the last one, and answers with a velocity and how sure it is that the pedal is down.
+- **Same results, less waiting.** shhh has its own code for the network, with AVX2 where the processor has it. The velocities are the same as in the original for every note of the test piece, and the pedal changes at the same moments. It takes about a second instead of ten or more, and Python isn't needed.
+- **The random timing** follows [MIDI Humanizer](https://github.com/vincerubinetti/midi-humanizer) step by step: the same seeds give the same numbers, and a smooth curve through random points makes the drift.
+- **The order matters.** The AI reads the exact timing first. With 30 ms of random timing before it, its loudness fits that of real pianists clearly worse. The pedal then moves along with the notes.
+- **Nothing is lost.** Before the sheet is replaced, shhh checks that no note is missing, out of order or impossible, writes the result and reads it back. If anything is wrong, the sheet stays as it was.
+- **Real playing is recognized by its timing.** In a written-out file the same few gaps between notes come back again and again, and the keys of a chord go down together. A person never plays like that, so *Humanize every sheet* leaves such a sheet alone.
 
 ### From audio to notes
 
@@ -625,6 +688,7 @@ Everything you make is in `%LOCALAPPDATA%\shhh`:
 | `humanizer.json`, `delays.json` | Note Configuration and the settings of single notes |
 | `themes.json`, `backgrounds\` | Your themes and their pictures |
 | `recordings\`, `transcriptions\`, `audio-transcriptions\`, `video-transcriptions\` | What you recorded and transcribed |
+| `youtube\` | The sound of YouTube videos you read |
 | `sheet-library\`, `score-lists\` | The library, so it works offline |
 | `backups\` | A backup each week, unless you change it |
 
@@ -632,7 +696,7 @@ Sheets can live in another folder of your choice. **Extensions** in `extensions\
 
 ## Updates and releases
 
-shhh asks GitHub for a newer release when it starts and every few hours while it runs. You find the settings and a check at any time in **Settings › Application › Updates**, including a switch that installs updates by itself. How it is kept safe is described [above](#how-shhh-updates-itself).
+shhh asks GitHub for a newer release when it starts and every few hours while it runs. You find the settings and a check at any time in **Settings › Application › Updates**, including the switch for installing updates by itself, which is on in a new shhh. How it is kept safe is described [above](#how-shhh-updates-itself).
 
 - Releases: [github.com/woahwoahwoahwoahwoahwoah/shhh/releases](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases)
 - What changed in this version: [update.md](update.md)
@@ -670,12 +734,12 @@ cmake --build build
 
 | Result | Where |
 | --- | --- |
-| The release zip | `build\dist\shhh-0.8.3-windows-x64.zip` |
-| The same files unpacked | `build\dist\shhh-0.8.3\` |
+| The release zip | `build\dist\shhh-0.9.2-windows-x64.zip` |
+| The same files unpacked | `build\dist\shhh-0.9.2\` |
 | A copy to work with | `build\shhh.exe` |
 | The test program | `build\shhh_tests.exe` |
 
-The engines, their models, Audiveris and LibreScore are part of the repository, so nothing else has to be downloaded. A full build takes a while on a small PC. `-DSHHH_RELEASE=OFF` leaves out the release zip and `-DSHHH_BUILD_TESTS=OFF` the tests.
+The engines, their models, Audiveris, LibreScore, yt-dlp and FFmpeg are part of the repository, so nothing else has to be downloaded. A full build takes a while on a small PC. `-DSHHH_RELEASE=OFF` leaves out the release zip and `-DSHHH_BUILD_TESTS=OFF` the tests.
 
 The version number is in one place, the `project` line of `CMakeLists.txt`. The program, its file properties, the zip, the updater and the website all take it from there.
 
@@ -689,8 +753,11 @@ The version number is in one place, the `project` line of `CMakeLists.txt`. The 
 | [Basic Pitch](https://github.com/spotify/basic-pitch) 0.4.0 | The Legacy audio engine | Its model in `third_party` |
 | [LibreScore CLI, NicolasBonnin's fork](https://github.com/NicolasBonnin/dl-librescore) 0.35.40, commit b51c7a8 | Importing available MuseScore links | `third_party`, runs with the bundled Node.js 22.23.3 runtime |
 | [Audiveris](https://github.com/Audiveris/audiveris) 5.11.0 | Reading printed music | `third_party`, runs as a program of its own |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) 2026.12.12 | Getting videos from YouTube links | Its official Windows build in `third_party`, runs as a program of its own with the same Node.js |
+| [FFmpeg](https://ffmpeg.org) 9.1, [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) essentials build | Preparing those videos for the readers | `third_party`, runs as a program of its own |
 | Shhh Audio Engine | The main audio engine | `ShhhAudioEngine`, compiled in |
 | Shhh Video Engine | Reading keys in videos | `ShhhVideoEngine`, compiled in |
+| [Machine Pianist](https://github.com/ArthurlotLi/machine_pianist) | Pedal and velocity in Smart Humanization | Its networks in `third_party`, run by shhh's own code |
 
 There is no package manager and no download during the build.
 
@@ -708,6 +775,7 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | --- | --- |
 | `core` | Parser, keys, sheets, timing, playback, the main window |
 | `midi` | Devices, the bridge, velocity, sustain, the About window |
+| `humanize` | Smart Humanization against the results of the two original projects, the pedal from files to playback, the page |
 | `natural` | Following a player and Note Assist |
 | `features`, `improvements`, `v070`, `compact`, `release` | Features by the version they came with, layouts, tooltips, wording |
 | `library`, `scores` | The Sheet Library against a stand-in for Trello, MuseScore and MusicXML |
@@ -715,11 +783,12 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `score-url-live` | A real MuseScore link submitted through the LibreScore page. Set `SHHH_TEST_SCORE_URL` to test another score you may download |
 | `audio`, `listening`, `readers`, `transcribe` | Recordings, live sound, videos and printed music |
 | `accuracy` | How many notes the Listening floater and the Audio Reader hear right, miss or make up, measured against known ones. Takes about 15 minutes |
+| `youtube` | YouTube links with a stand-in for yt-dlp: refused and cut downloads, cancelling, damaged parts, what is kept and what goes, both pages |
 | `updater` | Downloads that break off, wrong checksums, damaged archives, interrupted installations, taking an update back |
 | `lag` | Dense sheets with up to 24,000 notes |
 | `pace` | How late notes are, as shown [above](#the-playback-thread) |
 
-`updater-live`, `library-live` and `score-url-live` need a connection. The other groups run offline.
+`updater-live`, `library-live`, `score-url-live` and `youtube-live` need a connection. The other groups run offline.
 
 ## Project structure
 
@@ -728,13 +797,15 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `src/core` | Everything without a window: notation, timing, playback, input, MIDI, sheets, settings, backups |
 | `src/core/audio` | Decoders, the audio engines, notes, beat, live listening |
 | `src/core/tensor` | Matrix arithmetic for the Shhh Audio Engine, with and without AVX2 |
+| `src/core/humanize` | Smart Humanization: the AI pianist, the random timing, the check, the settings |
 | `src/core/transcribe` | PDF pages, scores, repeats, ornaments, checks |
 | `src/core/video` | Finding a keyboard in a video and following its keys |
 | `src/core/library` | Community boards, score collections, watching for downloads |
+| `src/core/youtube` | YouTube links: which form of a video is taken, running yt-dlp and FFmpeg, what is kept, a newer yt-dlp |
 | `src/core/update` | Downloading, checking, installing and taking back updates |
 | `src/ui` | Windows and pages, themes, icons, floaters, the compact window |
 | `ShhhAudioEngine`, `ShhhVideoEngine` | The two engines, with their models |
-| `third_party` | Audiveris, LibreScore, ONNX Runtime and Basic Pitch |
+| `third_party` | Audiveris, LibreScore, yt-dlp, FFmpeg, ONNX Runtime, Basic Pitch and the networks of Machine Pianist |
 | `tests` | The test program and its data |
 | `cmake`, `resources`, `tools` | Build scripts, file properties, the icon |
 | `docs` | The documentation in `docs/guide`, screenshots and the logo |
@@ -754,6 +825,7 @@ The rule behind it: `src/core` never includes anything from `src/ui`. Windows li
 | **The Sheet Library is empty** | It needs a connection the first time. Press Refresh. Trello may ask shhh to slow down, so wait a few minutes |
 | **The Listening floater hears nothing** | It listens to the device Windows plays through. Check which one that is |
 | **Reading a recording takes long** | Close other programs, or use the Legacy engine for a first look |
+| **A YouTube link is refused** | Try again a little later, or look for a newer yt-dlp in Settings › Application › Updates |
 | **shhh doesn't open** | Unpack the zip completely. Look for its icon beside the clock, because it may already be running |
 
 More in the [troubleshooting guide](docs/guide/troubleshooting.md). If that doesn't help, [open an issue](https://github.com/woahwoahwoahwoahwoahwoah/shhh/issues) with what you did, what you expected and what happened. The version is under Help › About shhh.
@@ -788,7 +860,7 @@ With games and websites where the computer keyboard plays a piano in the usual 6
 <summary><b>Does it send anything about me?</b></summary>
 <br>
 
-No. shhh connects to the internet for the public sheet boards and score lists, for files you choose there, for MuseScore links you import, and to ask GitHub for a new version. Recordings, videos, PDFs and sheets stay on your PC.
+No. shhh connects to the internet for the public sheet boards and score lists, for files you choose there, for MuseScore and YouTube links you paste, and to ask GitHub for a new version. Recordings, videos, PDFs and sheets stay on your PC.
 
 </details>
 
@@ -804,7 +876,9 @@ Because the notation only says which notes follow each other. Play it in Manual 
 <summary><b>Can it turn a YouTube video into a sheet?</b></summary>
 <br>
 
-Not from its link. Play the video in your browser and use the Listening floater, which writes down the piano it hears.
+Yes. Paste its link into the Audio Reader, which reads the sound, or into the Synthesia Video Reader if the video shows keys that light up.
+
+YouTube's terms allow downloads only where YouTube or the owner of the video allows them. So use it for your own videos, for videos with an open license, and where you have permission.
 
 </details>
 
@@ -849,7 +923,7 @@ No. Key presses, sound capture, text recognition and MIDI all use Windows.
 - The Listening floater can take a guitar, a harp or a music box for a piano.
 - Handwritten sheet music can't be read, and neither can videos of a pianist's hands.
 - A MuseScore link needs a browser, and only works if LibreScore can get the score.
-- YouTube links are not read.
+- YouTube links depend on YouTube. It can refuse a download, and shhh doesn't sign in, so private videos, videos for members and videos that ask for your age can't be read.
 - Virtual MIDI outputs need the driver of loopMIDI.
 - The program isn't signed, so Windows may warn you the first time.
 
@@ -881,6 +955,8 @@ The release contains work by others under their own licenses. Their texts are be
 | [FFmpeg](https://ffmpeg.org/), through Qt Multimedia | The FFmpeg developers | LGPL-2.1 or later, linked dynamically |
 | video2midi, the basis of the Shhh Video Engine | svsd_val | See `ShhhVideoEngine` |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | Niels Lohmann | MIT |
+| [Machine Pianist](https://github.com/ArthurlotLi/machine_pianist), pedal and velocity in Smart Humanization | ArthurlotLi | Used with the author's permission |
+| [MIDI Humanizer](https://github.com/vincerubinetti/midi-humanizer), the random timing in Smart Humanization | vincerubinetti | Used with the author's permission |
 
 The sheets in the Sheet Library belong to the people who arranged them. shhh shows who they are and where a sheet was posted.
 

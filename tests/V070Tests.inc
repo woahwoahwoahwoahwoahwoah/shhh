@@ -1,3 +1,4 @@
+#include "core/humanize/Studio.h"
 #include "ui/shell/CompactPages.h"
 #include "ui/audio/EngineChoice.h"
 #include "ui/components/BindingEditor.h"
@@ -144,7 +145,7 @@ static void testSustainModes() {
 }
 
 static void testSustainToggle() {
-    section("Sustain, Toggle: one tap of the pedal key at the first note and one at the end, each in the window it belongs to");
+    section("Sustain, Toggle: the same pedal as Pedal mode, with one press of the key each time it goes down or comes up, each in the window it belongs to");
     auto& ap = Autoplayer::instance();
     auto& prefs = Preferences::instance();
     auto& sender = KeySender::instance();
@@ -163,63 +164,68 @@ static void testSustainToggle() {
         taps << QStringLiteral("%1 %2 %3").arg(up ? "up" : "down").arg(vk).arg(front.load());
         at << PlaybackThread::nowUs();
     };
+    const auto presses = [&] { return int(seen().size()) / 2; };
     ap.testTargetFocused = [&] { return inFront.load(); };
     const bool resumes = prefs.autoResume();
     prefs.setAutoResume(false);
     prefs.setKeepMidiPlaying(false);
     prefs.setSustainMode(Preferences::SustainMode::Toggle);
     prefs.setSustainInverted(true);
+    prefs.setSustainCutoffMs(4000);
     prefs.setSimulateSustain(true);
     QString err;
-    const QString id = SheetStore::instance().create("Sustain toggle", "t y u [tu] o p a [as] d f g h", &err);
+    const QString id = SheetStore::instance().create("Sustain toggle", "t y u [tu] o p a s d f g h", &err);
     CHECK(ap.loadSheet(id, &err));
     ap.setMode(Autoplayer::Mode::Automatic);
     const QStringList once{"down 32 1", "up 32 1"};
 
     CHECK(ap.start(&err));
-    CHECK(waitUntil([&] { return ap.position() >= 6; }, 5000));
+    CHECK(waitUntil([&] { return ap.position() >= 3; }, 5000));
     CHECK(seen() == once);
+    CHECK(waitUntil([&] { return ap.position() >= 7; }, 5000));
+    CHECK(seen() == once + once + once);
     {
         QMutexLocker lock(&guard);
-        CHECK(at.size() == 2 && at[1] - at[0] >= KeySender::kTapMs * 1000LL && at[1] - at[0] < 200000);
+        const qint64 tap = KeySender::kTapMs * 1000LL;
+        CHECK(at.size() == 6 && at[1] - at[0] >= tap && at[3] - at[2] >= tap && at[4] - at[2] >= 2 * tap && at[4] - at[2] < 2 * tap + 30000);
     }
     ap.pause();
-    CHECK(waitUntil([&] { return seen() == once + once; }, 1000));
+    CHECK(waitUntil([&] { return presses() == 4; }, 1000));
     wait(200);
-    CHECK(seen().size() == 4);
+    CHECK(seen().size() == 8);
     CHECK(ap.resume(&err));
-    CHECK(waitUntil([&] { return seen() == once + once + once; }, 2000));
+    CHECK(waitUntil([&] { return presses() == 5; }, 2000));
 
     front = 2;
     inFront = false;
     wait(250);
     ap.stop();
     wait(250);
-    CHECK(seen().size() == 6);
+    CHECK(seen().size() == 10);
     front = 1;
-    CHECK(waitUntil([&] { return seen() == once + once + once + once; }, 2000));
+    CHECK(waitUntil([&] { return presses() == 6; }, 2000));
     wait(250);
-    CHECK(seen().size() == 8);
+    CHECK(seen().size() == 12 && !sender.pedalOwed());
 
     inFront = true;
     prefs.setPedalKey(0x78);
     CHECK(ap.start(&err));
-    CHECK(waitUntil([&] { return seen().size() == 10; }, 2000) && seen().last() == "up 120 1");
+    CHECK(waitUntil([&] { return presses() == 7; }, 2000) && seen().last() == "up 120 1");
     prefs.setSustainMode(Preferences::SustainMode::Always);
-    CHECK(waitUntil([&] { return seen().size() == 12; }, 1000) && sender.pedalHeld.load());
+    CHECK(waitUntil([&] { return presses() == 8; }, 1000) && sender.pedalHeld.load());
     ap.stop();
     CHECK(waitUntil([&] { return !sender.pedalHeld.load(); }, 1000));
     wait(200);
-    CHECK(seen().size() == 12);
+    CHECK(seen().size() == 16);
 
     prefs.setPedalKey(Keys::kSpace);
     prefs.setSustainMode(Preferences::SustainMode::Toggle);
     ap.setMode(Autoplayer::Mode::Natural);
-    CHECK(sustainWarning().isEmpty());
+    CHECK(sustainWarning().contains("only Always applies"));
     CHECK(ap.start(&err));
-    CHECK(waitUntil([&] { return seen().size() == 14; }, 2000));
+    wait(200);
     ap.stop();
-    CHECK(waitUntil([&] { return seen().size() == 16 && !sender.pedalOwed(); }, 2000));
+    CHECK(seen().size() == 16 && !sender.pedalOwed());
 
     ap.setMode(Autoplayer::Mode::Automatic);
     prefs.setSustainMode(Preferences::SustainMode::Pedal);
@@ -929,7 +935,7 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         CHECK(view->findChild<QLabel*>("compactSustainText")->text() == "The pedal stays down until playing stops");
         prefs.setSustainMode(Preferences::SustainMode::Pedal);
         kind->setIndex(2);
-        CHECK(prefs.sustainMode() == Preferences::SustainMode::Toggle && view->findChild<QLabel*>("compactSustainText")->text().startsWith("One press"));
+        CHECK(prefs.sustainMode() == Preferences::SustainMode::Toggle && view->findChild<QLabel*>("compactSustainText")->text().startsWith("Like Pedal"));
         checkFits(view, "play with toggled sustain");
         prefs.setSustainMode(Preferences::SustainMode::Pedal);
         CHECK(kind->index() == 0 && view->findChild<QLabel*>("compactSustainText")->text() == "The pedal key follows the music and lifts at each chord");
@@ -947,6 +953,56 @@ static void testCompactTabs(MainWindow& window, const QString& tmp) {
         prefs.setSustainMode(sustainMode);
         prefs.setSimulateSustain(sustained);
         for (auto* row : view->findChildren<BriefRow*>()) CHECK(row->findChildren<QLabel*>().size() >= 2);
+    }
+    {
+        using Humanize::ConfigStore;
+        auto& humanize = Humanize::SettingsStore::instance();
+        auto& configs = ConfigStore::instance();
+        const Humanize::Settings kept = humanize.now();
+        humanize.set({});
+        auto* box = view->findChild<QWidget*>("compactHumanizeBox");
+        auto* go = view->findChild<Button*>("compactHumanize");
+        auto* settings = view->findChild<::Panel*>("compactSection-humanize");
+        CHECK(box && box->isVisible() && go && go->text() == "Start" && settings);
+        if (box && go && settings) {
+            CHECK(go->isEnabled() == Humanize::Studio::instance().canStart());
+            auto* every = view->findChild<Toggle*>("compactHumanizeEvery");
+            CHECK(every && every->isVisible() && !every->isChecked());
+            if (every) {
+                clickButton(every);
+                wait(30);
+                CHECK(humanize.everySheet() && every->isChecked());
+                clickButton(every);
+                CHECK(!humanize.everySheet() && waitUntil([] { return !Humanize::Studio::instance().running(); }, 60000));
+            }
+            settings->setExpanded(true, false);
+            wait(60);
+            auto* pedal = view->findChild<Toggle*>("compactHumanizePedal");
+            auto* random = view->findChild<Toggle*>("compactHumanizeRandom");
+            auto* amount = view->findChild<SliderField*>("compactHumanizeAmount");
+            auto* drift = view->findChild<SliderField*>("compactHumanizeDrift");
+            auto* pick = view->findChild<Dropdown*>("compactHumanizeConfig");
+            CHECK(pedal && random && amount && drift && pick && pedal->isChecked() && amount->isVisible() && amount->value() == 100 && drift->value() == 20 && !pick->isVisible());
+            checkFits(view, "play with humanization");
+            shootWidget(cw, "tab_player_humanize");
+            clickButton(pedal);
+            wait(30);
+            CHECK(!humanize.now().pedal.on && !amount->isVisible() && view->findChild<QLabel*>("compactNow-humanize")->text() == "2 of 3 on");
+            drift->setValue(0, true);
+            CHECK(!humanize.now().random.drift.on && humanize.now().random.drift.amountMs == 20 && drift->spin()->text() == "Off");
+            drift->setValue(35, true);
+            CHECK(humanize.now().random.drift.on && humanize.now().random.drift.amountMs == 35 && drift->spin()->text().contains("35 ms"));
+            const QString id = configs.save("Evening");
+            wait(30);
+            CHECK(pick->isVisible() && pick->current() == "Evening");
+            checkFits(view, "play with a humanization config");
+            pick->setCurrent("Default");
+            wait(30);
+            CHECK(humanize.now() == Humanize::Settings() && pedal->isChecked() && amount->isVisible() && drift->value() == 20);
+            configs.remove(id);
+            settings->setExpanded(false, false);
+        }
+        humanize.set(kept);
     }
     for (QScrollArea* area : cw->findChildren<QScrollArea*>())
         if (area->isVisible()) CHECK(area->verticalScrollBarPolicy() == Qt::ScrollBarAlwaysOff && area->viewport()->width() == area->width());

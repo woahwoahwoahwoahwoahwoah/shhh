@@ -86,9 +86,11 @@ A note that Transpose or Octave pushes past the 61 keys comes back by whole octa
 
 **Sustain** (Session › Sound, off by default) makes notes ring on after their keys come up.
 
-- **Pedal** holds your game's pedal key while the music needs it. The key lifts for 40 ms when a new chord begins, so chords don't blur, and comes up after a silence you can set (4 seconds by default).
+- **Pedal** follows the pedal in the sheet, on your game's pedal key. Sheets from MIDI files, MuseScore, MusicXML and recordings have one if the file did, and [Smart Humanization](smart-humanization.md) can add one. For a sheet without a pedal, shhh holds the key while the music rings and lifts it for 40 ms when a new chord begins, so chords don't blur. After a silence you can set (4 seconds by default) the pedal comes up.
 - **Always** holds the pedal key from the first note to the end.
-- **Toggle** is for games where one press of the pedal key turns sustain on and the next press turns it off. shhh presses the key once at the first note, and once more when playing pauses, stops or ends. Have sustain off in the game when you start. shhh can't see whether it's on, so if it ever ends up the wrong way round, press the key once yourself.
+- **Toggle** is for games where one press of the pedal key turns sustain on and the next press turns it off. It follows the same pedal as Pedal does, but shhh presses the key once each time the pedal goes down or comes up, instead of holding it. Have sustain off in the game when you start. shhh can't see whether it's on, so if it ever ends up the wrong way round, press the key once yourself.
+
+The pedal of a file is kept since version 0.9.2. Import older sheets again to get theirs.
 
 The pedal key is `Space` until you choose another. **Inverted** is for games that sustain unless the key is down. When you switch to another window and come back, shhh presses the key again. Pausing or stopping always lets it go. With Toggle, stop in the game or go back to it within 30 seconds, so shhh can turn sustain off there.
 

@@ -1,0 +1,21 @@
+FFmpeg for shhh (Windows x64)
+
+FFmpeg 9.1, the release essentials build from www.gyan.dev, unchanged
+https://ffmpeg.org
+https://www.gyan.dev/ffmpeg/builds
+https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+ffmpeg-9.1-essentials_build.7z, SHA-256
+835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c
+
+Source code
+https://github.com/FFmpeg/FFmpeg/commit/74e4393595
+
+This build is under the GNU GPL version 3 (LICENSE.txt), as shhh is.
+
+shhh starts ffmpeg.exe as a program of its own to prepare what yt-dlp got from
+a YouTube link. The release of shhh holds ffmpeg.exe only, not ffplay.exe and
+ffprobe.exe.
+
+To replace it with a newer version, put the new archive here, name this folder
+after its version, and update the version and the SHA-256 in CMakeLists.txt and
+in this file.

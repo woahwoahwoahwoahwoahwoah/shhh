@@ -260,7 +260,8 @@ LibraryPage::LibraryPage()
     buildParts();
     auto* page = static_cast<QVBoxLayout*>(m_community->layout());
 
-    m_status = new Card(QMargins(18, 14, 18, 14), false, 8);
+    m_status = new Card(QMargins(0, 0, 0, 0), false, 8);
+    m_status->setClear();
     m_status->setObjectName("libraryStatus");
     auto* statusLine = new ResponsiveRow(460, 14);
     auto* statusLead = new QWidget;
@@ -286,7 +287,7 @@ LibraryPage::LibraryPage()
     m_statusGet->setObjectName("libraryGet");
     connect(m_statusGet, &QAbstractButton::clicked, this, [this] { refreshNow(); });
     sb->addWidget(m_statusGet, 0, Qt::AlignVCenter);
-    m_statusCancel = new Button("Cancel", "x", Button::Ghost, true);
+    m_statusCancel = new Button("Cancel", "x", Button::Link, true);
     m_statusCancel->setObjectName("libraryCancel");
     m_statusCancel->setToolTip("Stop reading the boards. What's read so far is kept");
     connect(m_statusCancel, &QAbstractButton::clicked, this, [] { SheetLibrary::instance().cancel(); });

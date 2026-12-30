@@ -1,0 +1,23 @@
+yt-dlp for shhh (Windows x64)
+
+yt-dlp 2026.12.12
+https://github.com/yt-dlp/yt-dlp
+Its official Windows build, unchanged
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12
+yt-dlp_win.zip, SHA-256
+838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7
+
+yt-dlp itself is in the public domain (LICENSE.txt). The Windows build also
+holds Python and other packages. Some of them are under the GNU GPL version 3
+or later, so the build as a whole is under that license. All of them are
+listed with their licenses in THIRD_PARTY_LICENSES.txt.
+
+shhh starts yt-dlp as a program of its own to get a video from a YouTube link.
+yt-dlp needs a JavaScript runtime for that. It uses the Node.js that shhh has
+for LibreScore (librescore/node_modules/node-win-x64/bin/node.exe, license in
+librescore/LICENSE-node.txt).
+
+To replace it with a newer version, put the new yt-dlp_win.zip here, name this
+folder after its version, and update the version and the SHA-256 in
+CMakeLists.txt and in this file. GitHub shows the SHA-256 beside every file of
+a release. shhh can also get a newer yt-dlp by itself, into its data folder.

@@ -126,6 +126,7 @@ private:
     QHash<quintptr, Tapped> m_tapped;
     bool m_pedalTaps = false, m_tapSoon = false;
     quint32 m_tapVk = 0;
+    quintptr m_tapWindow = 0;
     qint64 m_tapUs = 0;
     bool tapKey(quint32 vk, bool up);
     void endTap();

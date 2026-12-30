@@ -317,7 +317,10 @@ void MidiImportView::reconvert() {
                                    .arg(m_conversion.chords).arg(m_conversion.runs ? QStringLiteral(", %1 in { }").arg(m_conversion.runs) : QString())
                                    .arg(m_conversion.seconds, 0, 'f', 1)
                              : QStringLiteral("Nothing to import with these tracks"));
-        m_warnings->setText(m_conversion.warnings.isEmpty() ? QString() : QStringLiteral("• ") + m_conversion.warnings.join(QStringLiteral("\n• ")));
+        QStringList notes = m_conversion.warnings;
+        if (m_conversion.pedals > 0)
+            notes.prepend(m_conversion.pedals == 1 ? QStringLiteral("The sustain pedal is kept, pressed once") : QStringLiteral("The sustain pedal is kept, pressed %1 times").arg(m_conversion.pedals));
+        m_warnings->setText(notes.isEmpty() ? QString() : QStringLiteral("• ") + notes.join(QStringLiteral("\n• ")));
     }
     QSettings& s = Paths::settings();
     s.setValue("midi/skipPercussion", m_options.skipPercussion);

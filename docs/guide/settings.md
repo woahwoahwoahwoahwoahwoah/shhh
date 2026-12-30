@@ -15,7 +15,8 @@ Settings apply at once and are saved by themselves. The list on the left has ele
 | Desktop notifications | On | Messages in the corner of the screen while shhh isn't in front |
 | Show in screen capture and streams | On | Whether recordings and streams see these messages |
 | Check for updates | On | Asks GitHub for a newer version |
-| Install updates by itself | Off | Downloads updates in the background and installs them at the next start |
+| Install updates by itself | On | Downloads updates in the background and installs them at the next start |
+| YouTube links | | Shows which yt-dlp shhh uses for [YouTube links](transcription.md#youtube-links), and gets a newer one |
 
 **Backups**, **Extensions** and the way to your data folder are here too.
 
@@ -81,8 +82,21 @@ Note colors, density, the waveform, the piano beside the notes, and everything a
 
 ## Backups
 
-A backup is one file with your sheets, collections, themes, history and settings. shhh makes one every week by itself. You can change that to every day or turn it off, and **Back up now** makes one at once. The newest 10 automatic backups are kept, and the ones you made are never deleted. You find all of this in Settings › Application.
+A backup is one file with what you made and set up in shhh:
+
+- Your sheets with their details, bookmarks, loops, labels and the settings of single notes
+- Collections, and the favorites in the Sheet Library
+- Note Configuration profiles, humanization configs, presets and layouts
+- Themes, Playback History and all settings
+
+Earlier versions of sheets, recordings, transcriptions, extensions and background pictures aren't in it. They are in your [data folder](files-and-extensions.md#where-your-data-is).
+
+shhh makes one every week by itself. You can change that to every day or turn it off, and **Back up now** makes one at once. The newest 10 automatic backups are kept, and the ones you made are never deleted. You find all of this in Settings › Application.
 
 Restoring replaces what you have now. shhh checks the file first, saves the current state as a backup and restarts.
+
+To move to another PC, press **Back up now**, copy the file over and choose **Restore from file…** there.
+
+Backups made before shhh 0.9.2 don't have the Note Configuration profiles, presets, layouts and settings of single sheets and notes. When you restore one, those stay as they are.
 
 **Reset configuration** brings back the default keys, target, pitch and playback settings. Your sheets stay.

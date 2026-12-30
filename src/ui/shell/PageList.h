@@ -13,6 +13,7 @@ inline const QVector<PageInfo>& pageList() {
         {"viewer", "Visual Viewer", "eye", "Play"},
         {"piano", "Piano Visualizer", "piano", "Play"},
         {"humanizer", "Note Configuration", "settings", "Play"},
+        {"humanization", "Smart Humanization", "wand", "Play"},
         {"library", "Sheet Library", "library", "Library"},
         {"sheets", "Sheets", "sheets", "Library"},
         {"collections", "Collections", "layers", "Library"},

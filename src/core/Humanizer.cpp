@@ -357,9 +357,41 @@ HumanizerStore& HumanizerStore::instance() {
 
 HumanizerStore::HumanizerStore() { reload(); }
 
+namespace {
+template <typename P>
+const P* findIn(const QVector<P>& all, const QString& id) {
+    for (const P& p : all) if (p.id == id) return &p;
+    return nullptr;
+}
+
+const QVector<ManualProfile>& shippedManual() {
+    static const QVector<ManualProfile> all = HumanizerStore::builtinManual();
+    return all;
+}
+
+const QVector<AutoProfile>& shippedAuto() {
+    static const QVector<AutoProfile> all = HumanizerStore::builtinAuto();
+    return all;
+}
+
+template <typename P>
+bool putChange(QVector<P>& changed, const QVector<P>& shipped, P p) {
+    const P* original = findIn(shipped, p.id);
+    if (!original) return false;
+    p.builtin = true;
+    p.name = original->name;
+    p.basedOn = original->basedOn;
+    changed.removeIf([&p](const P& c) { return c.id == p.id; });
+    if (p.toJson() != original->toJson()) changed << p;
+    return true;
+}
+}
+
 void HumanizerStore::reload() {
     m_manual.clear();
     m_auto.clear();
+    m_manualChanged.clear();
+    m_autoChanged.clear();
     QFile f(filePath());
     if (!f.exists()) {
         const PlaybackProfile old = Preferences::instance().activeProfile();
@@ -386,6 +418,8 @@ void HumanizerStore::reload() {
             AutoProfile p = AutoProfile::fromJson(v.toObject());
             if (p.id.startsWith("auto-custom-") && !p.name.isEmpty()) m_auto << p;
         }
+        for (const QJsonValue& v : manual.value("changed").toArray()) putChange(m_manualChanged, shippedManual(), ManualProfile::fromJson(v.toObject()));
+        for (const QJsonValue& v : automatic.value("changed").toArray()) putChange(m_autoChanged, shippedAuto(), AutoProfile::fromJson(v.toObject()));
         m_activeManual = manual.value("active").toString(m_activeManual);
         m_activeAuto = automatic.value("active").toString(m_activeAuto);
     }
@@ -395,12 +429,14 @@ void HumanizerStore::reload() {
 }
 
 bool HumanizerStore::save() const {
-    QJsonArray manual, automatic;
+    QJsonArray manual, automatic, manualChanged, autoChanged;
     for (const auto& p : m_manual) manual.append(p.toJson());
     for (const auto& p : m_auto) automatic.append(p.toJson());
+    for (const auto& p : m_manualChanged) manualChanged.append(p.toJson());
+    for (const auto& p : m_autoChanged) autoChanged.append(p.toJson());
     const QJsonObject root{{"format", "shhh-humanizer-store"}, {"version", kVersion},
-                           {"manual", QJsonObject{{"active", m_activeManual}, {"profiles", manual}}},
-                           {"automatic", QJsonObject{{"active", m_activeAuto}, {"profiles", automatic}}}};
+                           {"manual", QJsonObject{{"active", m_activeManual}, {"profiles", manual}, {"changed", manualChanged}}},
+                           {"automatic", QJsonObject{{"active", m_activeAuto}, {"profiles", automatic}, {"changed", autoChanged}}}};
     QSaveFile f(filePath());
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
@@ -415,16 +451,12 @@ QVector<ManualProfile> HumanizerStore::manualProfiles() const { return builtinMa
 QVector<AutoProfile> HumanizerStore::autoProfiles() const { return builtinAuto() + m_auto; }
 
 const ManualProfile* HumanizerStore::findManual(const QString& id) const {
-    static QVector<ManualProfile> builtins = builtinManual();
-    for (const auto& p : builtins) if (p.id == id) return &p;
-    for (const auto& p : m_manual) if (p.id == id) return &p;
+    for (const auto* all : {&m_manualChanged, &shippedManual(), &m_manual}) if (const ManualProfile* p = findIn(*all, id)) return p;
     return nullptr;
 }
 
 const AutoProfile* HumanizerStore::findAuto(const QString& id) const {
-    static QVector<AutoProfile> builtins = builtinAuto();
-    for (const auto& p : builtins) if (p.id == id) return &p;
-    for (const auto& p : m_auto) if (p.id == id) return &p;
+    for (const auto* all : {&m_autoChanged, &shippedAuto(), &m_auto}) if (const AutoProfile* p = findIn(*all, id)) return p;
     return nullptr;
 }
 
@@ -496,6 +528,51 @@ QString HumanizerStore::saveAuto(AutoProfile p) {
     p.id = newId("auto-custom-");
     p.builtin = false;
     p.name = uniqueAutoName(base ? base->name + QStringLiteral(" (custom)") : p.name);
+    m_auto << p;
+    m_activeAuto = p.id;
+    save();
+    emit changed();
+    return p.id;
+}
+
+void HumanizerStore::changeManual(ManualProfile p) {
+    if (!putChange(m_manualChanged, shippedManual(), p)) { saveManual(std::move(p)); return; }
+    save();
+    emit changed();
+}
+
+void HumanizerStore::changeAuto(AutoProfile p) {
+    if (!putChange(m_autoChanged, shippedAuto(), p)) { saveAuto(std::move(p)); return; }
+    save();
+    emit changed();
+}
+
+bool HumanizerStore::changedManual(const QString& id) const { return findIn(m_manualChanged, id); }
+bool HumanizerStore::changedAuto(const QString& id) const { return findIn(m_autoChanged, id); }
+
+QString HumanizerStore::saveManualAs(const QString& name) {
+    ManualProfile p = manual();
+    const QString from = p.id;
+    if (p.builtin) p.basedOn = from;
+    p.builtin = false;
+    p.id = newId("manual-custom-");
+    p.name = uniqueManualName(name);
+    m_manualChanged.removeIf([&from](const ManualProfile& c) { return c.id == from; });
+    m_manual << p;
+    m_activeManual = p.id;
+    save();
+    emit changed();
+    return p.id;
+}
+
+QString HumanizerStore::saveAutoAs(const QString& name) {
+    AutoProfile p = automatic();
+    const QString from = p.id;
+    if (p.builtin) p.basedOn = from;
+    p.builtin = false;
+    p.id = newId("auto-custom-");
+    p.name = uniqueAutoName(name);
+    m_autoChanged.removeIf([&from](const AutoProfile& c) { return c.id == from; });
     m_auto << p;
     m_activeAuto = p.id;
     save();
@@ -580,9 +657,14 @@ bool HumanizerStore::removeAuto(const QString& id) {
 }
 
 bool HumanizerStore::resetManual(const QString& id) {
+    if (m_manualChanged.removeIf([&id](const ManualProfile& c) { return c.id == id; })) {
+        save();
+        emit changed();
+        return true;
+    }
     for (auto& p : m_manual) {
         if (p.id != id) continue;
-        const ManualProfile* base = findManual(p.basedOn.isEmpty() ? QStringLiteral("manual-default") : p.basedOn);
+        const ManualProfile* base = findIn(shippedManual(), p.basedOn);
         ManualProfile fresh = base ? *base : builtinManual().first();
         fresh.id = p.id;
         fresh.name = p.name;
@@ -597,9 +679,14 @@ bool HumanizerStore::resetManual(const QString& id) {
 }
 
 bool HumanizerStore::resetAuto(const QString& id) {
+    if (m_autoChanged.removeIf([&id](const AutoProfile& c) { return c.id == id; })) {
+        save();
+        emit changed();
+        return true;
+    }
     for (auto& p : m_auto) {
         if (p.id != id) continue;
-        const AutoProfile* base = findAuto(p.basedOn.isEmpty() ? QStringLiteral("auto-default") : p.basedOn);
+        const AutoProfile* base = findIn(shippedAuto(), p.basedOn);
         AutoProfile fresh = base ? *base : builtinAuto().first();
         fresh.id = p.id;
         fresh.name = p.name;
@@ -616,6 +703,8 @@ bool HumanizerStore::resetAuto(const QString& id) {
 void HumanizerStore::restoreDefaults() {
     m_activeManual = "manual-default";
     m_activeAuto = "auto-default";
+    m_manualChanged.removeIf([this](const ManualProfile& c) { return c.id == m_activeManual; });
+    m_autoChanged.removeIf([this](const AutoProfile& c) { return c.id == m_activeAuto; });
     save();
     emit changed();
 }

@@ -3,6 +3,7 @@
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
+#include "core/Backups.h"
 #include "core/Bus.h"
 #include "core/Preferences.h"
 #include "ui/SyntaxColors.h"
@@ -27,6 +28,8 @@
 #include "ui/shell/AboutDialog.h"
 #include "ui/shell/UpdateDialog.h"
 #include "core/update/Updater.h"
+#include "core/youtube/Renewal.h"
+#include "core/youtube/Shelf.h"
 #include "core/library/SheetLibrary.h"
 
 #include <QApplication>
@@ -146,6 +149,7 @@ int main(int argc, char* argv[]) {
     ShowRequestFilter showFilter;
     app.installNativeEventFilter(&showFilter);
 #endif
+    if (!screenshots) Backups::finishRestore();
 
     std::unique_ptr<SplashWindow> splash;
     auto openSplash = [&] {
@@ -258,6 +262,7 @@ int main(int argc, char* argv[]) {
                                                    : "Trello couldn't be reached, so the Sheet Library has no new sheets yet. Opening it tries again.",
                    "layers");
     if (!screenshots) QTimer::singleShot(900, &window, [&window] { AboutDialog::showToNewUser(&window); });
+    if (!screenshots) QTimer::singleShot(4000, &window, [] { YouTube::Shelf::tidy(); YouTube::forgetOutdated(); });
 
     if (screenshots) {
         const QString dir = args[shotsArg + 1];

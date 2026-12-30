@@ -23,6 +23,7 @@ protected:
     void refreshReady() override;
     bool retry(QString* error) override;
     bool finishedEmpty() override;
+    bool canStart(QString* why) const override;
     bool canFindAgain() const override;
     Audio::Transcription findAgain() const override;
     void loaded() override;

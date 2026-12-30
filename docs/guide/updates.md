@@ -13,11 +13,17 @@ shhh asks GitHub for the latest release when it starts, and again every few hour
 
 ## Updates without asking
 
-Turn on **Install updates by itself** in Settings › Application › Updates. shhh then downloads a new version in the background and installs it the next time it starts.
+With **Install updates by itself** in Settings › Application › Updates, shhh downloads a new version in the background and installs it the next time it starts. It is on in a new shhh since version 0.9.2. Turn it off if you want to be asked first. If you already used shhh before, the switch stays as you had it.
 
 If you don't want shhh to ask GitHub at all, turn off **Check for updates**.
 
-![The Updates group in the settings, with a button to check now and the two switches](../screenshots/settings-updates.webp)
+![The Updates group in the settings, with a button to check now, the two switches and the line for YouTube links](../screenshots/settings-updates.webp)
+
+## yt-dlp
+
+yt-dlp is the part of shhh that gets videos from [YouTube links](transcription.md#youtube-links). Each version of shhh brings one, and most of the time that is enough. When YouTube changes something, a newer one may be needed before the next version of shhh is out.
+
+**YouTube links** in Settings › Application › Updates says which one you have, looks for a newer one and gets it. shhh only looks when you press the button, or when a download was refused. The new one comes from [yt-dlp's page on GitHub](https://github.com/yt-dlp/yt-dlp/releases), has to match the checksum GitHub gives for it, and has to start once before shhh uses it. It is kept in shhh's data folder. If it ever stops working, shhh goes back to the one it came with.
 
 ## What an update changes
 

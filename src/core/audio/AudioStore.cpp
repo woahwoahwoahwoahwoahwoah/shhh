@@ -1,6 +1,7 @@
 #include "AudioStore.h"
 #include "core/Paths.h"
 #include "core/transcribe/Store.h"
+#include "core/youtube/Shelf.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -105,6 +106,7 @@ void Store::dropFiles(const Record& gone) {
     const QString heard = QFileInfo(QDir(Paths::dataDir()).filePath(QStringLiteral("audio-heard"))).absoluteFilePath();
     const bool used = std::any_of(m_records.cbegin(), m_records.cend(), [&](const Record& r) { return r.sourcePath == gone.sourcePath; });
     if (!gone.sourcePath.isEmpty() && !used && QFileInfo(gone.sourcePath).absolutePath() == heard) removeSoon(gone.sourcePath);
+    YouTube::Shelf::dropUnused(gone.sourcePath);
     if (!gone.id.isEmpty() && !gone.id.contains(QLatin1Char('/')) && !gone.id.contains(QLatin1Char('\\')) && gone.id != QLatin1String(".."))
         Transcribe::removeFolder(folderOf(gone.id));
 }

@@ -9,9 +9,10 @@ The **Transcribe** pages turn other things into sheets. There is one page for ea
 | Printed music as a PDF | [PDF Transcriber](#pdf-transcriber) | The notes read from the page, to check beside it |
 | A recording, or a video with sound | [Audio Reader](audio-reader.md) | The notes heard in it |
 | A video of a keyboard lighting up | [Synthesia Video Reader](#synthesia-video-reader) | The notes seen on the keys |
+| A YouTube link | Audio Reader or Synthesia Video Reader, see [YouTube links](#youtube-links) | The notes heard or seen in the video |
 | Music playing on your PC right now | [Listening floater](listening-floater.md) | A sheet written while it plays |
 
-Everything is worked out on your PC. No file is sent anywhere.
+Everything is worked out on your PC. None of your files are sent anywhere.
 
 A MIDI file or a score gives you exact notes. Everything else has to be recognized, which can go wrong. If you can choose, take the MIDI file first, then a score, then a video of keys, and a recording last.
 
@@ -93,8 +94,32 @@ To check the result, you see the page with a box around each note and a timeline
 
 ## Synthesia Video Reader
 
-Drop a video in which the keys of a piano light up, as in Synthesia. shhh finds the keyboard in the picture and says how sure it is. If something is unclear, such as the octave of a keyboard that is cut off, it asks you to look at the points first. You can move them by hand.
+Drop a video in which the keys of a piano light up, as in Synthesia, or paste its [YouTube link](#youtube-links). shhh finds the keyboard in the picture and says how sure it is. If something is unclear, such as the octave of a keyboard that is cut off, it asks you to look at the points first. You can move them by hand.
 
 Then it follows each key from lit to dark. If the video has sound, it can listen to that as well and take the best of both: the key and the hand from the picture, the exact moment and the force from the sound.
 
 The keys have to light up. A video of a pianist's hands can't be read.
+
+## YouTube links
+
+The Audio Reader and the Synthesia Video Reader have a field for YouTube links. Paste the link of a video, and shhh downloads what it needs and goes on as with a file. No browser opens, and you don't have to install anything.
+
+| | Audio Reader | Synthesia Video Reader |
+| --- | --- | --- |
+| What it downloads | The sound, about 1 MB a minute | The picture with 720 lines, at 60 pictures a second if YouTube has them, and the sound |
+| What happens next | It listens for the notes | It finds the keyboard. You check it, then press **Read the notes** |
+| What stays | The sound, until you delete the reading | The sound. The video goes when you close the reading, and **Get the video again** brings it back |
+
+![A video from YouTube in the Synthesia Video Reader: the lit keys in the picture, and below it the 548 notes that were read](../screenshots/youtube-video.webp)
+
+*The video is [J. S. Bach, Sinfonia 4](https://www.youtube.com/watch?v=z4U1Dw4hW9s) by Pianow, licensed CC BY.*
+
+More lines than 720 don't help. In tests, shhh read the same notes at every size. More pictures a second make the start of each note more exact.
+
+Links to `youtube.com/watch`, `youtu.be`, Shorts and past live streams work, for videos up to two hours long. For a playlist, open one of its videos and copy that link.
+
+**Which videos you may use.** YouTube's terms allow downloads only where YouTube or the owner of the video allows them. Use links to your own videos, to videos with an open license (YouTube calls it Creative Commons), and to videos whose owner agreed.
+
+**Which videos don't work.** shhh doesn't sign in to YouTube and doesn't touch your browser. So it can't read private videos, videos for members, videos that ask for your age, and videos that aren't available in your country. Live streams work when they are over.
+
+The videos come through [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), two open source programs that come with shhh. YouTube changes often, and an older yt-dlp may then be refused. shhh asks GitHub for a newer one when a download fails for such a reason, and offers to get it. You can also look for one in Settings › Application › Updates. If a link doesn't work, see [Troubleshooting](troubleshooting.md#a-youtube-link-doesnt-work).

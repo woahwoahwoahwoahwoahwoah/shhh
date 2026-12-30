@@ -9,7 +9,7 @@ The window has three parts: the sidebar with all pages on the left, the top bar,
 | Group | Pages |
 | --- | --- |
 | | **Dashboard**: recent sheets, favorites and quick actions |
-| Play | **Autoplayer**, **Visual Viewer**, **Piano Visualizer**, **Note Configuration** |
+| Play | **Autoplayer**, **Visual Viewer**, **Piano Visualizer**, **Note Configuration**, **Smart Humanization** |
 | Library | **Sheet Library**, **Sheets**, **Collections** |
 | Transcribe | **MIDI Importer**, **LibreScore**, **PDF Transcriber**, **Audio Reader**, **Synthesia Video Reader** |
 | Insights | **Playback History**, **Statistics** |
@@ -42,7 +42,7 @@ On the right is the **Session** box with five tabs:
 
 | Tab | Holds |
 | --- | --- |
-| **Playing** | Hold to play, Play with any keys, 88 Keys, No Doubles, key presses, Configured or Original, the playback profile |
+| **Playing** | Hold to play, Play with any keys, 88 Keys, No Doubles, key presses, Configured or Original, Humanization, the playback profile |
 | **Sound** | Speed, tempo, transpose, octave, Smart Transpose, sustain |
 | **MIDI** | Devices, the bridge to QWERTY, velocity, the tracks of a MIDI sheet |
 | **Sheet** | The loaded sheet, the queue and presets |

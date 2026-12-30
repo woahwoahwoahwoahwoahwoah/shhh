@@ -1,4 +1,5 @@
 #include "NoteEdit.h"
+#include "core/humanize/Humanize.h"
 #include "Notation.h"
 #include "Preferences.h"
 #include "Timing.h"
@@ -206,7 +207,8 @@ QJsonObject rekeyed(const QVector<QPair<QString, QJsonObject>>& from, const Nota
 }
 }
 
-QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
+namespace {
+QJsonObject remapOne(const QJsonObject& timing, const Result& r) {
     if (timing.isEmpty()) return timing;
     const Notation::Sheet oldParsed = Notation::parse(r.oldText);
     if (!Timing::sourceFor(timing, r.oldText, int(oldParsed.events.size())).valid) return timing;
@@ -238,6 +240,7 @@ QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
             out[j] = rekeyed(from, now);
         }
     constexpr double kGapUs = 300000.0;
+    double moved = 0;
     int j = 0;
     while (j < newCount) {
         if (filled[j]) { ++j; continue; }
@@ -245,7 +248,8 @@ QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
         while (k < newCount && !filled[k]) ++k;
         const int n = k - j;
         if (j == 0 && k < newCount) {
-            for (int m = k; m < newCount; ++m) out[m]["t"] = out[m].value("t").toDouble() + kGapUs * n;
+            moved = kGapUs * n;
+            for (int m = k; m < newCount; ++m) out[m]["t"] = out[m].value("t").toDouble() + moved;
         }
         const double prevT = j > 0 ? out[j - 1].value("t").toDouble() : 0.0;
         const double nextT = k < newCount ? out[k].value("t").toDouble() : -1.0;
@@ -265,6 +269,20 @@ QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
     QJsonObject t = timing;
     t["events"] = events;
     t["textHash"] = Timing::textHash(r.text);
+    if (moved != 0) {
+        QVector<qint64> pedal = Timing::pedalOf(timing);
+        for (qint64& at : pedal) at += qint64(moved);
+        t = Timing::withPedal(t, pedal);
+    }
+    return t;
+}
+}
+
+QJsonObject remapTiming(const QJsonObject& timing, const Result& r) {
+    QJsonObject t = remapOne(timing, r);
+    if (!timing.contains("before") || t.value("textHash") == timing.value("textHash")) return t;
+    const QString before = timing.value("before").toString();
+    if (!before.isEmpty()) t["before"] = Humanize::packed(remapOne(Humanize::unpacked(before), r));
     return t;
 }
 

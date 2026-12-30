@@ -14,10 +14,10 @@ You can click anything in the compact window, change a setting or open a menu, a
 
 | Tab | What is in it |
 | --- | --- |
-| **Play** | Import MIDI, the Viewer and Session floaters, a sheet picker, the notes, playback, mode and speed. Below them are sustain, No Doubles, 88 Keys, transpose, octave, Smart Transpose, tracks, velocity and MIDI devices |
+| **Play** | Import MIDI, the Viewer and Session floaters, a sheet picker, the notes, playback, mode and speed. Below them are sustain, No Doubles, 88 Keys, transpose, octave, Smart Transpose, tracks, velocity and MIDI devices. [Smart Humanization](smart-humanization.md) is there too, with its basic settings, your saved configs and the switch **Humanize every sheet** |
 | **Library** | The whole Sheet Library with search, favorites, genres and MIDI only |
 | **Config** | Note Configuration for the mode you are in. It changes when the mode does |
-| **Transcribe** | The Audio Reader in small. Drop a recording, watch the sheet being written and press **Load** |
+| **Transcribe** | The Audio Reader in small. Drop a recording or paste a [YouTube link](transcription.md#youtube-links), watch the sheet being written and press **Load** |
 | **Settings** | The playback keys, where notes go, and Auto Resume |
 
 ![Three tabs of the compact window: Library, Transcribe and Settings](../screenshots/compact-tabs.webp)

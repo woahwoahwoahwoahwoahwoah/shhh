@@ -1,6 +1,7 @@
 #include "AudioReaderPage.h"
 #include "EngineChoice.h"
 #include "ListenBox.h"
+#include "YouTubeRow.h"
 #include "core/Bus.h"
 #include "core/Paths.h"
 #include "core/audio/Analysis.h"
@@ -84,6 +85,13 @@ QWidget* AudioReaderPage::buildStart() {
         m_engineLine->setAlignment(Qt::AlignCenter);
         z->addWidget(m_engineLine);
         z->addStretch(1);
+        z->addSpacing(6);
+        z->addWidget(new Divider);
+        z->addSpacing(8);
+        m_linkRow = new YouTubeRow(QStringLiteral("audio"), QStringLiteral("Read"), QStringLiteral("waveform"),
+                                   QStringLiteral("Downloads the video's sound and reads it like a recording"));
+        connect(m_linkRow, &YouTubeRow::asked, this, [this](const QString& link) { if (QString err; !startLink(link, &err)) notifyError(err); });
+        z->addWidget(m_linkRow);
     }
     auto* sources = new ResponsiveRow(720, 16);
     sources->box()->addWidget(zone, 5);
@@ -219,6 +227,7 @@ void AudioReaderPage::refreshReady() {
     m_engineLine->setVisible(!there);
     m_choose->setEnabled(there);
     m_choose->setToolTip(there ? QStringLiteral("An audio file, or a video (its sound is used)") : QStringLiteral("The engine chosen below isn't installed"));
+    m_linkRow->setReady(there, QStringLiteral("The engine chosen below isn't installed"));
     emit readingChanged();
 }
 
@@ -276,6 +285,8 @@ bool AudioReaderPage::retry(QString* error) {
     if (!reading()) return false;
     return reading()->isAgain() ? begin(reading()->path(), recordId(), error) : startFile(reading()->path(), error);
 }
+
+bool AudioReaderPage::canStart(QString* why) const { return m_engines->ready(why); }
 
 bool AudioReaderPage::finishedEmpty() {
     if (job()->engine() == Engine::Advanced && job()->elapsedMs() > 0) {

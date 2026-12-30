@@ -46,7 +46,7 @@ protected:
 class Button : public Interactive {
     Q_OBJECT
 public:
-    enum Variant { Primary, Secondary, Ghost, Danger, Tinted };
+    enum Variant { Primary, Secondary, Ghost, Danger, Tinted, Link };
     Button(const QString& text, const QString& icon = {}, Variant v = Secondary, bool small = false, QWidget* parent = nullptr);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
@@ -201,9 +201,10 @@ public:
     void setValue(int v, bool notify = true);
     void pick(int v);
     void setDefaultValue(int v) { m_default = v; m_hasDefault = true; update(); }
-    void setRangeLabels(const QString& low, const QString& high);
+    void setRangeLabels(const QString& low, const QString& high, int px = 10);
     void setSnap(int every) { m_snap = std::max(1, every); }
     int snap() const { return m_snap; }
+    void setFlush() { m_flush = true; update(); }
     QSize sizeHint() const override { return {200, height()}; }
 signals:
     void valueChanged(int value);
@@ -222,12 +223,14 @@ private:
     int valueAt(double x) const;
     double xFor(int v) const;
     double trackY() const;
+    int side() const { return m_flush ? 5 : 9; }
     int m_min, m_max, m_value, m_tick;
     int m_default = 0;
     int m_snap = 1;
-    bool m_hasDefault = false;
+    bool m_hasDefault = false, m_flush = false;
     bool m_hover = false, m_drag = false;
     QString m_low, m_high;
+    int m_labelPx = 10;
 };
 
 class NumberField : public QWidget {
@@ -242,6 +245,7 @@ public:
     void setDecimals(int decimals);
     void setSigned(bool on);
     void setValueOnly();
+    void setFlush();
     QSpinBox* spin() const { return m_spin; }
 signals:
     void valueChanged(int value);
@@ -256,7 +260,7 @@ private:
     IconButton* m_down;
     IconButton* m_up;
     bool m_focus = false;
-    bool m_valueOnly = false;
+    bool m_valueOnly = false, m_flush = false;
 };
 
 class ValueControl : public QWidget {
@@ -269,6 +273,7 @@ public:
     void setValue(int v, bool notify = false);
     void setSpecialValueText(const QString& text);
     void setHeading(QWidget* heading);
+    void setFlush();
     Slider* slider() const { return m_slider; }
     NumberField* field() const { return m_field; }
 signals:

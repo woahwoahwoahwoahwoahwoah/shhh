@@ -73,6 +73,7 @@ protected:
     QWidget* buildStart() override;
     QWidget* buildSetup() override;
     QWidget* buildAside() override;
+    void beforeFetch() override;
     void addFinding(QVBoxLayout* v) override;
     void refreshReady() override;
     bool retry(QString* error) override;
@@ -96,6 +97,7 @@ private:
     void refreshColors();
     void refreshLit();
     void refreshAside();
+    void letGo(const QString& path);
     void setLooking(Looking l);
     void pickColor(int midi, const QColor& color);
     void showTime(double seconds);
@@ -107,6 +109,7 @@ private:
     KeyboardView* m_canvas = nullptr;
     ScrubBar* m_scrub = nullptr;
     QString m_path, m_again;
+    YouTube::Shelf::Hold m_hold;
     Video::Keyboard m_keyboard;
     Video::Adjustment m_found;
     QVector<Video::Keyboard> m_past, m_future;
@@ -147,6 +150,9 @@ private:
     QLabel* m_besideText = nullptr;
     QLabel* m_besideLegend = nullptr;
     Button* m_adjustAgain = nullptr;
+    Button* m_getAgain = nullptr;
+    Button* m_closer = nullptr;
+    Button* m_showKeys = nullptr;
     Video::Details m_details;
     Audio::Heard m_all;
     Audio::Reading* m_watched = nullptr;

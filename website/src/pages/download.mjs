@@ -3,10 +3,11 @@ import { render } from '../markdown.mjs'
 import { site } from '../site.mjs'
 
 const notes = render(site.notes.replace(/^# .*\n/, ''))
-const [intro, ...lists] = notes.html.split(/(?=<h2 )/)
-const paragraphs = intro.match(/<p>.*?<\/p>/gs)
+const lists = notes.html.split(/(?=<h2 )/).filter(part => part.trim())
+const lead = lists[0].startsWith('<h2') ? null : /<p>(.*?)<\/p>/s.exec(lists.shift())
 
 const earlier = [
+  ['0.8.3', 'December 28, 2026', 'Three looks for the Piano Visualizer, and a Listening floater that hears more'],
   ['0.8.0', 'December 27, 2026', 'Updates that install themselves, a Listening floater and MuseScore scores'],
   ['0.7.2', 'December 23, 2026', 'A switch for velocity, and floaters that open smoothly'],
   ['0.7.0', 'December 22, 2026', 'The compact window, sustain modes and velocity curves'],
@@ -43,7 +44,7 @@ export const page = {
 <p><a class="arrow" href="~/docs/installation/">Requirements and details ${icon('next')}</a></p></div></section>
 
 <section class="page grid piece-of notes" id="notes"><h2>What's new in ${site.version}</h2><div class="prose">
-<p class="lead">${paragraphs[0].replace(/<\/?p>/g, '')}</p>
+${lead ? `<p class="lead">${lead[1]}</p>` : ''}
 ${lists.map(list => list.replace(/<a class="here"[^>]*>(.*?)<\/a>/, '$1').replaceAll('h2', 'h3')).join('')}</div></section>
 
 <section class="page grid piece-of"><h2>Earlier versions</h2><div class="prose"><ul class="older">${earlier.map(([v, day, text]) => `<li><a href="${site.releases}/tag/v${v}">${v}</a><span>${escape(text)}</span><time>${day}</time></li>`).join('')}</ul>

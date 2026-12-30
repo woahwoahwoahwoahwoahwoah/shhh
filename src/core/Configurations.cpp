@@ -101,10 +101,12 @@ QJsonObject capture(Scope scope) {
     const ManualProfile m = h.manual();
     QJsonObject mj = m.toJson();
     mj["builtin"] = m.builtin;
+    if (h.changedManual(m.id)) mj["changed"] = true;
     c["manualHumanizer"] = mj;
     const AutoProfile a = h.automatic();
     QJsonObject aj = a.toJson();
     aj["builtin"] = a.builtin;
+    if (h.changedAuto(a.id)) aj["changed"] = true;
     c["autoHumanizer"] = aj;
     c["naturalMode"] = p.naturalMode().toJson();
     c["anyKeys"] = p.anyKeys().toJson();
@@ -144,11 +146,13 @@ QJsonObject fromPreset(const PlaybackPreset& p) {
     if (const ManualProfile* m = h.findManual(p.manualHumanizer)) {
         QJsonObject mj = m->toJson();
         mj["builtin"] = m->builtin;
+        if (h.changedManual(m->id)) mj["changed"] = true;
         c["manualHumanizer"] = mj;
     }
     if (const AutoProfile* a = h.findAuto(p.autoHumanizer)) {
         QJsonObject aj = a->toJson();
         aj["builtin"] = a->builtin;
+        if (h.changedAuto(a->id)) aj["changed"] = true;
         c["autoHumanizer"] = aj;
     }
     return c;
@@ -250,8 +254,11 @@ QStringList apply(const QJsonObject& c) {
         const QJsonObject o = c.value("manualHumanizer").toObject();
         ManualProfile want = ManualProfile::fromJson(o);
         const ManualProfile* have = h.findManual(want.id);
-        if (have && (have->builtin || have->toJson() == want.toJson())) h.setActiveManual(want.id);
-        else if (have) { h.saveManual(want); h.setActiveManual(want.id); }
+        const bool there = have, shipped = there && have->builtin, same = there && have->toJson() == want.toJson();
+        if (shipped && o.value("changed").toBool()) h.changeManual(want);
+        else if (shipped) h.resetManual(want.id);
+        if (shipped || same) h.setActiveManual(want.id);
+        else if (there) { h.saveManual(want); h.setActiveManual(want.id); }
         else if (o.value("builtin").toBool()) problems << QStringLiteral("the Manual Configuration profile “%1”").arg(want.name);
         else h.setActiveManual(h.saveManual(want));
     }
@@ -259,8 +266,11 @@ QStringList apply(const QJsonObject& c) {
         const QJsonObject o = c.value("autoHumanizer").toObject();
         AutoProfile want = AutoProfile::fromJson(o);
         const AutoProfile* have = h.findAuto(want.id);
-        if (have && (have->builtin || have->toJson() == want.toJson())) h.setActiveAuto(want.id);
-        else if (have) { h.saveAuto(want); h.setActiveAuto(want.id); }
+        const bool there = have, shipped = there && have->builtin, same = there && have->toJson() == want.toJson();
+        if (shipped && o.value("changed").toBool()) h.changeAuto(want);
+        else if (shipped) h.resetAuto(want.id);
+        if (shipped || same) h.setActiveAuto(want.id);
+        else if (there) { h.saveAuto(want); h.setActiveAuto(want.id); }
         else if (o.value("builtin").toBool()) problems << QStringLiteral("the Automatic Configuration profile “%1”").arg(want.name);
         else h.setActiveAuto(h.saveAuto(want));
     }
@@ -362,7 +372,7 @@ QVector<Row> describe(const QJsonObject& c) {
         const QJsonObject o = c.value("manualHumanizer").toObject();
         const ManualProfile m = ManualProfile::fromJson(o);
         const QString g = QStringLiteral("Manual Configuration");
-        add(g, "Profile", m.name + (o.value("builtin").toBool() ? QStringLiteral(" (built in)") : QString()));
+        add(g, "Profile", m.name + (o.value("changed").toBool() ? QStringLiteral(" (changed)") : o.value("builtin").toBool() ? QStringLiteral(" (built in)") : QString()));
         add(g, "Press delay", pattern(m.press.toString()));
         add(g, "Chord spread", pattern(m.roll.toString()));
         add(g, "Run spacing", pattern(m.run.toString()));
@@ -379,7 +389,7 @@ QVector<Row> describe(const QJsonObject& c) {
         const QJsonObject o = c.value("autoHumanizer").toObject();
         const AutoProfile a = AutoProfile::fromJson(o);
         const QString g = QStringLiteral("Automatic Configuration");
-        add(g, "Profile", a.name + (o.value("builtin").toBool() ? QStringLiteral(" (built in)") : QString()));
+        add(g, "Profile", a.name + (o.value("changed").toBool() ? QStringLiteral(" (changed)") : o.value("builtin").toBool() ? QStringLiteral(" (built in)") : QString()));
         add(g, "Base delay", ms(a.baseDelayMs));
         add(g, "Tempo", QStringLiteral("%1%").arg(a.tempoPercent));
         add(g, "Pause per dash", ms(a.dashPauseMs));

@@ -20,6 +20,7 @@
 #include "core/Midi.h"
 #include "core/Preferences.h"
 #include "core/Timing.h"
+#include "core/Velocity.h"
 #include "core/Notation.h"
 #include "core/SheetStore.h"
 #include "ui/Icons.h"
@@ -522,7 +523,10 @@ void exportMidi(const QString& id, QWidget* parent) {
     in.seed = 1;
     in.holdMs = Preferences::instance().holdMs();
     in.keyLengths = Preferences::instance().chordKeyLengths();
-    const QByteArray bytes = Midi::write(sheet, Timing::resolve(in), e->name, Preferences::instance().holdMs());
+    Velocity::Settings own;
+    own.constant = 90;
+    const QByteArray bytes = Midi::write(sheet, Timing::resolve(in), e->name, Preferences::instance().holdMs(),
+                                         Velocity::resolve(own, sheet, {}, in.source, in.sourceIndex, in.seed));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) { notifyError("Couldn't write the MIDI file"); return; }
     toast(QStringLiteral("Exported “%1” as MIDI").arg(e->name), "midi");

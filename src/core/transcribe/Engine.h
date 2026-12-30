@@ -1,4 +1,6 @@
 #pragma once
+#include "core/ProcessGroup.h"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
@@ -57,8 +59,7 @@ private:
     QList<int> m_sheets;
     bool m_cancelled = false;
     QElapsedTimer m_clock;
-    void* m_job = nullptr;
-    void endJob(bool wait);
+    ProcessGroup m_group;
 };
 
 }

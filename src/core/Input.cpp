@@ -657,6 +657,8 @@ void KeySender::settleTaps(bool targetInFront) {
 #ifdef Q_OS_WIN
     if (!m_pedalTaps && m_tapped.isEmpty() && !m_tapVk) return;
     const qint64 now = PlaybackThread::nowUs(), rest = kTapMs * 1000LL;
+    const quintptr front = testFront ? testFront() : reinterpret_cast<quintptr>(GetForegroundWindow());
+    if (targetInFront && m_pedalVk) m_tapWindow = front;
     const auto soon = [this, rest](qint64 from) {
         if (std::exchange(m_tapSoon, true)) return;
         PlaybackThread::instance().at(from + rest, PlaybackThread::Release, [this] { m_tapSoon = false; settleTaps(false); });
@@ -667,7 +669,6 @@ void KeySender::settleTaps(bool targetInFront) {
         return soon(m_tapUs);
     }
     if (!testFront) m_tapped.removeIf([](const auto& it) { return !IsWindow(reinterpret_cast<HWND>(it.key())); });
-    const quintptr front = testFront ? testFront() : reinterpret_cast<quintptr>(GetForegroundWindow());
     if (!front) return;
     const bool want = m_pedalVk && m_pedalTaps && (testFront || pedalSounds());
     const auto on = m_tapped.find(front);
@@ -675,7 +676,7 @@ void KeySender::settleTaps(bool targetInFront) {
         on->untilUs = now + kTapBackUs;
         return;
     }
-    if (on == m_tapped.end() ? !want || !targetInFront : !want && now >= on->untilUs) return;
+    if (on == m_tapped.end() ? !want || front != m_tapWindow : !want && now >= on->untilUs) return;
     const quint32 vk = on == m_tapped.end() ? m_pedalVk : on->vk;
     if (!tapKey(vk, false)) return;
     if (on == m_tapped.end()) m_tapped.insert(front, {vk, now + kTapBackUs});

@@ -1,4 +1,5 @@
 #include "CompactView.h"
+#include "CompactHumanize.h"
 #include "core/Autoplayer.h"
 #include "core/Bus.h"
 #include "core/Input.h"
@@ -6,10 +7,12 @@
 #include "core/Preferences.h"
 #include "core/Velocity.h"
 #include "core/SheetStore.h"
+#include "core/humanize/Studio.h"
 #include "ui/Theme.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
 #include "ui/components/FocusKeeper.h"
+#include "ui/components/HumanizeSheet.h"
 #include "ui/components/MidiPanel.h"
 #include "ui/components/MidiTracksPanel.h"
 #include "ui/components/VelocityPanel.h"
@@ -212,6 +215,8 @@ CompactView::CompactView(QWidget* parent) : CompactPage(QStringLiteral("player")
     outer->addSpacing(10);
     outer->addWidget(buildPlayback());
     outer->addSpacing(10);
+    outer->addWidget(buildHumanize());
+    outer->addSpacing(10);
     outer->addWidget(buildMidi());
     outer->addStretch(1);
 
@@ -225,7 +230,8 @@ CompactView::CompactView(QWidget* parent) : CompactPage(QStringLiteral("player")
     connect(&ap, &Autoplayer::sheetChanged, this, &CompactView::refreshMore);
     connect(&Preferences::instance(), &Preferences::changed, this, &CompactView::refreshMore);
     connect(&MidiDevices::instance(), &MidiDevices::changed, this, &CompactView::refreshMore);
-    new OnShow(this, [this] { refreshSheets(); refreshMore(); });
+    connect(&Humanize::Studio::instance(), &Humanize::Studio::changed, this, &CompactView::refreshHumanize);
+    new OnShow(this, [this] { refreshSheets(); refreshMore(); refreshHumanize(); });
     refreshSheets();
     refresh();
     refreshMore();
@@ -372,6 +378,24 @@ QWidget* CompactView::buildPlayback() {
     return box;
 }
 
+QWidget* CompactView::buildHumanize() {
+    auto* box = new RowBox("Smart Humanization");
+    box->setObjectName("compactHumanizeBox");
+    m_humanizeRow = box->add("This sheet", HumanizeSheet::status(), new HumanizeSheet(QStringLiteral("compact")), "Makes the loaded sheet sound as if a person played it. Its original is kept");
+    m_humanizeEvery = box->add(HumanizeEvery::title(), HumanizeEvery::text(), new HumanizeEvery("compactHumanizeEvery"), HumanizeEvery::tip());
+    ::Panel* settings = section("humanize", "Settings", "Pedal, velocity and timing", new CompactHumanize);
+    m_humanizeNow = settings->findChild<QLabel*>("compactNow-humanize");
+    box->body()->addWidget(settings);
+    return box;
+}
+
+void CompactView::refreshHumanize() {
+    if (!isVisible()) return;
+    m_humanizeRow->setDescription(HumanizeSheet::status());
+    m_humanizeEvery->setDescription(HumanizeEvery::text());
+    static_cast<ElidedLabel*>(m_humanizeNow)->setFullText(CompactHumanize::brief());
+}
+
 QWidget* CompactView::buildMidi() {
     auto* box = new RowBox("MIDI");
     box->setObjectName("compactMidi");
@@ -386,7 +410,7 @@ QWidget* CompactView::buildMidi() {
     m_tracksNow = m_tracks->findChild<QLabel*>("compactNow-tracks");
     m_velocityNow = velocity->findChild<QLabel*>("compactNow-velocity");
     m_midiNow = midi->findChild<QLabel*>("compactNow-midi");
-    for (::Panel* p : std::as_const(m_sections)) box->body()->addWidget(p);
+    for (::Panel* p : {m_tracks, velocity, midi}) box->body()->addWidget(p);
     return box;
 }
 
@@ -422,7 +446,7 @@ void CompactView::refreshMore() {
     if (!isVisible()) return;
     const auto& prefs = Preferences::instance();
     static const char* const modes[] = {"The pedal key follows the music and lifts at each chord", "The pedal stays down until playing stops",
-                                        "One press of the pedal key at the start, and one at the end"};
+                                        "Like Pedal, for games where a press turns it on or off"};
     m_sustain->setCheckedSilently(prefs.simulateSustain());
     m_sustainMore->setVisible(prefs.simulateSustain());
     m_sustainMode->setIndex(int(prefs.sustainMode()), false);

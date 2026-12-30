@@ -237,7 +237,8 @@ ScoreSearch::ScoreSearch(QWidget* parent) : QWidget(parent) {
     filterRow->addSide(m_count);
     v->addWidget(filterRow);
 
-    m_state = new Card(QMargins(16, 12, 14, 12), false, 8);
+    m_state = new Card(QMargins(0, 0, 0, 0), false, 8);
+    m_state->setClear();
     m_state->setObjectName("scoreState");
     auto* stateRow = new QHBoxLayout;
     stateRow->setSpacing(12);
@@ -249,7 +250,7 @@ ScoreSearch::ScoreSearch(QWidget* parent) : QWidget(parent) {
     stateWords->addWidget(m_stateTitle);
     stateWords->addWidget(m_stateText);
     stateRow->addLayout(stateWords, 1);
-    m_stateStop = new Button(QStringLiteral("Stop"), {}, Button::Ghost, true);
+    m_stateStop = new Button(QStringLiteral("Stop"), {}, Button::Link, true);
     connect(m_stateStop, &QAbstractButton::clicked, this, [] { ScoreCatalog::instance().cancel(); });
     m_stateRetry = new Button(QStringLiteral("Get the lists"), "download", Button::Primary, true);
     m_stateRetry->setObjectName("scoreGetLists");

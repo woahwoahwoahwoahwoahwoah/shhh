@@ -115,6 +115,12 @@ public:
     void setActiveAuto(const QString& id);
     QString saveManual(ManualProfile p);
     QString saveAuto(AutoProfile p);
+    void changeManual(ManualProfile p);
+    void changeAuto(AutoProfile p);
+    bool changedManual(const QString& id) const;
+    bool changedAuto(const QString& id) const;
+    QString saveManualAs(const QString& name);
+    QString saveAutoAs(const QString& name);
     QString duplicateManual(const QString& id, const QString& name = {});
     QString duplicateAuto(const QString& id, const QString& name = {});
     bool renameManual(const QString& id, const QString& name, QString* error = nullptr);
@@ -141,8 +147,8 @@ private:
     HumanizerStore();
     bool save() const;
     QString newId(const char* prefix) const;
-    QVector<ManualProfile> m_manual;
-    QVector<AutoProfile> m_auto;
+    QVector<ManualProfile> m_manual, m_manualChanged;
+    QVector<AutoProfile> m_auto, m_autoChanged;
     QString m_activeManual = QStringLiteral("manual-default");
     QString m_activeAuto = QStringLiteral("auto-default");
 };

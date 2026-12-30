@@ -25,9 +25,12 @@ struct SourceTiming {
     QVector<QVector<int>> keyFold;
     struct Track { int index = 0; QString name; };
     QVector<Track> tracks;
+    QVector<qint64> pedalUs;
 };
 constexpr int kKeyLengths = 3;
 QString textHash(const QString& text);
+QVector<qint64> pedalOf(const QJsonObject& timing);
+QJsonObject withPedal(const QJsonObject& timing, const QVector<qint64>& changes);
 SourceTiming sourceFor(const QJsonObject& timing, const QString& text, int eventCount);
 
 QStringList noteIds(const QString& text, const Notation::Sheet& sheet);
@@ -49,6 +52,14 @@ struct Perf {
     int endMs() const;
 };
 
+struct PedalMove {
+    int atMs = 0;
+    bool down = false;
+    bool late = false;
+    bool operator==(const PedalMove&) const = default;
+};
+constexpr int kLeastLiftMs = 40;
+
 struct NotePlan {
     int index = 0;
     QString id;
@@ -64,6 +75,8 @@ struct NotePlan {
     bool hasOverride = false;
     bool customHold = false;
     Perf manual, automatic;
+    bool pedalDown = false;
+    QVector<PedalMove> pedal;
 };
 
 struct Plan {
@@ -73,6 +86,7 @@ struct Plan {
     qint64 originalTotalMs = 0;
     bool sourceTiming = false;
     quint64 seed = 0;
+    int pedals = 0;
 };
 
 struct Input {

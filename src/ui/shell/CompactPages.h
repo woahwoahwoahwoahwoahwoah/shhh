@@ -14,6 +14,7 @@ class QVBoxLayout;
 class SheetBox;
 class Slider;
 class TargetPicker;
+class YouTubeRow;
 namespace TranscribeUi { class DropZone; class ProgressLine; }
 
 class CompactLibrary : public CompactPage {
@@ -68,6 +69,7 @@ private:
     QTimer m_tick;
     TranscribeUi::DropZone* m_drop;
     Button* m_choose;
+    YouTubeRow* m_link;
     Dropdown* m_engine;
     QLabel* m_engineNote;
     QLabel* m_recentTitle;
@@ -81,6 +83,8 @@ private:
     QLabel* m_error;
     Button* m_cancel;
     Button* m_again;
+    Button* m_renew;
+    Button* m_details;
     Button* m_leave;
     QLabel* m_name;
     QLabel* m_meta;

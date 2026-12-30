@@ -16,6 +16,27 @@ QString textHash(const QString& text) {
     return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex());
 }
 
+QVector<qint64> pedalOf(const QJsonObject& timing) {
+    QVector<qint64> changes;
+    qint64 last = 0;
+    for (const QJsonValue& v : timing.value("pedal").toArray()) {
+        const double at = v.toDouble(-1);
+        if (!(at >= 0) || at > 9e15) return {};
+        last = std::max(last, qint64(at));
+        changes << last;
+    }
+    return changes;
+}
+
+QJsonObject withPedal(const QJsonObject& timing, const QVector<qint64>& changes) {
+    QJsonObject t = timing;
+    if (changes.isEmpty()) { t.remove("pedal"); return t; }
+    QJsonArray a;
+    for (const qint64 at : changes) a.append(double(at));
+    t["pedal"] = a;
+    return t;
+}
+
 SourceTiming sourceFor(const QJsonObject& timing, const QString& text, int eventCount) {
     SourceTiming s;
     if (timing.isEmpty() || timing.value("textHash").toString() != textHash(text)) return s;
@@ -46,6 +67,7 @@ SourceTiming sourceFor(const QJsonObject& timing, const QString& text, int event
     for (const QJsonValue& t : timing.value("trackList").toArray())
         s.tracks << SourceTiming::Track{t.toObject().value("i").toInt(), t.toObject().value("n").toString()};
     s.source = timing.value("source").toString("midi");
+    s.pedalUs = pedalOf(timing);
     s.valid = true;
     return s;
 }
@@ -252,6 +274,40 @@ qint64 pressOf(const NotePlan& n, const Notation::Event& e, QChar key) {
         for (int k = 0; k < e.steps[s].keys.size(); ++k)
             if (e.steps[s].keys[k] == key) return n.startMs + n.automatic.stepOffsetMs.value(s) + n.automatic.keyOffsetMs.value(s).value(k);
     return -1;
+}
+}
+
+namespace {
+void layPedal(Plan* plan, const Input& in, int speed) {
+    const QVector<qint64>& changes = in.source.pedalUs;
+    const int count = int(plan->notes.size());
+    if (!in.source.valid || changes.isEmpty() || count == 0) return;
+    const auto onset = [&](int i) { const int si = in.sourceIndex.value(i, -1); return si >= 0 ? in.source.onsetUs.value(si, -1) : -1; };
+    qsizetype k = 0;
+    qint64 lifted = std::numeric_limits<qint64>::min() / 2;
+    for (int i = 0; i < count; ++i) {
+        NotePlan& n = plan->notes[i];
+        const qint64 from = onset(i);
+        if (from < 0) { n.pedalDown = k & 1; continue; }
+        while (k < changes.size() && changes[k] < from) ++k;
+        n.pedalDown = k & 1;
+        int next = i + 1;
+        while (next < count && onset(next) < 0) ++next;
+        const qint64 to = next < count ? onset(next) : std::numeric_limits<qint64>::max();
+        const double scale = next < count && to > from ? (plan->notes[next].startMs - n.startMs) * 1000.0 / double(to - from) : 100.0 / speed;
+        for (; k < changes.size() && changes[k] < to; ++k) {
+            PedalMove m;
+            m.down = !(k & 1);
+            qint64 at = n.startMs + std::llround(double(changes[k] - from) / 1000.0 * scale);
+            if (m.down) at = std::max(at, lifted + kLeastLiftMs);
+            else lifted = at;
+            m.atMs = int(std::min<qint64>(at - n.startMs, 3600000));
+            m.late = next < count && (changes[k] - from) * 2 >= to - from;
+            plan->pedals += m.down;
+            n.pedal << m;
+        }
+    }
+    if (plan->notes.first().pedalDown) ++plan->pedals;
 }
 }
 
@@ -720,6 +776,7 @@ Plan resolve(const Input& in) {
             if (manualHard) decide(&plan.notes[i].manual, i, nat.manual.missPercent, nat.manual.difficultyStrength, nat.manual.miss);
         }
     }
+    layPedal(&plan, in, speed);
     if (!plan.notes.isEmpty()) {
         const NotePlan& last = plan.notes.last();
         plan.totalMs = last.startMs + last.durationMs;

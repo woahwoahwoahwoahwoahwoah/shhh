@@ -15,6 +15,7 @@ export const chapters = [
     ['playback', 'Automatic, Manual and Natural, speed, loops and targets'],
     ['playback-engines', 'How a sheet becomes notes in time'],
     ['note-configuration', 'Delays, spreads, rules, curves and small mistakes'],
+    ['smart-humanization', 'Pedal, loudness and small timing changes, like a person'],
     ['midi', 'Keyboards, outputs, the bridge, velocity and tracks'],
     ['keyboard-shortcuts', 'Every key and how to change it']
   ]],

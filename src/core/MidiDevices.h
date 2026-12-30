@@ -73,6 +73,7 @@ public:
     void releaseOwner(quint64 owner);
     void releaseAll();
     void endSustain();
+    void movePedal(bool down);
     int strike(qint64 nowUs);
     void setSpeed(const Velocity::Settings& s);
     std::atomic<bool> noDoubles{false};
@@ -129,6 +130,7 @@ private:
     };
     QHash<int, Sounding> m_sounding;
     quint64 m_serial = 0;
+    bool m_pedalDown = false;
     Velocity::SpeedTracker m_speed;
     std::atomic<int> m_soundingCount{0};
     std::atomic<qint64> m_lastOutSignal{0};

@@ -95,12 +95,19 @@ QWidget* AboutDialog::aboutPage() {
                            "<li><b>Shhh Audio Engine</b>: the Audio Reader's piano transcription, compiled into shhh, built on Yujia "
                            "Yan's transcription model (MIT).</li>"
                            "<li><b>Shhh Video Engine</b>: the Synthesia Video Reader's key reading, compiled into shhh, based on "
-                           "video2midi by svsd_val.</li></ul>");
+                           "video2midi by svsd_val.</li>"
+                           "<li><b>Smart Humanization</b>: the pedal and the velocity come from Machine Pianist by ArthurlotLi, trained on "
+                           "the MAESTRO dataset, the random timing from MIDI Humanizer by vincerubinetti. Both run inside shhh and are used "
+                           "with their authors' permission.</li></ul>");
     html += QStringLiteral("<h3>Built with</h3><ul>"
                            "<li><b>Qt 6</b> (%1): the interface · LGPL-3.0, linked dynamically</li>"
                            "<li><b>Audiveris</b>: the PDF Transcriber's music recognition, run as a program of its own · AGPL-3.0</li>"
                            "<li><b>Basic Pitch</b> (Spotify): the Audio Reader's Legacy engine · Apache-2.0</li>"
                            "<li><b>ONNX Runtime</b> (Microsoft): runs the Legacy engine's network · MIT</li>"
+                           "<li><b>yt-dlp</b>: gets videos from YouTube links, run as a program of its own · Unlicense, its Windows build "
+                           "GPL-3.0</li>"
+                           "<li><b>FFmpeg</b> (build by gyan.dev): prepares those videos, run as a program of its own · GPL-3.0</li>"
+                           "<li><b>Node.js</b>: runs LibreScore and the parts of yt-dlp that need JavaScript · MIT</li>"
                            "<li><b>Windows</b>' own media decoders, text recognition, web client and MIDI</li>"
                            "<li><b>loopMIDI</b>'s virtual MIDI driver (Tobias Erichsen): for virtual MIDI outputs, only when you've "
                            "installed it yourself. It isn't part of shhh</li></ul>")

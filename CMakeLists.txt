@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(shhh VERSION 0.8.3 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
+project(shhh VERSION 0.9.2 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +17,9 @@ add_library(shhh_lib STATIC ${SHHH_LIB_SOURCES})
 target_include_directories(shhh_lib PUBLIC src)
 target_compile_definitions(shhh_lib PUBLIC SHHH_VERSION="${PROJECT_VERSION}")
 target_link_libraries(shhh_lib PUBLIC Qt6::Widgets Qt6::Svg Qt6::CorePrivate Qt6::WidgetsPrivate Qt6::Multimedia)
+if(NOT MSVC)
+    set_source_files_properties(src/core/humanize/PianistAvx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-ffp-contract=fast;-Wa,-muse-unaligned-vector-move")
+endif()
 
 file(GLOB SHHH_TENSOR_SOURCES CONFIGURE_DEPENDS src/core/tensor/*.cpp src/core/tensor/*.h src/core/tensor/*.inl src/core/tensor/ATen/*.h)
 set(SHHH_AI "${CMAKE_SOURCE_DIR}/ShhhAudioEngine")
@@ -81,6 +84,31 @@ if(WIN32)
         VERBATIM)
     add_custom_target(shhh_librescore DEPENDS "${CMAKE_BINARY_DIR}/librescore.stamp")
     add_dependencies(shhh shhh_librescore)
+
+    set(SHHH_YTDLP "${CMAKE_SOURCE_DIR}/third_party/yt-dlp-2026.12.12")
+    set(SHHH_FFMPEG "${CMAKE_SOURCE_DIR}/third_party/ffmpeg-9.1")
+    set(_ytdlp_zip "${SHHH_YTDLP}/yt-dlp_win.zip")
+    set(_ffmpeg_7z "${SHHH_FFMPEG}/ffmpeg-9.1-essentials_build.7z")
+    file(SHA256 "${_ytdlp_zip}" _ytdlp_hash)
+    file(SHA256 "${_ffmpeg_7z}" _ffmpeg_hash)
+    if(NOT _ytdlp_hash STREQUAL "838224680e56894d2873fad6441c29a6f52641d96f7ecfd03dd3c799be53a9d7")
+        message(FATAL_ERROR "The bundled yt-dlp archive is damaged or has changed")
+    endif()
+    if(NOT _ffmpeg_hash STREQUAL "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c")
+        message(FATAL_ERROR "The bundled FFmpeg archive is damaged or has changed")
+    endif()
+    set(_youtube_files "${_ytdlp_zip}" "${SHHH_YTDLP}/LICENSE.txt" "${SHHH_YTDLP}/THIRD_PARTY_LICENSES.txt" "${SHHH_YTDLP}/NOTICE.txt"
+                       "${_ffmpeg_7z}" "${SHHH_FFMPEG}/LICENSE.txt" "${SHHH_FFMPEG}/NOTICE.txt" "${CMAKE_SOURCE_DIR}/cmake/deploy_youtube.cmake")
+    add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/youtube.stamp"
+        COMMAND "${CMAKE_COMMAND}" "-DFOLDER=$<TARGET_FILE_DIR:shhh>/youtube" "-DYTDLP=${SHHH_YTDLP}" "-DYTDLP_ZIP=${_ytdlp_zip}"
+                "-DFFMPEG=${SHHH_FFMPEG}" "-DFFMPEG_7Z=${_ffmpeg_7z}" -P "${CMAKE_SOURCE_DIR}/cmake/deploy_youtube.cmake"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/youtube.stamp"
+        DEPENDS ${_youtube_files}
+        COMMENT "Unpacking yt-dlp and FFmpeg"
+        VERBATIM)
+    add_custom_target(shhh_youtube DEPENDS "${CMAKE_BINARY_DIR}/youtube.stamp")
+    add_dependencies(shhh shhh_youtube)
+
     get_target_property(_qmake_for_icon Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin "${_qmake_for_icon}" DIRECTORY)
     get_filename_component(_qt_root "${_qt_bin}" DIRECTORY)
@@ -116,7 +144,7 @@ if(SHHH_BUILD_TESTS)
     target_link_libraries(shhh_tests PRIVATE shhh_lib)
     target_compile_definitions(shhh_tests PRIVATE SHHH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(WIN32)
-        add_dependencies(shhh_tests shhh_librescore)
+        add_dependencies(shhh_tests shhh_librescore shhh_youtube)
     endif()
 endif()
 
@@ -164,6 +192,15 @@ if(WIN32 AND SHHH_RELEASE)
     else()
         message(WARNING "ShhhAudioEngine/pretrained is missing: the release won't have the Shhh Audio Engine")
     endif()
+    set(SHHH_PIANIST "${CMAKE_SOURCE_DIR}/third_party/machine-pianist-1.0")
+    if(EXISTS "${SHHH_PIANIST}/pianist-6.bin")
+        list(APPEND _engine_commands
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHHH_APP_DIR}/humanization"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${SHHH_PIANIST}/pianist-5.bin" "${SHHH_PIANIST}/pianist-6.bin" "${SHHH_PIANIST}/pianist-7.bin"
+                    "${SHHH_PIANIST}/NOTICE.txt" "${SHHH_APP_DIR}/humanization")
+    else()
+        message(WARNING "third_party/machine-pianist-1.0 is missing: the release won't have the AI pianist")
+    endif()
     add_custom_command(OUTPUT "${SHHH_RELEASE_ZIP}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${SHHH_RELEASE_DIR}" "${SHHH_RELEASE_ZIP}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHHH_APP_DIR}"
@@ -173,12 +210,13 @@ if(WIN32 AND SHHH_RELEASE)
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/LICENSE" "${SHHH_APP_DIR}/LICENSE.txt"
         COMMAND "${CMAKE_COMMAND}" "-DBUNDLE=$<TARGET_FILE_DIR:shhh>/librescore" "-DFOLDER=${SHHH_APP_DIR}"
                 -P "${CMAKE_SOURCE_DIR}/cmake/deploy_librescore.cmake"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_FILE_DIR:shhh>/youtube" "${SHHH_APP_DIR}/youtube"
         ${_engine_commands}
         COMMAND "${CMAKE_COMMAND}" "-DFOLDER=${SHHH_APP_DIR}" -P "${CMAKE_SOURCE_DIR}/cmake/list_libraries.cmake"
         COMMAND "${CMAKE_COMMAND}" "-DFOLDER=${SHHH_RELEASE_DIR}" "-DVERSION=${PROJECT_VERSION}" -P "${CMAKE_SOURCE_DIR}/cmake/list_release.cmake"
         COMMAND "${CMAKE_COMMAND}" -E chdir "${CMAKE_BINARY_DIR}/dist" "${CMAKE_COMMAND}" -E tar cf "${SHHH_RELEASE_ZIP}" --format=zip "${SHHH_RELEASE_NAME}"
-        DEPENDS shhh ${_librescore_files} "${CMAKE_SOURCE_DIR}/cmake/deploy_librescore.cmake"
-                "${SHHH_AUDIVERIS}/NOTICE.txt" "${SHHH_BASIC_PITCH}/NOTICE.txt" "${CMAKE_SOURCE_DIR}/cmake/NOTICE-engines.txt" "${CMAKE_SOURCE_DIR}/cmake/list_release.cmake"
+        DEPENDS shhh ${_librescore_files} "${CMAKE_SOURCE_DIR}/cmake/deploy_librescore.cmake" "${CMAKE_BINARY_DIR}/youtube.stamp"
+                "${SHHH_AUDIVERIS}/NOTICE.txt" "${SHHH_BASIC_PITCH}/NOTICE.txt" "${CMAKE_SOURCE_DIR}/cmake/NOTICE-engines.txt" "${CMAKE_SOURCE_DIR}/cmake/list_release.cmake" "${SHHH_PIANIST}/NOTICE.txt"
                 "${CMAKE_SOURCE_DIR}/cmake/list_libraries.cmake"
         COMMENT "Making the release in build/dist"
         VERBATIM)

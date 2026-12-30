@@ -52,7 +52,7 @@ The switch beside the mode turns velocity off. Every note then plays at 100. A v
 
 ## Sustain
 
-With an output connected, [sustain](playback.md#holding-notes-and-sustain) makes the notes ring on there instead of pressing the pedal key.
+With an output connected, [sustain](playback.md#holding-notes-and-sustain) makes the notes ring on there instead of pressing the pedal key. A pedal of the sheet's own is also sent as MIDI pedal (controller 64), down and up at the times in the sheet.
 
 ## Tracks
 

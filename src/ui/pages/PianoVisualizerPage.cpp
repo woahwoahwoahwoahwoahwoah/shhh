@@ -275,8 +275,9 @@ void PianoVisualizerPage::refresh() {
     const bool ends = ap.inSession() || here;
     m_start->setText(ends ? QStringLiteral("Stop") : QStringLiteral("Start"));
     m_start->setIconName(ends ? QStringLiteral("stop") : QString());
-    m_start->setEnabled(total > 0);
-    m_start->setToolTip(ends ? QStringLiteral("Stop playing") : QStringLiteral("Play the sheet in your game, like Start on the Autoplayer page (%1 mode)").arg(Preferences::modeName(ap.mode())));
+    const bool held = !ap.heldFor().isEmpty() && !ap.startsAfterHold();
+    m_start->setEnabled(total > 0 && !held);
+    m_start->setToolTip(held ? ap.heldFor() : ends ? QStringLiteral("Stop playing") : QStringLiteral("Play the sheet in your game, like Start on the Autoplayer page (%1 mode)").arg(Preferences::modeName(ap.mode())));
     m_sound->setVisible(!ap.inSession());
     if (m_sound->isChecked() != preview.sound()) m_sound->setChecked(preview.sound());
     const double base = ap.writtenBpm();

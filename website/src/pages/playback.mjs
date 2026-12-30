@@ -57,9 +57,16 @@ ${drift}</section>
 ${source('src/core/Input.cpp')}</div></section>
 
 <section class="page grid piece-of"><h2>The pedal</h2><div class="prose">
-<p>Many games let notes ring while a pedal key is held. With Sustain on, shhh holds that key down along with the music. It goes down with a note and comes up for 40 milliseconds when a new chord begins, as a pianist would change the pedal. After a silence it is let go. For games where one press turns sustain on and the next one off, shhh presses the key once at the start and once at the end.</p>
+<p>Many games let notes ring while a pedal key is held. With Sustain on, shhh plays the pedal in the sheet on that key. It comes from the file the sheet was made of, or from the AI pianist of Smart Humanization. For a sheet without a pedal, the key goes down with a note and comes up for 40 milliseconds when a new chord begins, as a pianist would change the pedal. After a silence it is let go. For games where one press turns sustain on and the next one off, shhh presses the key once each time the pedal goes down or comes up.</p>
 <p>If you switch to another window, the key is lifted there and pressed again when you come back.</p></div>
 ${pedal}</section>
+
+<section class="page grid piece-of"><h2>Playing like a pianist</h2><div class="prose">
+<p>A text sheet has no loudness and no pedal. Smart Humanization adds them with <a href="https://github.com/ArthurlotLi/machine_pianist">Machine Pianist</a>, a neural network trained on the MAESTRO dataset, recordings of pianists with the force of every key and every use of the pedal. It reads the whole piece forwards and backwards. For every key that goes down or up it answers with a velocity and how sure it is that the pedal is down.</p>
+<p>shhh has its own code for this network, so there is nothing to install and most sheets take about a second. In the test piece, every velocity is the same as in the original program.</p>
+<p>The random timing comes afterwards and follows <a href="https://github.com/vincerubinetti/midi-humanizer">MIDI Humanizer</a>. The order matters: with random timing in front of it, the loudness the AI chooses fits that of real pianists clearly worse. The pedal then moves along with the notes.</p>
+<p>Before the sheet is replaced, shhh checks that no note is missing or out of order. The original is kept inside the sheet.</p>
+${source('src/core/humanize/Humanize.cpp')}</div></section>
 
 <section class="page grid piece-of"><h2>MIDI in and out</h2><div class="prose">
 <p>MIDI input arrives on the playback thread and never takes a detour through the window. With the bridge on, each note presses its key in the game, and lets it go when you do. In Natural mode it is compared with the sheet first.</p>

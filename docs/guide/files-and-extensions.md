@@ -16,6 +16,7 @@ Everything you make is in `%LOCALAPPDATA%\shhh`. The Control Panel opens this fo
 | `presets.json`, `workspace.json` | Presets, layouts and the last session |
 | `recordings\` | What the recorder kept |
 | `transcriptions\`, `audio-transcriptions\`, `video-transcriptions\` | What was read from PDFs, recordings and videos |
+| `youtube\` | The sound of YouTube videos you read, for as long as you keep the reading. Also a newer yt-dlp if you got one, and the messages of the last download |
 | `sheet-library\`, `score-lists\` | The Sheet Library and the lists of scores, so both work offline |
 | `scores\` | Verified original MIDI files produced by the LibreScore CLI for MuseScore links |
 | `backups\`, `recovery\` | Backups, and unsaved text after a crash |

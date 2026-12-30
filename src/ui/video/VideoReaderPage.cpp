@@ -12,6 +12,7 @@
 #include "ui/Theme.h"
 #include "ui/audio/AudioRoll.h"
 #include "ui/audio/EngineChoice.h"
+#include "ui/audio/YouTubeRow.h"
 #include "ui/components/Access.h"
 #include "ui/components/Containers.h"
 #include "ui/components/Controls.h"
@@ -19,6 +20,7 @@
 #include "ui/library/LibraryWidgets.h"
 #include "ui/transcribe/TranscribeWidgets.h"
 
+#include <QCoreApplication>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -156,6 +158,12 @@ VideoReaderPage::VideoReaderPage()
                   QStringLiteral("A video of a piano keyboard lighting up, read key by key into MIDI and a shhh sheet. Everything is seen and heard on this computer."),
                   QStringLiteral("video"), QStringLiteral("videoReader"), QStringLiteral("film"), QStringLiteral("video"), true, Store::video()}) {
     build();
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        for (Playback* p : {m_sound, m_playback}) p->close();
+        for (Video::Viewer* v : {m_viewer, m_besideViewer}) v->close();
+        letGo(m_path);
+        letGo(record().sourcePath);
+    });
 }
 
 VideoReaderPage::~VideoReaderPage() { if (m_sound) m_sound->close(); }
@@ -204,6 +212,19 @@ QWidget* VideoReaderPage::buildStart() {
         z->addSpacing(4);
         z->addWidget(formats);
         z->addStretch(1);
+        z->addSpacing(6);
+        z->addWidget(new Divider);
+        z->addSpacing(8);
+        m_linkRow = new YouTubeRow(QStringLiteral("video"), QStringLiteral("Open"), QStringLiteral("film"),
+                                   QStringLiteral("Downloads the video and opens it like a file"));
+        connect(m_linkRow, &YouTubeRow::asked, this, [this](const QString& link) { if (QString err; !startLink(link, &err)) notifyError(err); });
+        auto* narrow = new QHBoxLayout;
+        narrow->addStretch(1);
+        m_linkRow->setMaximumWidth(620);
+        m_linkRow->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        narrow->addWidget(m_linkRow, 100);
+        narrow->addStretch(1);
+        z->addLayout(narrow);
     }
     v->addWidget(zone);
 
@@ -699,20 +720,33 @@ bool VideoReaderPage::startFile(const QString& path, QString* error) {
     if (!QFileInfo(path).isFile()) { if (error) *error = QStringLiteral("%1 isn't there").arg(QFileInfo(path).fileName()); return false; }
     if (!isVideoExtension(QFileInfo(path).suffix())) { if (error) *error = QStringLiteral("%1 isn't a video. Audio Reader reads recordings.").arg(QFileInfo(path).fileName()); return false; }
     if (!recordId().isEmpty()) closeReview();
+    const QString before = m_view == View::Setup || m_view == View::Progress ? m_path : QString();
     m_keyboard = Keyboard{};
     m_found = Video::Adjustment{};
     m_confirmed = false;
     enterSetup(QFileInfo(path).absoluteFilePath(), {});
+    if (before != m_path) YouTube::Shelf::letVideoGo(before);
     return true;
+}
+
+void VideoReaderPage::beforeFetch() { if (m_view == View::Setup) leaveSetup(); }
+
+void VideoReaderPage::letGo(const QString& path) {
+    const QString folder = YouTube::Shelf::folderOf(path);
+    if (folder.isEmpty()) return;
+    if (folder == m_hold.folder()) m_hold.reset();
+    YouTube::Shelf::letVideoGo(path);
 }
 
 void VideoReaderPage::enterSetup(const QString& path, const QString& again) {
     m_path = path;
     m_again = again;
+    m_hold.reset(path);
     m_past.clear();
     m_future.clear();
     m_emptyText.clear();
-    m_setupTitle->setText(QFileInfo(path).completeBaseName());
+    const QString title = YouTube::Shelf::at(path).title;
+    m_setupTitle->setText(title.isEmpty() ? QFileInfo(path).completeBaseName() : title);
     m_setupMeta->setText(QStringLiteral("Opening…"));
     m_canvas->setPicking(false);
     m_canvas->select(-1);
@@ -738,6 +772,7 @@ void VideoReaderPage::onOpened(bool ok, const QString& error) {
         m_sound->close();
         setLooking(Looking::No);
         showView(comeBackTo() == View::Setup ? View::Start : comeBackTo());
+        if (m_again.isEmpty()) letGo(m_path);
         notifyError(error);
         return;
     }
@@ -994,6 +1029,7 @@ void VideoReaderPage::leaveSetup() {
     m_sound->close();
     m_viewer->close();
     m_canvas->setPicking(false);
+    if (m_again.isEmpty()) letGo(m_path);
     m_path.clear();
     m_fromSetup = false;
     setLooking(Looking::No);
@@ -1056,7 +1092,7 @@ bool VideoReaderPage::adjustAgain(QString* error) {
     const auto no = [error](const QString& m) { if (error) *error = m; return false; };
     if (recordId().isEmpty()) return no(QStringLiteral("No video is open"));
     if (const QString why = busy(); !why.isEmpty()) return no(why);
-    if (!QFileInfo(record().sourcePath).isFile()) return no(QStringLiteral("The video isn't there anymore: locate it above first"));
+    if (!sourceIsThere(record())) return no(record().link.isEmpty() ? QStringLiteral("The video isn't there anymore: locate it above first") : QStringLiteral("The video isn't kept after reading. Get it again first."));
     pause();
     cancelCheck();
     saveNow();
@@ -1071,7 +1107,7 @@ bool VideoReaderPage::readAgain(QString* error) {
     const auto no = [error](const QString& m) { if (error) *error = m; return false; };
     if (recordId().isEmpty()) return no(QStringLiteral("No video is open"));
     if (const QString why = busy(); !why.isEmpty()) return no(why);
-    if (!QFileInfo(record().sourcePath).isFile()) return no(QStringLiteral("The video isn't there anymore: locate it above first"));
+    if (!sourceIsThere(record())) return no(record().link.isEmpty() ? QStringLiteral("The video isn't there anymore: locate it above first") : QStringLiteral("The video isn't kept after reading. Get it again first."));
     if (!m_details.keyboard.isValid()) return no(QStringLiteral("Where its keyboard is wasn't kept: use Adjust keyboard"));
     pause();
     cancelCheck();
@@ -1123,7 +1159,14 @@ QWidget* VideoReaderPage::buildAside() {
         keys->setText(on ? QStringLiteral("Hide notes on keys") : QStringLiteral("Show notes on keys"));
         keys->setIconName(on ? "eye-off" : "eye");
     });
+    m_getAgain = new Button(QStringLiteral("Get the video again"), "download", Button::Secondary, true);
+    m_getAgain->setObjectName("videoGetAgain");
+    m_getAgain->setToolTip(QStringLiteral("Downloads it from YouTube once more, to see it beside the notes or to adjust the keyboard. The notes stay as they are"));
+    connect(m_getAgain, &QAbstractButton::clicked, this, [this] { if (QString err; !getAgain(&err)) notifyError(err); });
+    flow->add(m_getAgain);
     flow->add(m_adjustAgain);
+    m_closer = closer;
+    m_showKeys = keys;
     flow->add(closer);
     flow->add(keys);
     v->addWidget(flow);
@@ -1147,13 +1190,17 @@ void VideoReaderPage::loaded() {
     m_engines->setReadBy(m_details.sound.isEmpty() && m_details.soundProblem.isEmpty() ? engineTitle(Engine::Off) : m_details.sound.isEmpty() ? QString() : m_details.sound);
     m_beside->setKeyboard(m_details.keyboard);
     m_beside->setNotes({});
-    if (QFileInfo(record().sourcePath).isFile()) {
+    const bool there = sourceIsThere(record()), linked = !record().link.isEmpty();
+    m_getAgain->setVisible(!there && linked);
+    for (Button* b : {m_adjustAgain, m_closer, m_showKeys}) b->setVisible(there || !linked);
+    if (there) {
         m_beside->setMessage(QStringLiteral("Opening the video…"));
         m_besideViewer->setSize(QSize(1100, 620));
         m_besideViewer->open(record().sourcePath);
     } else {
         m_besideViewer->close();
-        m_beside->setMessage(QStringLiteral("The video isn't where it was. Locate it below to see it here."));
+        m_beside->setMessage(linked ? QStringLiteral("Videos from YouTube aren't kept after reading. Get it again to see it here.")
+                                    : QStringLiteral("The video isn't where it was. Locate it below to see it here."));
     }
     refreshAside();
 }
@@ -1164,6 +1211,7 @@ void VideoReaderPage::closing() {
     m_engines->setReadBy({});
     m_besideViewer->close();
     m_beside->setMessage(QString());
+    letGo(record().sourcePath);
 }
 
 void VideoReaderPage::refreshAside() {

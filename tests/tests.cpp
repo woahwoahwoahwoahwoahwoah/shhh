@@ -655,6 +655,104 @@ static void testServices(const QString& tmp) {
         CollectionStore::instance().reload();
         CHECK(store.find(keep) && store.find(keep)->favorite && !store.find(later));
         CHECK(CollectionStore::instance().find(cid).sheetIds == QStringList{keep});
+        {
+            auto& hs = HumanizerStore::instance();
+            auto& delays = DelayStore::instance();
+            auto& presets = PresetStore::instance();
+            auto& states = SheetStateStore::instance();
+            auto& layouts = WorkspaceStore::instance();
+            QSettings& settings = Paths::settings();
+            const QString yours = Paths::sub("sheet-library") + "/yours.json";
+            const auto again = [&] { store.reload(); hs.reload(); delays.reload(); presets.reload(); states.reload(); layouts.reload(); };
+            const auto known = [&](const QString& name) {
+                const auto all = hs.autoProfiles();
+                return std::any_of(all.begin(), all.end(), [&](const AutoProfile& p) { return p.name == name; });
+            };
+            const auto read = [](const QString& file) { QFile f(file); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+            const auto change = [&](const QString& from, const QString& to, const std::function<void(QJsonObject&)>& edit) {
+                QJsonObject o = QJsonDocument::fromJson(read(from)).object();
+                edit(o);
+                writeFile(to, QJsonDocument(o).toJson());
+            };
+            const QString active = hs.activeAutoId();
+            AutoProfile calm = hs.automatic();
+            calm.variationMs = 37;
+            hs.changeAuto(calm);
+            hs.saveAutoAs("Calm and loose");
+            const QString calmId = hs.activeAutoId();
+            const QString delay = delays.create("My note timing");
+            DelayProfile d = *delays.find(delay);
+            d.notes["n1"].holdMs = 321;
+            CHECK(delays.save(d));
+            const QString preset = presets.add(PresetStore::capture("My preset"));
+            SheetState state = states.get(keep);
+            state.autoDelays = delay;
+            state.lastPosition = 1;
+            states.set(keep, state);
+            CHECK(!preset.isEmpty() && !layouts.saveLayout("My layout", {{"a", 1}}, &err).isEmpty());
+            const QByteArray library = read(yours);
+            writeFile(yours, "{\"favorites\":[\"card-1\"]}");
+            settings.setValue("backup-test/rect", QRect(1, 2, 30, 40));
+            settings.setValue("backup-test/point", QPoint(-5, 6));
+            settings.setValue("backup-test/none", QStringList{});
+            const QString folder = settings.value("sheets/folder").toString();
+            const QString full = b.create("Manual", &err);
+            CHECK(!full.isEmpty() && Backups::inspect(full).everything);
+
+            const auto clean = [&] {
+                hs.removeAuto(calmId);
+                hs.resetAuto("auto-default");
+                delays.remove(delay);
+                presets.remove(preset);
+                states.forget(keep);
+                layouts.removeLayout("My layout");
+                writeFile(yours, "{}");
+            };
+            const auto whole = [&] {
+                const DelayProfile* p = delays.find(delay);
+                return known("Calm and loose") && hs.activeAutoId() == calmId && hs.automatic().variationMs == 37 && p && p->notes.value("n1").holdMs == 321 && presets.find(preset)
+                    && states.get(keep).autoDelays == delay && states.get(keep).lastPosition == 1 && layouts.find("My layout") && read(yours).contains("card-1");
+            };
+            CHECK(whole());
+            clean();
+            CHECK(!whole() && !known("Calm and loose") && !delays.find(delay));
+            settings.remove("backup-test");
+            CHECK(b.restore(full, &err));
+            again();
+            CHECK(whole() && settings.value("backup-test/rect").toRect() == QRect(1, 2, 30, 40) && settings.value("backup-test/point").toPoint() == QPoint(-5, 6));
+            CHECK(settings.value("backup-test/none", QStringList{"otherwise"}).toStringList().isEmpty());
+
+            clean();
+            CHECK(!whole() && Backups::finishRestore());
+            again();
+            CHECK(whole() && !Backups::finishRestore());
+
+            const QString old = tmp + "/backups/old.shhhbackup", odd = tmp + "/backups/odd.shhhbackup";
+            change(full, old, [](QJsonObject& o) { o.remove("files"); });
+            CHECK(Backups::inspect(old).valid && !Backups::inspect(old).everything && b.restore(old, &err));
+            again();
+            CHECK(whole());
+
+            change(full, odd, [](QJsonObject& o) {
+                QJsonObject files = o["files"].toObject(), values = o["settings"].toObject();
+                files.remove("presets.json");
+                files["../outside.json"] = QJsonObject{{"bad", true}};
+                values["sheets/folder"] = "Z:/only on the old PC";
+                o["files"] = files;
+                o["settings"] = values;
+            });
+            CHECK(b.restore(odd, &err) && Backups::finishRestore());
+            again();
+            CHECK(known("Calm and loose") && !presets.find(preset) && !QFile::exists(QDir(Paths::dataDir()).filePath("presets.json")));
+            CHECK(!QFile::exists(QDir(Paths::dataDir()).filePath("../outside.json")) && settings.value("sheets/folder").toString() == folder && store.find(keep));
+
+            clean();
+            hs.setActiveAuto(active);
+            settings.remove("backup-test");
+            if (library.isEmpty()) QFile::remove(yours);
+            else writeFile(yours, library);
+            for (const auto& i : b.list()) if (i.path != path && i.path != second && i.reason != "Before restoring") b.remove(i.path);
+        }
         b.setFrequency(Backups::Frequency::Daily);
         Paths::settings().remove("backup/lastAutomatic");
         CHECK(b.maybeAutoBackup());
@@ -1791,6 +1889,44 @@ static void testHumanizerStore(const QString& tmp) {
     CHECK(hs.activeManualId() == "manual-default" && hs.activeAutoId() == "auto-default" && hs.findManual(id));
     for (const QString& x : {id, dup, imported}) hs.removeManual(x);
     hs.removeAuto(aid);
+    CHECK(hs.manualProfiles().size() == 4 && hs.autoProfiles().size() == 5);
+
+    ManualProfile changed = hs.manual();
+    const QString shipped = QJsonDocument(changed.toJson()).toJson();
+    changed.press = DelayPattern(22);
+    hs.changeManual(changed);
+    CHECK(hs.activeManualId() == "manual-default" && hs.manual().press.toString() == "22" && hs.manual().builtin && hs.manual().name == "Default Manual");
+    CHECK(hs.changedManual("manual-default") && !hs.changedManual("manual-brackets") && hs.manualProfiles().size() == 4);
+    AutoProfile faster = hs.automatic();
+    faster.tempoPercent = 140;
+    hs.changeAuto(faster);
+    hs.reload();
+    CHECK(hs.manual().press.toString() == "22" && hs.automatic().tempoPercent == 140 && hs.changedAuto("auto-default") && hs.autoProfiles().size() == 5);
+    hs.setActiveManual("manual-brackets");
+    CHECK(hs.manual().press.toString() != "22" && !hs.changedManual("manual-brackets"));
+    hs.setActiveManual("manual-default");
+    CHECK(hs.manual().press.toString() == "22");
+    const QJsonObject held = Config::capture();
+    CHECK(held.value("manualHumanizer").toObject().value("changed").toBool() && held.value("autoHumanizer").toObject().value("changed").toBool());
+    const QString own = hs.saveManualAs("Mine");
+    CHECK(hs.activeManualId() == own && hs.manual().name == "Mine" && !hs.manual().builtin && hs.manual().press.toString() == "22" && hs.manualProfiles().size() == 5);
+    CHECK(!hs.changedManual("manual-default") && QJsonDocument(hs.findManual("manual-default")->toJson()).toJson() == shipped);
+    ManualProfile later = hs.manual();
+    later.press = DelayPattern(33);
+    hs.changeManual(later);
+    CHECK(hs.activeManualId() == own && hs.manual().press.toString() == "33" && hs.manualProfiles().size() == 5);
+    CHECK(hs.resetManual(own) && hs.manual().press.isEmpty() && hs.manual().name == "Mine");
+    CHECK(Config::apply(held).isEmpty() && hs.activeManualId() == "manual-default" && hs.manual().press.toString() == "22" && hs.automatic().tempoPercent == 140);
+    CHECK(hs.resetManual("manual-default") && hs.manual().press.isEmpty() && !hs.changedManual("manual-default") && !hs.resetManual("manual-default"));
+    changed.press = DelayPattern();
+    hs.changeManual(changed);
+    CHECK(!hs.changedManual("manual-default"));
+    const QString mine = hs.saveAutoAs("Quick");
+    CHECK(hs.automatic().tempoPercent == 140 && hs.automatic().basedOn == "auto-default" && !hs.changedAuto("auto-default"));
+    hs.restoreDefaults();
+    CHECK(hs.automatic().tempoPercent == 100 && hs.findAuto(mine)->tempoPercent == 140);
+    hs.removeManual(own);
+    hs.removeAuto(mine);
     CHECK(hs.manualProfiles().size() == 4 && hs.autoProfiles().size() == 5);
 }
 
@@ -3102,6 +3238,8 @@ public:
 #include "ListeningTests.inc"
 #include "AccuracyTests.inc"
 #include "ScoreTests.inc"
+#include "HumanizeTests.inc"
+#include "YouTubeTests.inc"
 
 template <typename T>
 static T* findByText(QWidget* root, const QString& text) {
@@ -4752,9 +4890,22 @@ static void testUi(const QString& tmp) {
             wait(30);
             auto* press = hp->findChild<QSpinBox*>("pressDelay");
             CHECK(press && !hp->findChild<QSpinBox*>("baseDelay"));
+            auto& profiles = HumanizerStore::instance();
+            const int many = int(profiles.manualProfiles().size());
             if (press) press->setValue(35);
-            CHECK(HumanizerStore::instance().manual().press.toString() == "35" && !HumanizerStore::instance().manual().builtin);
-            CHECK(HumanizerStore::instance().findManual("manual-default")->press.isEmpty());
+            CHECK(profiles.manual().press.toString() == "35" && profiles.activeManualId() == "manual-default" && profiles.changedManual("manual-default") && int(profiles.manualProfiles().size()) == many);
+            CHECK(hp->findChild<QLabel*>("profileNote")->text().contains("until you reset"));
+            answerModal([](QWidget* m) {
+                auto* ask = qobject_cast<QInputDialog*>(m);
+                if (!ask) return false;
+                CHECK(ask->textValue() == "My manual");
+                ask->setTextValue("Slower start");
+                ask->accept();
+                return true;
+            });
+            hp->findChild<Button*>("profileSaveAs")->click();
+            CHECK(profiles.manual().name == "Slower start" && !profiles.manual().builtin && profiles.manual().press.toString() == "35" && int(profiles.manualProfiles().size()) == many + 1);
+            CHECK(profiles.findManual("manual-default")->press.isEmpty() && hp->findChild<Dropdown*>("humanizerProfile")->current() == "Slower start");
             hp->showAutomatic(true);
             wait(30);
             CHECK(!hp->findChild<QSpinBox*>("pressDelay") && hp->findChild<QSpinBox*>("baseDelay"));
@@ -6104,8 +6255,8 @@ static void testUi(const QString& tmp) {
             hp->showAutomatic(false);
             wait(20);
             CHECK(!hp->findChild<QWidget*>("naturalManual") && !hp->findChild<QWidget*>("naturalDrift"));
-            CHECK(hp->findChild<QLabel*>("configurationScopeText")->text().contains("only to Manual"));
-            CHECK(hp->findChild<QWidget*>("configurationScope")->isHidden() == (Autoplayer::instance().mode() != Autoplayer::Mode::Manual));
+            CHECK(hp->findChild<QWidget*>("configurationElsewhere")->isHidden() == (Autoplayer::instance().mode() == Autoplayer::Mode::Manual));
+            CHECK(!hp->findChild<QWidget*>("configurationScope") && hp->findChild<Button*>("profileSaveAs")->isVisible());
             if (auto* t = hp->findChild<Toggle*>("naturalEnabled")) t->click();
             wait(20);
             CHECK(prefs.natural().manual.enabled && !prefs.natural().enabled);
@@ -6119,7 +6270,7 @@ static void testUi(const QString& tmp) {
             { NaturalPlaying x = prefs.natural(); x.manual.missPercent = 2; prefs.setNatural(x); }
             hp->showAutomatic(true);
             wait(20);
-            CHECK(hp->findChild<QWidget*>("naturalDrift") && hp->findChild<QLabel*>("configurationScopeText")->text().contains("only to Automatic"));
+            CHECK(hp->findChild<QWidget*>("naturalDrift") && hp->findChild<QWidget*>("configurationElsewhere")->isHidden() == (Autoplayer::instance().mode() == Autoplayer::Mode::Automatic));
             hp->showNatural();
             wait(20);
             auto* natOn = hp->findChild<Toggle*>("naturalEnabled");
@@ -6354,7 +6505,7 @@ static void testUi(const QString& tmp) {
         if (hp) {
             CHECK(hp->findChild<QWidget*>("panel-naturalPlayback") && hp->findChild<QWidget*>("panel-noteAssist")
                   && hp->findChild<QWidget*>("panel-naturalFeedback"));
-            CHECK(hp->findChild<QLabel*>("configurationScopeText")->text().contains("only to Natural"));
+            CHECK(hp->findChild<QWidget*>("configurationElsewhere")->isHidden());
             CHECK(hp->findChild<QWidget*>("profileBar")->isHidden() && !hp->findChild<QWidget*>("panel-natural"));
             auto* caseToggle = hp->findChild<Toggle*>("naturalIgnoreCase");
             CHECK(caseToggle && !caseToggle->isChecked());
@@ -6928,6 +7079,7 @@ int main(int argc, char* argv[]) {
     SetUnhandledExceptionFilter(tellCrash);
 #endif
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (qEnvironmentVariableIsSet(kStage)) return playYtDlp(argc, argv);
     if (argc == 3 && qstrcmp(argv[1], "--updated-by") == 0) {
         Update::sayUp(QByteArray(argv[2]).toUInt());
         QThread::msleep(500);
@@ -7055,6 +7207,21 @@ int main(int argc, char* argv[]) {
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("midi")) {
         testMidiFeatures();
         Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("humanize")) {
+        testHumanize();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("youtube")) {
+        testYouTube(tmp.path(), qEnvironmentVariable("SHHH_UPDATE_ONLY"));
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("youtube-live")) {
+        testYouTubeLive(tmp.path());
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -7216,6 +7383,7 @@ int main(int argc, char* argv[]) {
     testUpdateWindow();
     testReaders(tmp.path());
     testMidiFeatures();
+    testHumanize();
     testRelease(tmp.path());
     testV070(tmp.path());
     testListening(tmp.path());

@@ -7,14 +7,8 @@
 #include <QFileInfo>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
-#include <QThread>
 #include <QVersionNumber>
 #include <algorithm>
-
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <tlhelp32.h>
-#endif
 
 namespace Transcribe {
 
@@ -23,30 +17,10 @@ Engine::Engine(QObject* parent) : QObject(parent) {}
 Engine::~Engine() {
     if (m_process && m_process->state() != QProcess::NotRunning) {
         m_cancelled = true;
-        endJob(true);
+        m_group.end();
         m_process->kill();
         m_process->waitForFinished(3000);
     }
-    endJob(false);
-}
-
-void Engine::endJob(bool wait) {
-#ifdef Q_OS_WIN
-    if (!m_job) return;
-    if (wait) {
-        TerminateJobObject(m_job, 1);
-        QElapsedTimer t;
-        t.start();
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
-        while (t.elapsed() < 5000 && QueryInformationJobObject(m_job, JobObjectBasicAccountingInformation, &info, sizeof info, nullptr)
-               && info.ActiveProcesses > 0)
-            QThread::msleep(20);
-    }
-    CloseHandle(m_job);
-    m_job = nullptr;
-#else
-    Q_UNUSED(wait);
-#endif
 }
 
 QStringList Engine::steps() {
@@ -136,17 +110,8 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     env.insert(QStringLiteral("APPDATA"), QDir::toNativeSeparators(home));
     if (!tessdata.isEmpty()) env.insert(QStringLiteral("TESSDATA_PREFIX"), QDir::toNativeSeparators(tessdata));
     if (m_process) m_process->deleteLater();
-    endJob(false);
     m_process = new QProcess(this);
-#ifdef Q_OS_WIN
-    m_job = CreateJobObjectW(nullptr, nullptr);
-    if (m_job) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(m_job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
-        m_process->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* a) { a->flags |= CREATE_SUSPENDED; });
-    }
-#endif
+    m_group.prepare(m_process);
     m_process->setProcessEnvironment(env);
     m_process->setWorkingDirectory(outputFolder);
     m_process->setProcessChannelMode(QProcess::MergedChannels);
@@ -161,32 +126,14 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     });
     m_clock.start();
     m_process->start(exe, args);
-#ifdef Q_OS_WIN
-    if (m_job && m_process->processId() > 0) {
-        const DWORD pid = DWORD(m_process->processId());
-        if (HANDLE h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid)) {
-            if (!AssignProcessToJobObject(m_job, h)) endJob(false);
-            CloseHandle(h);
-        }
-        const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        if (snap != INVALID_HANDLE_VALUE) {
-            THREADENTRY32 te{};
-            te.dwSize = sizeof te;
-            for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te)) {
-                if (te.th32OwnerProcessID != pid) continue;
-                if (HANDLE th = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID)) { ResumeThread(th); CloseHandle(th); }
-            }
-            CloseHandle(snap);
-        }
-    }
-#endif
+    m_group.adopt(m_process);
     return true;
 }
 
 void Engine::cancel() {
     if (!running()) return;
     m_cancelled = true;
-    endJob(true);
+    m_group.end();
     m_process->kill();
 }
 
@@ -218,7 +165,8 @@ void Engine::onOutput() {
 
 void Engine::onFinished(int exitCode, QProcess::ExitStatus status) {
     onOutput();
-    endJob(m_cancelled || status == QProcess::CrashExit);
+    if (m_cancelled || status == QProcess::CrashExit) m_group.end();
+    else m_group.close();
     EngineResult r;
     r.cancelled = m_cancelled;
     const QDir out(m_output);

@@ -12,6 +12,8 @@ namespace Midi {
 namespace {
 constexpr qint64 kMaxFileBytes = 16 * 1024 * 1024;
 constexpr int kMaxNotes = 200000;
+constexpr int kMaxPedals = 200000;
+constexpr int kSustain = 64, kAllReset = 121;
 constexpr qint64 kMaxTicks = qint64(1) << 36;
 
 struct Reader {
@@ -149,6 +151,8 @@ bool parse(const QByteArray& data, File* out, QString* error) {
                 track.channels.insert(channel);
                 track.minPitch = std::min(track.minPitch, a & 0x7F);
                 track.maxPitch = std::max(track.maxPitch, a & 0x7F);
+            } else if (kind == 0xB0 && (a == kSustain || a == kAllReset)) {
+                if (f.pedals.size() < kMaxPedals) f.pedals.push_back({tick, a == kSustain && bb >= 64, channel, track.index});
             } else if (kind == 0xB0) ++controllers;
             else if (kind == 0xE0) ++bends;
             else if (kind == 0xC0 && track.program < 0) track.program = a & 0x7F;
@@ -174,12 +178,13 @@ bool parse(const QByteArray& data, File* out, QString* error) {
     if (f.seconds() > 12 * 3600 || f.seconds() < 0)
         return fail(QStringLiteral("The file's timing is damaged: its notes run %1 hours long").arg(int(f.seconds() / 3600)));
     if (f.notes.size() >= kMaxNotes) f.warnings << QStringLiteral("Only the first %1 notes were read").arg(kMaxNotes);
+    std::stable_sort(f.pedals.begin(), f.pedals.end(), [](const Pedal& a, const Pedal& b) { return a.tick < b.tick; });
     std::stable_sort(f.notes.begin(), f.notes.end(), [](const Note& a, const Note& b) {
         return a.tick != b.tick ? a.tick < b.tick : a.pitch < b.pitch;
     });
     if (f.tempos.size() > 1) f.warnings << QStringLiteral("%1 tempo changes, followed exactly").arg(f.tempos.size() - 1);
     if (unclosed) f.warnings << QStringLiteral("%1 note%2 never ended. They last until the end of their track").arg(unclosed).arg(unclosed == 1 ? "" : "s");
-    if (controllers || bends) f.warnings << QStringLiteral("Pedal, controller and pitch-bend events are ignored (a piano game can't play them)");
+    if (controllers || bends) f.warnings << QStringLiteral("Controller and pitch-bend events other than the sustain pedal are ignored (a piano game can't play them)");
     if (sysex) f.warnings << QStringLiteral("%1 system-exclusive message%2 ignored").arg(sysex).arg(sysex == 1 ? "" : "s");
     if (unknownChunks) f.warnings << QStringLiteral("%1 unknown chunk%2 skipped").arg(unknownChunks).arg(unknownChunks == 1 ? "" : "s");
     *out = f;
@@ -224,6 +229,25 @@ QString Options::keyRangeText(int keys) {
     return QStringLiteral("%1 keys, %2 to %3").arg(count).arg(Notation::midiName(r.first), Notation::midiName(r.second));
 }
 
+namespace {
+QVector<qint64> sustain(const File& file, const Options& o, const QSet<int>& channels) {
+    QSet<int> silent;
+    for (const Track& t : file.tracks) if (t.notes == 0) silent.insert(t.index);
+    QSet<int> sounding;
+    for (const Note& n : file.notes) sounding.insert(n.channel);
+    QVector<qint64> changes;
+    QSet<int> held;
+    for (const Pedal& p : file.pedals) {
+        if ((sounding.contains(p.channel) && !channels.contains(p.channel)) || (!o.tracks.isEmpty() && !o.tracks.contains(p.track) && !silent.contains(p.track))) continue;
+        const bool was = !held.isEmpty();
+        if (p.down) held.insert(p.channel);
+        else held.remove(p.channel);
+        if (was != !held.isEmpty()) changes << file.tickToUs(p.tick);
+    }
+    return changes;
+}
+}
+
 Conversion convert(const File& file, const Options& o, const QString& sourceName) {
     Conversion c;
     c.warnings = file.warnings;
@@ -231,7 +255,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     QVector<Picked> picked;
     const auto [lowest, highest] = Options::keyRange(o.keys);
     int beyond = 0;
-    QSet<int> tracksUsed;
+    QSet<int> tracksUsed, channelsUsed;
     for (const Note& n : file.notes) {
         if (!o.tracks.isEmpty() && !o.tracks.contains(n.track)) continue;
         if (o.skipPercussion && n.channel == 9) continue;
@@ -248,6 +272,7 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
         }
         picked.push_back({file.tickToUs(n.tick), file.tickToUs(n.endTick), n.tick, key, n.velocity, sound, n.track});
         tracksUsed.insert(n.track);
+        channelsUsed.insert(n.channel);
     }
     c.notes = int(picked.size());
     if (picked.isEmpty()) {
@@ -400,6 +425,9 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     c.timing = QJsonObject{{"source", "midi"}, {"version", Timing::kKeyLengths}, {"file", sourceName}, {"division", file.division},
                            {"textHash", Timing::textHash(text)}, {"tracks", trackNames}, {"trackList", trackList}, {"events", events}};
     if (o.keys != 61) c.timing["keys"] = o.keys;
+    const QVector<qint64> pedal = sustain(file, o, channelsUsed);
+    c.pedals = int((pedal.size() + 1) / 2);
+    c.timing = Timing::withPedal(c.timing, pedal);
     const QString range = Options::keyRangeText(o.keys).section(QLatin1String(", "), 1);
     if (c.folded) c.warnings << QStringLiteral("%1 note%2 outside %3 moved by octaves to fit").arg(c.folded).arg(c.folded == 1 ? "" : "s").arg(range);
     if (c.dropped) c.warnings << QStringLiteral("%1 note%2 outside %3 left out").arg(c.dropped).arg(c.dropped == 1 ? "" : "s").arg(range);
@@ -409,28 +437,33 @@ Conversion convert(const File& file, const Options& o, const QString& sourceName
     return c;
 }
 
-QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const QString& name, int holdMs) {
+QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const QString& name, int holdMs, const QVector<QVector<int>>& velocities) {
     constexpr int ppq = 480, tempo = 500000;
-    struct Ev { qint64 tick; bool on; int pitch; int velocity; };
+    enum Kind { Lift, Off, On, Press };
+    struct Ev { qint64 tick; Kind kind; int pitch; int velocity; };
     QVector<Ev> evs;
     auto ticks = [](qint64 ms) { return ms * ppq * 1000 / tempo; };
+    if (!plan.notes.isEmpty() && plan.notes.first().pedalDown) evs.push_back({ticks(plan.notes.first().startMs), Press, 0, 0});
     for (int i = 0; i < sheet.events.size() && i < plan.notes.size(); ++i) {
         const auto& e = sheet.events[i];
         const auto& n = plan.notes[i];
         const int velocity = n.velocity > 0 ? n.velocity : 90;
+        const QVector<int> each = velocities.value(i);
+        int flat = 0;
+        for (const Timing::PedalMove& m : n.pedal) evs.push_back({ticks(n.startMs + m.atMs), m.down ? Press : Lift, 0, 0});
         for (int s = 0; s < e.steps.size(); ++s)
-            for (int k = 0; k < e.steps[s].keys.size(); ++k) {
+            for (int k = 0; k < e.steps[s].keys.size(); ++k, ++flat) {
                 const int key = Notation::pitchOf(e.steps[s].keys[k]);
                 if (key < 0) continue;
                 const qint64 at = n.startMs + n.automatic.stepOffsetMs.value(s) + n.automatic.keyOffsetMs.value(s).value(k);
                 const int own = n.keyDurationMs.value(s).value(k, -1);
                 const qint64 len = own >= 0 ? std::max(holdMs, own) : e.steps.size() == 1 ? std::max(holdMs, n.durationMs) : holdMs;
-                evs.push_back({ticks(at), true, key + 36, velocity});
-                evs.push_back({ticks(at + std::max<qint64>(1, len)), false, key + 36, 0});
+                evs.push_back({ticks(at), On, key + 36, each.value(flat, -1) > 0 ? each[flat] : velocity});
+                evs.push_back({ticks(at + std::max<qint64>(1, len)), Off, key + 36, 0});
             }
     }
     std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
-        return a.tick != b.tick ? a.tick < b.tick : (!a.on && b.on);
+        return a.tick != b.tick ? a.tick < b.tick : a.kind < b.kind;
     });
     QByteArray track;
     auto varLen = [&](quint32 v) {
@@ -448,9 +481,15 @@ QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const Q
     for (const Ev& e : evs) {
         varLen(quint32(std::max<qint64>(0, e.tick - last)));
         last = e.tick;
-        track.append(char(e.on ? 0x90 : 0x80));
+        if (e.kind == Lift || e.kind == Press) {
+            track.append(char(0xB0));
+            track.append(char(kSustain));
+            track.append(char(e.kind == Press ? 127 : 0));
+            continue;
+        }
+        track.append(char(e.kind == On ? 0x90 : 0x80));
         track.append(char(e.pitch & 0x7F));
-        track.append(char(e.on ? std::clamp(e.velocity, 1, 127) : 0));
+        track.append(char(e.kind == On ? std::clamp(e.velocity, 1, 127) : 0));
     }
     varLen(0); track.append("\xFF\x2F\x00", 3);
     QByteArray out("MThd\x00\x00\x00\x06\x00\x00\x00\x01", 12);

@@ -10,10 +10,13 @@
 #include "core/Presets.h"
 #include "core/SheetStore.h"
 #include "core/Input.h"
+#include "core/humanize/Studio.h"
 #include "ui/Theme.h"
 #include "ui/components/Access.h"
+#include "ui/components/ConfigPick.h"
 #include "ui/components/Controls.h"
 #include "ui/components/Feedback.h"
+#include "ui/components/HumanizeSheet.h"
 #include "ui/components/MidiPanel.h"
 #include "ui/components/MidiTracksPanel.h"
 #include "ui/components/QueuePanel.h"
@@ -54,8 +57,8 @@ QString sustainWarning() {
     const quint32 vk = p.pedalKey();
     QStringList text;
     if (!vk) text << QStringLiteral("No pedal key, so only a MIDI output sustains.");
-    if (Autoplayer::instance().natural() && p.sustainMode() == Preferences::SustainMode::Pedal)
-        text << QStringLiteral("In Natural Mode only Always and Toggle apply, since you play the notes.");
+    if (Autoplayer::instance().natural() && p.sustainMode() != Preferences::SustainMode::Always)
+        text << QStringLiteral("In Natural Mode only Always applies, since you play the notes.");
     for (int a = 0; a < Preferences::kActionCount && vk; ++a)
         if (p.isBound(Preferences::Action(a), vk)) {
             text << QStringLiteral("%1 is also your %2 key: choose another pedal key.").arg(Keys::name(vk), Preferences::actionName(Preferences::Action(a)));
@@ -65,6 +68,65 @@ QString sustainWarning() {
 }
 
 namespace {
+class GroupColumns : public QVBoxLayout {
+public:
+    explicit GroupColumns(QWidget* on) : QVBoxLayout(on) {}
+    bool hasHeightForWidth() const override { return true; }
+    QSize minimumSize() const override { return {QVBoxLayout::minimumSize().width(), 0}; }
+    int heightForWidth(int w) const override { return w < kTwo ? QVBoxLayout::heightForWidth(w) : spread(w, nullptr); }
+    int minimumHeightForWidth(int w) const override { return w < kTwo ? QVBoxLayout::minimumHeightForWidth(w) : spread(w, nullptr); }
+    void setGeometry(const QRect& r) override {
+        if (r.width() >= kTwo) {
+            QLayout::setGeometry(r);
+            spread(r.width(), &r);
+            return;
+        }
+        const QVector<FieldGroup*> all = groups();
+        for (int i = 0; i < all.size(); ++i) dress(all[i], i == 0);
+        QVBoxLayout::setGeometry(r);
+    }
+    static void dress(FieldGroup* g, bool first) {
+        const int top = first ? kFirst : kNext;
+        if (g->plain() && g->layout()->contentsMargins().top() == top) return;
+        g->setPlain(first);
+        g->layout()->setContentsMargins(0, top, 0, 0);
+    }
+    static constexpr int kTwo = 600, kBetween = 40, kFirst = 6, kNext = 20;
+private:
+    QVector<FieldGroup*> groups() const {
+        QVector<FieldGroup*> all;
+        for (int i = 0; i < count(); ++i)
+            if (auto* g = qobject_cast<FieldGroup*>(itemAt(i)->widget()); g && !itemAt(i)->isEmpty()) all << g;
+        return all;
+    }
+    int spread(int w, const QRect* put) const {
+        const QVector<FieldGroup*> all = groups();
+        const QMargins m = contentsMargins();
+        const int column = (w - m.left() - m.right() - kBetween) / 2;
+        QVector<int> tall;
+        int total = 0;
+        for (const FieldGroup* g : all) {
+            tall << g->heightForWidth(column) - g->layout()->contentsMargins().top();
+            total += tall.last() + kNext;
+        }
+        int split = int(all.size()), least = total, left = 0;
+        for (int i = 0; i + 1 < all.size(); ++i) {
+            left += tall[i] + kNext;
+            if (const int higher = std::max(left, total - left); higher < least) { least = higher; split = i + 1; }
+        }
+        int ends[2] = {m.top(), m.top()};
+        for (int i = 0; i < all.size(); ++i) {
+            const int side = i < split ? 0 : 1, h = tall[i] + (i == 0 || i == split ? kFirst : kNext);
+            if (put) {
+                dress(all[i], i == 0 || i == split);
+                all[i]->setGeometry(put->left() + m.left() + side * (column + kBetween), put->top() + ends[side], column, h);
+            }
+            ends[side] += h;
+        }
+        return std::max(ends[0], ends[1]) + m.bottom();
+    }
+};
+
 class TabScroll : public SteadyScroll {
 public:
     explicit TabScroll(QWidget* content) {
@@ -90,7 +152,7 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_tabs = new TabBar({"Playing", "Sound", "MIDI", "Sheet", "Target"}, 0);
     m_tabs->setObjectName("sessionTabs");
     m_tabs->setFill(true);
-    m_tabs->setTips({"How keys are pressed, Note Configuration and the playback profile",
+    m_tabs->setTips({"How keys are pressed, Note Configuration, Humanization and the playback profile",
                      "Speed, tempo, pitch and sustain",
                      "MIDI devices, MIDI playback, velocity and tracks",
                      "The sheet to play, the queue and your presets",
@@ -112,8 +174,8 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     auto tabPage = [this, floating](const char* name) {
         auto* w = new QWidget;
         w->setObjectName(QString::fromLatin1(name));
-        auto* v = new QVBoxLayout(w);
-        v->setContentsMargins(0, 0, floating ? 0 : kGutter, 0);
+        QVBoxLayout* v = floating ? new GroupColumns(w) : new QVBoxLayout(w);
+        v->setContentsMargins(floating ? FieldGroup::kSide : 0, 0, floating ? FieldGroup::kSide : kGutter, floating ? 10 : 0);
         v->setSpacing(0);
         m_pages->addWidget(new TabScroll(w));
         return v;
@@ -129,7 +191,8 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     auto group = [floating](QVBoxLayout* box, const char* name, const QString& title, const QString& icon, const QString& subtitle = {}) {
         auto* g = new FieldGroup(title, icon, subtitle);
         g->setObjectName(QString::fromLatin1(name));
-        if (!floating) g->setPlain(box->count() == 0);
+        if (floating) GroupColumns::dress(g, box->count() == 0);
+        else g->setPlain(box->count() == 0);
         box->addWidget(g);
         return g;
     };
@@ -237,6 +300,36 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
         timingGroup->addHeaderWidget(editHum);
     }
 
+    FieldGroup* humanizeGroup = group(playingBox, "sessionHumanizeGroup", "Humanization", "wand");
+    {
+        auto* edit = new Button("Edit", "settings", Button::Ghost, true);
+        edit->setObjectName("humanizationOpen");
+        edit->setToolTip("All settings, and a picture of the sheet before and after, on the Smart Humanization page");
+        connect(edit, &QAbstractButton::clicked, [] { navigateTo("humanization"); });
+        humanizeGroup->addHeaderWidget(edit);
+        m_humanizeRow = humanizeGroup->addRow("This sheet", {}, new HumanizeSheet(QStringLiteral("session")), "Makes the loaded sheet sound as if a person played it. Its original is kept");
+        m_humanizeEvery = humanizeGroup->addRow(HumanizeEvery::title(), HumanizeEvery::text(), new HumanizeEvery("sessionHumanizeEvery"), HumanizeEvery::tip());
+        m_humanizeConfig = humanizeGroup->addRow("Config", "Your saved humanization settings", new ConfigPick("sessionHumanizeConfig"), {}, true);
+        struct Part { const char* title; const char* text; const char* name; bool& (*on)(Humanize::Settings&); };
+        static constexpr Part kParts[] = {
+            {"Pedal", "Pressed and lifted by the AI", "sessionHumanizePedal", [](Humanize::Settings& s) -> bool& { return s.pedal.on; }},
+            {"Velocity", "How loud each note is, by the AI", "sessionHumanizeVelocity", [](Humanize::Settings& s) -> bool& { return s.velocity.on; }},
+            {"MIDI Randomization", "", "sessionHumanizeRandom", [](Humanize::Settings& s) -> bool& { return s.random.on; }}};
+        for (int i = 0; i < 3; ++i) {
+            auto* t = m_humanizeParts[i] = new Toggle;
+            t->setObjectName(QLatin1String(kParts[i].name));
+            connect(t, &QAbstractButton::toggled, this, [on = kParts[i].on](bool v) {
+                Humanize::SettingsStore::instance().change([&](Humanize::Settings& s) { on(s) = v; });
+            });
+            BriefRow* row = humanizeGroup->addRow(QLatin1String(kParts[i].title), QLatin1String(kParts[i].text), t, "Used the next time you start Humanization. The same switch as on the Smart Humanization page");
+            if (i == 2) m_humanizeRandom = row;
+        }
+        auto* turnOn = new Button("Turn on", {}, Button::Secondary, true);
+        turnOn->setObjectName("sessionHumanizeSustain");
+        connect(turnOn, &QAbstractButton::clicked, this, [] { Preferences::instance().setSimulateSustain(true); });
+        m_humanizeOffer = humanizeGroup->addRow("Sustain is off", "You won't hear this sheet's pedal", turnOn, "Turns on Simulate Sustain, in the Sound tab");
+    }
+
     FieldGroup* profileGroup = group(playingBox, "sessionProfileGroup", "Playback profile", "activity", "How long keys are held, and how often they're struck");
     auto* manage = new Button("Choose…", {}, Button::Ghost, true);
     manage->setObjectName("profileChoose");
@@ -327,11 +420,11 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     m_sustainMode = new Dropdown(Preferences::sustainModeNames(), Preferences::sustainModeName(prefs.sustainMode()));
     m_sustainMode->setObjectName("sustainMode");
     m_sustainMode->setAccessibleName("Sustain mode");
-    m_sustainMode->setDescriptions({QStringLiteral("Holds the pedal key while the music rings, lifts it for a moment at each chord so they don't blur, "
-                                                   "and lets go after the cutoff of silence."),
+    m_sustainMode->setDescriptions({QStringLiteral("Follows the pedal in the sheet. A sheet without one gets a pedal from shhh: held while the music rings, lifted for a "
+                                                   "moment at each chord so they don't blur, and let go after the cutoff of silence."),
                                     QStringLiteral("Holds the pedal key from the first note to the end, and lets go when playing pauses, stops or ends."),
-                                    QStringLiteral("For games where one press of the pedal key turns sustain on and the next one turns it off. Presses it once at the "
-                                                   "first note, and once more when playing pauses, stops or ends. Start with sustain off in the game.")});
+                                    QStringLiteral("For games where one press of the pedal key turns sustain on and the next one turns it off. Follows the pedal just like "
+                                                   "Pedal, but presses the key once each time the pedal goes down or comes up. Start with sustain off in the game.")});
     connect(m_sustainMode, &Dropdown::changed, this, [this] {
         const int i = m_sustainMode->currentIndex();
         if (i < 0) return;
@@ -510,10 +603,9 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     if (floating) m_restartNote->setContentsMargins(FieldGroup::kSide, 8, FieldGroup::kSide, 9);
     else m_restartNote->setContentsMargins(0, 8, 0, 0);
     session->body()->addWidget(m_restartNote);
-    if (!floating) {
-        setFixedHeight(kHeight);
-        for (SegmentedControl* s : {m_pressMode, m_timingMode, m_mode}) s->setBare(true);
-    }
+    if (!floating) setFixedHeight(kHeight);
+    else for (BriefRow* row : findChildren<BriefRow*>()) row->layout()->setContentsMargins(0, 7, 0, 7);
+    for (SegmentedControl* s : {m_pressMode, m_timingMode, m_mode}) s->setBare(true);
     auto& ap = Autoplayer::instance();
     connect(&ap, &Autoplayer::stateChanged, this, [this] { refresh(); });
     connect(&ap, &Autoplayer::sheetChanged, this, [this] { refresh(); });
@@ -524,9 +616,12 @@ SessionBox::SessionBox(bool floating, QWidget* parent)
     connect(&PresetStore::instance(), &PresetStore::changed, this, &SessionBox::refreshPresets);
     connect(&HumanizerStore::instance(), &HumanizerStore::changed, this, [this] { refreshPresets(); refresh(); });
     connect(&SheetStore::instance(), &SheetStore::changed, this, &SessionBox::refreshSheets);
+    connect(&Humanize::Studio::instance(), &Humanize::Studio::changed, this, &SessionBox::refreshHumanization);
+    connect(&Humanize::ConfigStore::instance(), &Humanize::ConfigStore::listChanged, this, &SessionBox::refreshHumanization);
     refreshSheets();
     refreshProfiles();
     refreshPresets();
+    refreshHumanization();
     QString lastTab = Paths::settings().value(tabKey()).toString();
     if (lastTab.isEmpty() && !floating && Paths::settings().contains("autoplayer/sessionTab"))
         lastTab = QStringList{"Sheet", "Target", "Playing", "Sound"}.value(Paths::settings().value("autoplayer/sessionTab").toInt());
@@ -618,9 +713,10 @@ void SessionBox::refresh() {
     for (QWidget* w : std::as_const(m_sustainRows)) w->setVisible(prefs.simulateSustain());
     m_invertedRow->setVisible(prefs.simulateSustain() && prefs.sustainMode() == Preferences::SustainMode::Pedal);
     if (!m_pedalKey->recording()) m_pedalKey->setKeyName(prefs.pedalKey() ? Keys::name(prefs.pedalKey()) : QString());
-    const QString warning = sustainWarning();
-    m_sustainNote->setText(warning);
-    m_sustainNote->setVisible(prefs.simulateSustain() && !warning.isEmpty());
+    QString sustainText = sustainWarning();
+    if (sustainText.isEmpty() && prefs.sustainMode() != Preferences::SustainMode::Always && ap.plan().pedals > 0 && !ap.natural()) sustainText = QStringLiteral("Follows this sheet's own pedal.");
+    m_sustainNote->setText(sustainText);
+    m_sustainNote->setVisible(prefs.simulateSustain() && !sustainText.isEmpty());
     m_fullKeyboard->setCheckedSilently(prefs.fullKeyboard());
     m_keepMidi->setCheckedSilently(prefs.keepMidiPlaying());
     m_smartTranspose->setCheckedSilently(prefs.smartTranspose());
@@ -695,6 +791,24 @@ void SessionBox::refresh() {
     const int cur = int(m_sheetIds.indexOf(ap.sheetId()));
     if ((cur >= 0 && !ap.hasDraft() && m_sheets->currentIndex() != cur) || (ap.hasDraft() && m_sheets->currentIndex() >= 0))
         refreshSheets();
+}
+
+void SessionBox::refreshHumanization() {
+    const auto& studio = Humanize::Studio::instance();
+    const Humanize::Settings& s = Humanize::SettingsStore::instance().now();
+    m_humanizeRow->setDescription(HumanizeSheet::status());
+    m_humanizeEvery->setDescription(HumanizeEvery::text());
+    m_humanizeConfig->setVisible(!Humanize::ConfigStore::instance().all().isEmpty());
+    const bool on[] = {s.pedal.on, s.velocity.on, s.random.on};
+    for (int i = 0; i < 3; ++i) m_humanizeParts[i]->setCheckedSilently(on[i]);
+    QStringList random;
+    if (s.random.drift.on) random << QStringLiteral("drift");
+    if (s.random.starts.on) random << QStringLiteral("starts");
+    if (s.random.durations.on) random << QStringLiteral("durations");
+    QString text = random.isEmpty() ? QStringLiteral("nothing is turned on for it") : Humanize::Settings::joined(random);
+    text[0] = text[0].toUpper();
+    m_humanizeRandom->setDescription(text);
+    m_humanizeOffer->setVisible(studio.loaded() && studio.humanized() && studio.parts().contains(QLatin1String("pedal")) && Humanize::Studio::pedalSilent() == Humanize::Studio::Silent::SustainOff);
 }
 
 void SessionBox::refreshSheets() {

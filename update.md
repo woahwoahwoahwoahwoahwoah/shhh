@@ -1,44 +1,38 @@
-# shhh 0.8.3
+# shhh 0.9.2
 ## New Features
 
-- The Piano Visualizer comes in three styles. Matching Colors lights up every key in the color of its note, Night has dark keys, glowing notes and a few sparks, and Letters on Notes writes the key to press on every note, so you can read ahead
-- Look, at the top right of the Piano Visualizer, has everything about a style in one box: the notes, the letters, the lights and the keys. Each style keeps its own settings, and Reset to Defaults only resets the one you're on
-- Pause in the Piano Visualizer stops only the picture while your game keeps playing. When nothing is playing, Play plays the sheet just on this piano, and Sound beside it lets you hear it
-- Every Piano floater can have a style of its own, in its ⋯ menu
-- Piano Check, in the Listening floater, decides if only piano notes are written. Switch it off to write other instruments too. You can change it at any time, and it also applies to the notes already heard
-- Load in Autoplayer, in the Listening floater, opens the notes right away without saving them. Save to library is beside it, and you can use both
-- Sustain has a third mode, Toggle, for games where one press of the pedal key turns sustain on and the next press turns it off
-- Large note, in the Autoplayer's Partial view, shows the next note big above the others
+- Smart Humanization, a new page under Play, makes a sheet sound as if a person played it. An AI pianist presses the pedal and decides how loud each note is, and small random changes loosen the timing. Each part has its own switch. Everything happens on your PC, and nothing has to be installed
+- The page shows the notes, the velocity and the pedal of the original, of the humanized sheet, or both on top of each other. Click a note to read what changed
+- Basic shows the few settings that matter most, Advanced and Expert show the rest. Switching between them never changes a setting
+- The original stays inside the sheet. Back to the original brings it back exactly, and starting again always begins from it
+- Humanize every sheet, a switch beside Start Humanization, in the Session box and in the compact window, does it by itself as soon as you load a sheet. Pieces a person really played stay as they are, and so does a sheet you set back to its original
+- Humanization, in the Session box under Playing, shows what the loaded sheet has and starts it from there
+- The Audio Reader and the Synthesia Video Reader take YouTube links. Paste one, and shhh downloads the sound of the video, or the video itself, and reads it like a file. No browser opens, and nothing has to be installed
+- Humanization configs keep all settings of Smart Humanization under a name. Save as many as you like, load one from the list, or share one as a file
+- The compact window has Smart Humanization under Play, with the basic settings and your saved configs, and it takes YouTube links under Transcribe
 
 ## Improvements
 
-- The Listening floater writes more of the notes: fast and repeated ones, quiet ones, and those at both ends of the keyboard. It also hears music that is turned down low
-- The Shhh Audio Engine now follows along while the music plays and puts its more exact notes in place. After Stop only the last seconds are left to check, not the whole piece. A processor with AVX2 is needed for that
-- The Audio Reader needs about 40 percent less time with the Shhh Audio Engine, and misses fewer notes than before
-- Keys pressed together in a recording become one chord, even if the fingers weren't down at exactly the same moment. Each key still plays at its own time
-- Detection in the Audio Reader, set higher, also adds notes the Shhh Audio Engine wasn't sure of, and marks them for you to check
-- Reading and listening keep their full speed on battery, also when shhh is in the background
-- Long recordings fit into one sheet more easily. The file of a sheet may be 4 MB now instead of 1 MB
-- When you press early in Manual mode, the notes in the Piano Visualizer glide to their place instead of jumping
+- Sustain follows the pedal in the sheet. The pedal in MIDI, MuseScore and MusicXML files and in recordings is kept when you import them, and Pedal mode plays it on your pedal key or on the MIDI output. A sheet without a pedal still gets one from shhh. Import older sheets again to get their pedal
+- Toggle, the sustain mode for games where one press of the pedal key turns sustain on and the next press turns it off, now follows the music just like Pedal. shhh presses the key once each time the pedal goes down or comes up
+- Note Configuration only makes a new profile when you press Save as new profile, beside the ⋯ menu. What you change in a built-in profile stays there until you reset it
+- Export as MIDI writes the pedal and the velocity of every key
+- Install updates by itself is on from the start in a new shhh. You can turn it off in Settings › Application › Updates
 
 ## UI/UX Changes
 
-- The Autoplayer's page is calmer. The name of the sheet and what shhh is doing are at the top, the sheet is in the middle, and the timeline and the buttons stay at the bottom. Most of the boxes around them are gone
-- Partial shows its notes in one centered row, and Full fills the page until you drag it to a height of your own. Each view remembers its own layout, side by side or standard
-- The Piano Visualizer gives its whole page to the piano, with Play, Look and Floater at the top right and only Start and the tempo below
-- Falling notes fade in at the top, and the keys light up in the color of their notes instead of blue
-- The note panel in the Visual Viewer slides open and closed, and its settings have no boxes around them
-- The piano beside the notes has all its settings together in Settings › Visual Viewer › Visual Viewer piano
-- The search field at the top no longer shows Ctrl K. The shortcut still opens it
+- The Session floater is easier to read. The dark bars and most of the lines are gone, the name of the sheet is in its title bar, and a wide one puts its settings into two columns
+- Fewer boxes. The profile in Note Configuration has none, and neither does the progress of a download or a reading in the Audio Reader, the Synthesia Video Reader and the PDF Transcriber
+- Note Configuration only says which playback its settings are for when you play in another mode
 
 ## Bug Fixes
 
-- The Listening floater took fast and repeated piano notes for something else and left them out, sometimes whole passages
-- When Windows handed over the sound a little late, the Listening floater could put a short silence into it
-- A long sheet name in Sheets shows its beginning, not its end
+- Backups include your Note Configuration profiles, presets, layouts, the bookmarks and note settings of each sheet, and the favorites in the Sheet Library. Before, they were missing after restoring. Make a new backup to have them in it
+- Restoring a backup on another PC could look for the sheets in a folder that only the old PC had
+- Export as MIDI wrote one velocity for all keys of a chord
 
 ## Performance and Stability
 
-- The Piano Visualizer and the Piano floaters draw about a third faster than before, and a paused picture takes no work at all
-- The Shhh Audio Engine rests in between while it listens along, so your PC stays responsive
-- How the last 20 takes of the Listening floater went is kept in listening.json in shhh's data folder, to find out why notes are missing. It holds no sound and no notes
+- The AI pianist runs inside shhh itself and needs about a second for most sheets. Its files are in the humanization folder inside app
+- YouTube links use yt-dlp and FFmpeg, which come with shhh in the youtube folder inside app. When YouTube changes something, shhh can get a newer yt-dlp, from the settings or right where a download failed
+- shhh credits Machine Pianist by ArthurlotLi and MIDI Humanizer by vincerubinetti, whose work this is built on, in About

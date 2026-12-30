@@ -19,6 +19,13 @@ struct Note {
     int track = 0;
 };
 
+struct Pedal {
+    qint64 tick = 0;
+    bool down = true;
+    int channel = 0;
+    int track = 0;
+};
+
 struct Track {
     int index = 0;
     QString name;
@@ -40,6 +47,7 @@ struct File {
     bool smpte = false;
     QVector<Track> tracks;
     QVector<Note> notes;
+    QVector<Pedal> pedals;
     QVector<QPair<qint64, int>> tempos;
     int timeSigNumerator = 4, timeSigDenominator = 4;
     QVector<Meter> meters;
@@ -82,12 +90,13 @@ struct Options {
 struct Conversion {
     QString text;
     QJsonObject timing;
-    int notes = 0, events = 0, chords = 0, runs = 0, folded = 0, dropped = 0;
+    int notes = 0, events = 0, chords = 0, runs = 0, folded = 0, dropped = 0, pedals = 0;
     double seconds = 0;
     QStringList warnings;
 };
 Conversion convert(const File& file, const Options& options, const QString& sourceName);
 
-QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const QString& name, int holdMs);
+QByteArray write(const Notation::Sheet& sheet, const Timing::Plan& plan, const QString& name, int holdMs,
+                 const QVector<QVector<int>>& velocities = {});
 
 }

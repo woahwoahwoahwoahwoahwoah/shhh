@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QFontMetrics>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
@@ -226,7 +227,7 @@ Button::Button(const QString& text, const QString& icon, Variant v, bool small, 
 
 QSize Button::sizeHint() const {
     const QFontMetrics fm(m_font);
-    const int pad = m_height == 28 ? 10 : 12;
+    const int pad = m_variant == Link ? 0 : m_height == 28 ? 10 : 12;
     int w = pad * 2 + (text().isEmpty() ? 0 : fm.horizontalAdvance(text()));
     if (!m_icon.isEmpty() || m_checkStyle) w = text().isEmpty() ? m_height : w + 16 + 6;
     return {w, m_height};
@@ -278,6 +279,9 @@ void Button::paintEvent(QPaintEvent*) {
         roundRect(p, r, Corner::Button, withAlpha(t.danger, 0.10 * h));
         fg = t.danger;
         break;
+    case Link:
+        fg = mix(t.text2, t.text, h);
+        break;
     case Tinted:
         break;
     }
@@ -294,6 +298,7 @@ void Button::paintEvent(QPaintEvent*) {
     if (tw) {
         p.setPen(fg);
         p.drawText(QRectF(x + iw + gap, 0, tw + 2, height()), Qt::AlignVCenter, text());
+        if (m_variant == Link) p.fillRect(QRectF(x + iw + gap, std::round((height() - fm.height()) / 2.0 + fm.ascent()) + 3, tw, 1), withAlpha(fg, 0.6));
     }
 }
 
@@ -1012,10 +1017,11 @@ Slider::Slider(int min, int max, int value, int tickEvery, QWidget* parent)
     setCursor(Qt::PointingHandCursor);
 }
 
-void Slider::setRangeLabels(const QString& low, const QString& high) {
+void Slider::setRangeLabels(const QString& low, const QString& high, int px) {
     m_low = low;
     m_high = high;
-    setFixedHeight(low.isEmpty() && high.isEmpty() ? 24 : 34);
+    m_labelPx = px;
+    setFixedHeight(low.isEmpty() && high.isEmpty() ? 24 : 24 + px);
     update();
 }
 
@@ -1037,12 +1043,12 @@ void Slider::pick(int v) {
 double Slider::trackY() const { return m_low.isEmpty() && m_high.isEmpty() ? height() / 2.0 : 11.0; }
 
 double Slider::xFor(int v) const {
-    const double left = 9, right = width() - 9;
+    const double left = side(), right = width() - side();
     return left + (right - left) * double(v - m_min) / double(std::max(1, m_max - m_min));
 }
 
 int Slider::valueAt(double x) const {
-    const double left = 9, right = width() - 9;
+    const double left = side(), right = width() - side();
     const double t = std::clamp((x - left) / std::max(1.0, right - left), 0.0, 1.0);
     const int v = m_min + qRound(t * (m_max - m_min));
     return m_snap > 1 ? std::clamp(qRound(double(v) / m_snap) * m_snap, m_min, m_max) : v;
@@ -1103,7 +1109,8 @@ void Slider::paintEvent(QPaintEvent*) {
     const double cy = trackY();
     const bool plain = plainControls(this), compact = inCompactWindow(this);
     const double half = compact ? 2 : 1.5, corner = compact ? 2 : 1;
-    const QRectF track(9, cy - half, width() - 18, 2 * half);
+    const double edge = m_flush ? 0 : side();
+    const QRectF track(edge, cy - half, width() - 2 * edge, 2 * half);
     roundRect(p, track, corner, withAlpha(t.text, (t.dark ? 0.12 : 0.10) + (compact ? 0.0 : 0.02)));
     if (!plain && (m_max - m_min) / m_tick <= 20) {
         const int first = int(std::ceil(double(m_min) / m_tick)) * m_tick;
@@ -1111,7 +1118,7 @@ void Slider::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(xFor(v) - 0.5, cy + 5, 1, v == 0 ? 4 : 3), v == 0 ? t.text3 : t.borderHover);
     }
     const int origin = std::clamp(0, m_min, m_max);
-    const double a = xFor(origin), b = xFor(m_value);
+    const double a = !m_flush || (origin != m_min && origin != m_max) ? xFor(origin) : origin == m_min ? 0 : width(), b = xFor(m_value);
     if (m_value != origin) roundRect(p, QRectF(std::min(a, b), cy - half, std::abs(b - a), 2 * half), corner, t.accent);
     if (!plain && m_hasDefault && m_default >= m_min && m_default <= m_max) {
         p.setPen(Qt::NoPen);
@@ -1119,10 +1126,11 @@ void Slider::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(QRectF(xFor(m_default) - 1, cy - 6, 2, 12), 1, 1);
     }
     if (!m_low.isEmpty() || !m_high.isEmpty()) {
-        p.setFont(uiFont(10));
+        p.setFont(uiFont(m_labelPx));
         p.setPen(t.text3);
-        p.drawText(QRectF(2, cy + 8, width() / 2.0, 14), Qt::AlignLeft | Qt::AlignVCenter, m_low);
-        p.drawText(QRectF(width() / 2.0, cy + 8, width() / 2.0 - 2, 14), Qt::AlignRight | Qt::AlignVCenter, m_high);
+        const double tall = m_labelPx + 4, in = m_flush ? 0 : 2;
+        p.drawText(QRectF(in, cy + 8, width() / 2.0, tall), Qt::AlignLeft | Qt::AlignVCenter, m_low);
+        p.drawText(QRectF(width() / 2.0, cy + 8, width() / 2.0 - in, tall), Qt::AlignRight | Qt::AlignVCenter, m_high);
     }
     if (compact) {
         if (m_hover || m_drag || hasFocus()) {
@@ -1139,7 +1147,10 @@ void Slider::paintEvent(QPaintEvent*) {
         return;
     }
     const QRectF cap(b - 5, cy - 8, 10, 16);
-    if (m_hover || m_drag || hasFocus()) roundRect(p, cap.adjusted(-3, -3, 3, 3), Corner::Row, withAlpha(t.accent, m_drag ? 0.26 : 0.15));
+    if (m_hover || m_drag || hasFocus()) {
+        const QRectF glow = cap.adjusted(-3, -3, 3, 3).intersected(QRectF(rect()));
+        roundRect(p, glow, Corner::Row, withAlpha(t.accent, m_drag ? 0.26 : 0.15));
+    }
     faderCap(p, cap, hasFocus());
 }
 
@@ -1246,10 +1257,19 @@ void NumberField::setValueOnly() {
     const QFontMetrics fm(uiFont(13, QFont::Medium));
     m_spin->setFont(uiFont(13, QFont::Medium));
     m_spin->setFixedHeight(24);
-    const QString sample = QString::number(m_spin->maximum()) + m_spin->suffix();
+    const QString sample = m_spin->prefix() + QString::number(m_spin->maximum()) + m_spin->suffix();
     setFixedSize(std::max(fm.horizontalAdvance(sample), fm.horizontalAdvance(m_spin->specialValueText())) + 20, 24);
     setAttribute(Qt::WA_Hover);
     setToolTip(QStringLiteral("Click to type a value, from %1 to %2%3").arg(m_spin->minimum()).arg(m_spin->maximum()).arg(m_spin->suffix()));
+}
+
+void NumberField::setFlush() {
+    m_flush = true;
+    m_spin->setStyleSheet(QStringLiteral("QSpinBox { border: none; background: transparent; padding: 0; min-height: 0; }"));
+    if (auto* text = m_spin->findChild<QLineEdit*>()) {
+        text->setTextMargins(0, 0, -2, 0);
+        connect(text, &QLineEdit::textChanged, this, qOverload<>(&QWidget::update));
+    }
 }
 
 void NumberField::stepBy(int steps) {
@@ -1281,6 +1301,11 @@ void NumberField::paintEvent(QPaintEvent*) {
     if (!isEnabled()) p.setOpacity(0.45);
     const Palette& t = Theme::p();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    if (m_flush) {
+        const double wide = std::min<double>(width(), QFontMetricsF(m_spin->font()).horizontalAdvance(m_spin->text()));
+        if (m_focus || underMouse()) p.fillRect(QRectF(width() - wide, height() - 2, wide, 1), m_focus ? t.accent : t.text3);
+        return;
+    }
     if (m_valueOnly) {
         if (m_focus || underMouse()) roundRect(p, r, cornerFor(this, Corner::Field, 6), plainFill(t));
         return;
@@ -1334,6 +1359,11 @@ void ValueControl::setHeading(QWidget* heading) {
     g->addWidget(m_slider, 1, 0, 1, 2);
     setMaximumWidth(QWIDGETSIZE_MAX);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+}
+
+void ValueControl::setFlush() {
+    m_slider->setFlush();
+    m_field->setFlush();
 }
 
 int ValueControl::value() const { return m_field->value(); }

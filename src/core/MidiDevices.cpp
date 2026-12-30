@@ -564,6 +564,7 @@ void MidiDevices::releaseOwnerNow(quint64 owner) {
 void MidiDevices::releaseAll() {
     const QList<int> notes = m_sounding.keys();
     for (int n : notes) noteOff(n);
+    movePedal(false);
     m_speed.reset();
 }
 
@@ -574,6 +575,13 @@ void MidiDevices::setSpeed(const Velocity::Settings& s) {
     auto apply = [this, s, on] { m_speed.configure(s); if (!on) m_speed.reset(); speedVelocity = on; };
     if (PlaybackThread::instance().onThread()) apply();
     else PlaybackThread::instance().post(apply);
+}
+
+void MidiDevices::movePedal(bool down) {
+    if (!m_outOpen) { m_pedalDown = false; return; }
+    if (down == m_pedalDown) return;
+    m_pedalDown = down;
+    send(0xB0u | 64u << 8 | (down ? 127u : 0u) << 16);
 }
 
 void MidiDevices::endSustain() {

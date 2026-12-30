@@ -11,6 +11,7 @@ struct BackupInfo {
     int sheets = 0, collections = 0, themes = 0, sessions = 0;
     qint64 bytes = 0;
     bool valid = false;
+    bool everything = false;
     QString problem;
     bool automatic() const { return reason == QStringLiteral("Automatic"); }
 };
@@ -32,6 +33,7 @@ public:
     static BackupInfo inspect(const QString& path);
     QString create(const QString& reason, QString* error = nullptr);
     bool restore(const QString& path, QString* error = nullptr, QString* safetyBackup = nullptr);
+    static bool finishRestore();
     bool remove(const QString& path, QString* error = nullptr);
     bool maybeAutoBackup();
 

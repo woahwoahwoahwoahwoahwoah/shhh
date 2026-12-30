@@ -16,6 +16,7 @@
 #include "core/Humanizer.h"
 #include "core/OctaveMarks.h"
 #include "core/SheetStore.h"
+#include "core/humanize/Studio.h"
 #include "ui/Icons.h"
 #include "ui/SheetEditor.h"
 #include "ui/SyntaxColors.h"
@@ -1230,7 +1231,9 @@ void SheetsPage::setEditing(bool on) {
 bool SheetsPage::beginEdit() {
     if (m_editing) return true;
     if (!m_id.isEmpty() && !SheetStore::instance().claimEdit(m_id, this)) {
-        notifyInfo(QStringLiteral("“%1” is being edited in another window").arg(m_name->text()), "window");
+        const bool humanizing = SheetStore::instance().editor(m_id) == &Humanize::Studio::instance();
+        notifyInfo((humanizing ? QStringLiteral("shhh is humanizing “%1”. Try again in a moment") : QStringLiteral("“%1” is being edited in another window")).arg(m_name->text()),
+                   humanizing ? "wand" : "window");
         return false;
     }
     m_baseName = m_name->text();

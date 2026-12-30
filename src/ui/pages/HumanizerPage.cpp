@@ -616,9 +616,6 @@ struct HumanizerPage::Impl {
     QWidget* profileBar = nullptr;
     QWidget* buildNatural(bool automaticMode);
     QWidget* inactiveNote = nullptr;
-    QWidget* scope = nullptr;
-    IconView* scopeIcon = nullptr;
-    QLabel* scopeText = nullptr;
     QLabel* inactiveText = nullptr;
     bool inactiveDismissed = false;
     bool inactiveWas = false;
@@ -627,7 +624,9 @@ struct HumanizerPage::Impl {
     Dropdown* profiles = nullptr;
     Tag* profileTag = nullptr;
     QLabel* activeNote = nullptr;
+    QWidget* bars = nullptr;
     IconButton* menu = nullptr;
+    void saveAs();
     QVBoxLayout* content = nullptr;
     QVBoxLayout* side = nullptr;
     QWidget* modeHint = nullptr;
@@ -713,20 +712,6 @@ HumanizerPage::HumanizerPage(bool compact)
     tabs->add(d->naturalCard);
     body()->addWidget(tabs);
     if (compact) tabs->hide();
-    {
-        auto* scope = new QWidget;
-        d->scope = scope;
-        scope->setObjectName("configurationScope");
-        auto* sh = new QHBoxLayout(scope);
-        sh->setContentsMargins(4, 0, 4, 0);
-        sh->setSpacing(8);
-        d->scopeIcon = new IconView("keyboard", 14, "2");
-        sh->addWidget(d->scopeIcon);
-        d->scopeText = makeLabel("", 12, QFont::Medium, "2", true);
-        d->scopeText->setObjectName("configurationScopeText");
-        sh->addWidget(d->scopeText, 1);
-        body()->addWidget(scope);
-    }
     connect(d->manualCard, &QAbstractButton::clicked, this, [this] { showAutomatic(false); });
     connect(d->autoCard, &QAbstractButton::clicked, this, [this] { showAutomatic(true); });
     connect(d->naturalCard, &QAbstractButton::clicked, this, [this] { showNaturalMode(); });
@@ -760,9 +745,12 @@ HumanizerPage::HumanizerPage(bool compact)
     d->inactiveNote = inactive;
     body()->addWidget(inactive);
 
-    auto* bar = new Card(QMargins(16, 10, 10, 10), false, 0);
-    bar->setObjectName("profileBar");
-    auto* barRow = new ResponsiveRow(600, 10);
+    d->bars = new QWidget;
+    auto* bars = new QVBoxLayout(d->bars);
+    bars->setContentsMargins(0, 0, 0, 0);
+    bars->setSpacing(10);
+    auto* barRow = new ResponsiveRow(640, 10);
+    barRow->setObjectName("profileBar");
     auto* barLead = new QWidget;
     auto* bh = new QHBoxLayout(barLead);
     bh->setContentsMargins(0, 0, 0, 0);
@@ -789,29 +777,25 @@ HumanizerPage::HumanizerPage(bool compact)
     tail->setContentsMargins(0, 0, 0, 0);
     tail->setSpacing(10);
     d->activeNote = makeLabel("", 12, QFont::Normal, "3", true);
+    d->activeNote->setObjectName("profileNote");
     tail->addWidget(d->activeNote, 1);
-    d->menu = new IconButton("more", "Profile actions: new, duplicate, rename, import, export, delete", 32, 16);
+    auto* saveAs = new Button("Save as new profile", "save", Button::Secondary, true);
+    saveAs->setObjectName("profileSaveAs");
+    saveAs->setToolTip("Keeps the settings below as a profile of your own, with a name you choose");
+    connect(saveAs, &QAbstractButton::clicked, this, [this] { d->saveAs(); });
+    tail->addWidget(saveAs);
+    d->menu = new IconButton("more", "Profile actions: rename, reset, import, export, delete", 32, 16);
+    d->menu->setObjectName("profileMenu");
     connect(d->menu, &QAbstractButton::clicked, this, [this] {
         auto& hs = HumanizerStore::instance();
         const bool a = d->automatic;
         const QString id = a ? hs.activeAutoId() : hs.activeManualId();
         const bool builtin = a ? hs.findAuto(id)->builtin : hs.findManual(id)->builtin;
+        const bool changed = a ? hs.changedAuto(id) : hs.changedManual(id);
         const QString base = a ? hs.findAuto(id)->basedOn : hs.findManual(id)->basedOn;
         Menu m(this);
-        m.add("New profile", "plus", {}, [this, a] {
-            auto& s = HumanizerStore::instance();
-            const auto name = Library::askText(this, "New profile", "Name", a ? s.uniqueAutoName("My automatic") : s.uniqueManualName("My manual"), "Create");
-            if (!name || name->isEmpty()) return;
-            const QString nid = a ? s.duplicateAuto("auto-default", *name) : s.duplicateManual("manual-default", *name);
-            if (a) s.setActiveAuto(nid); else s.setActiveManual(nid);
-            toast("Profile created", "plus");
-        });
-        m.add("Duplicate", "copy", {}, [a, id] {
-            auto& s = HumanizerStore::instance();
-            const QString nid = a ? s.duplicateAuto(id) : s.duplicateManual(id);
-            if (a) s.setActiveAuto(nid); else s.setActiveManual(nid);
-            toast("Profile duplicated", "copy");
-        });
+        m.setObjectName("profileActions");
+        if (d->compact) m.add("Save as new profile…", "save", {}, [this] { d->saveAs(); });
         QAction* ren = m.add("Rename…", "pen", {}, [this, a, id] {
             auto& s = HumanizerStore::instance();
             const auto name = Library::askText(this, "Rename profile", "Name", a ? s.findAuto(id)->name : s.findManual(id)->name, "Rename");
@@ -819,7 +803,7 @@ HumanizerPage::HumanizerPage(bool compact)
             if (name && !(a ? s.renameAuto(id, *name, &err) : s.renameManual(id, *name, &err))) notifyError(err);
         });
         ren->setEnabled(!builtin);
-        if (!builtin && !base.isEmpty()) m.add("Reset to its defaults", "undo", {}, [a, id] {
+        if (changed || (!builtin && !base.isEmpty())) m.add("Reset to its defaults", "undo", {}, [a, id] {
             auto& s = HumanizerStore::instance();
             if (a ? s.resetAuto(id) : s.resetManual(id)) toast("Profile reset", "undo");
         });
@@ -862,14 +846,15 @@ HumanizerPage::HumanizerPage(bool compact)
     });
     tail->addWidget(d->menu);
     barRow->box()->addWidget(barTail, 1);
-    bar->body()->addWidget(barRow);
-    body()->addWidget(bar);
-    d->profileBar = bar;
+    bars->addWidget(barRow);
+    d->profileBar = barRow;
 
-    auto* hint = new Card(QMargins(16, 10, 10, 10), false, 0);
-    auto* hh = new QHBoxLayout;
+    auto* hint = new QWidget;
+    hint->setObjectName("configurationElsewhere");
+    auto* hh = new QHBoxLayout(hint);
+    hh->setContentsMargins(0, 0, 0, 0);
     hh->setSpacing(10);
-    hh->addWidget(new IconView("info", 15, "2"));
+    hh->addWidget(new IconView("info", 16, "2"));
     d->modeHintText = makeLabel("", 12, QFont::Normal, "2", true);
     hh->addWidget(d->modeHintText, 1);
     auto* useMode = new Button("Switch playback", "repeat", Button::Ghost, true);
@@ -880,9 +865,9 @@ HumanizerPage::HumanizerPage(bool compact)
         toast(QStringLiteral("Playback is now %1").arg(Preferences::modeName(mode)), "repeat");
     });
     hh->addWidget(useMode);
-    hint->body()->addLayout(hh);
     d->modeHint = hint;
-    body()->addWidget(hint);
+    bars->addWidget(hint);
+    body()->addWidget(d->bars);
     if (compact) d->buildQuick();
     d->hiddenNote = makeLabel("", 12, QFont::Normal, "3", true);
     body()->addWidget(d->hiddenNote);
@@ -1136,47 +1121,49 @@ ValueControl* HumanizerPage::Impl::value(int min, int max, int current, int def,
 
 void HumanizerPage::Impl::saveManual(const QString& what) {
     auto& hs = HumanizerStore::instance();
-    const bool wasBuiltin = hs.findManual(manual.id) && hs.findManual(manual.id)->builtin;
     saving = true;
-    const QString id = hs.saveManual(manual);
+    hs.changeManual(manual);
     saving = false;
-    manual = *hs.findManual(id);
+    manual = hs.manual();
     refreshBar();
-    if (wasBuiltin) notifyInfo(QStringLiteral("Saved in “%1”. Built-in profiles stay as they are").arg(manual.name), "save");
     Q_UNUSED(what);
 }
 
 void HumanizerPage::Impl::saveAuto(const QString& what) {
     auto& hs = HumanizerStore::instance();
-    const bool wasBuiltin = hs.findAuto(autoProfile.id) && hs.findAuto(autoProfile.id)->builtin;
     saving = true;
-    const QString id = hs.saveAuto(autoProfile);
+    hs.changeAuto(autoProfile);
     saving = false;
-    autoProfile = *hs.findAuto(id);
+    autoProfile = hs.automatic();
     refreshBar();
-    if (wasBuiltin) notifyInfo(QStringLiteral("Saved in “%1”. Built-in profiles stay as they are").arg(autoProfile.name), "save");
     Q_UNUSED(what);
+}
+
+void HumanizerPage::Impl::saveAs() {
+    auto& hs = HumanizerStore::instance();
+    const bool a = automatic, builtin = a ? hs.automatic().builtin : hs.manual().builtin;
+    const QString base = builtin ? (a ? QStringLiteral("My automatic") : QStringLiteral("My manual")) : a ? hs.automatic().name : hs.manual().name;
+    const auto name = Library::askText(q, "Save as new profile", "Name", a ? hs.uniqueAutoName(base) : hs.uniqueManualName(base), "Save");
+    if (!name || name->isEmpty()) return;
+    if (a) hs.saveAutoAs(*name);
+    else hs.saveManualAs(*name);
+    toast(QStringLiteral("Saved as “%1”").arg(a ? hs.automatic().name : hs.manual().name), "save");
 }
 
 void HumanizerPage::Impl::refreshBar() {
     const Autoplayer::Mode tabMode = natural ? Autoplayer::Mode::Natural : automatic ? Autoplayer::Mode::Automatic : Autoplayer::Mode::Manual;
     const Autoplayer::Mode playing = Autoplayer::instance().mode();
-    modeHint->setVisible(playing != tabMode && !compact);
+    modeHint->setVisible(playing != tabMode);
+    bars->setVisible(!compact && (playing != tabMode || !natural));
     if (compact) refreshQuick();
-    scope->setVisible(playing == tabMode && !compact);
     modeHintText->setText(QStringLiteral("These settings apply only to %1 playback. shhh is in %2 mode now.")
                               .arg(Preferences::modeName(tabMode), Preferences::modeName(playing)));
     if (natural) {
-        scopeIcon->setIcon("piano");
-        scopeText->setText(QStringLiteral("These settings apply only to Natural playback, where you play the sheet yourself and shhh follows along."));
         profileBar->hide();
         hiddenNote->hide();
         return;
     }
     profileBar->show();
-    scopeIcon->setIcon(automatic ? "play" : "keyboard");
-    scopeText->setText(automatic ? QStringLiteral("These settings apply only to Automatic playback, where shhh plays the sheet on its own.")
-                                 : QStringLiteral("These settings apply only to Manual playback, where each press of the trigger key plays the next note."));
     auto& hs = HumanizerStore::instance();
     QStringList names;
     profileIds.clear();
@@ -1186,10 +1173,11 @@ void HumanizerPage::Impl::refreshBar() {
     else for (const auto& p : hs.manualProfiles()) { profileIds << p.id; names << p.name; if (p.id == active) current = p.name; }
     profiles->setOptions(names, current);
     const bool builtin = automatic ? hs.findAuto(active)->builtin : hs.findManual(active)->builtin;
-    profileTag->setText(builtin ? QStringLiteral("Built in") : QStringLiteral("Your profile"));
-    profileTag->setTone(builtin ? Tag::Neutral : Tag::Accent);
-    activeNote->setText(builtin ? QStringLiteral("Changing a setting saves your own copy. The built-in one stays as it is.")
-                                : QStringLiteral("Changes save into this profile as you make them."));
+    const bool changed = automatic ? hs.changedAuto(active) : hs.changedManual(active);
+    profileTag->setText(changed ? QStringLiteral("Changed") : builtin ? QStringLiteral("Built in") : QStringLiteral("Your profile"));
+    profileTag->setTone(builtin && !changed ? Tag::Neutral : Tag::Accent);
+    activeNote->setText(changed ? QStringLiteral("Your changes stay until you reset them.")
+                        : builtin ? QString() : QStringLiteral("Changes are saved here as you make them."));
     const int hidden = automatic ? autoProfile.advancedCount() : manual.advancedCount();
     const bool basic = detail() == Preferences::DetailLevel::Basic && !compact;
     hiddenNote->setVisible(basic && hidden > 0);
@@ -1398,7 +1386,7 @@ void HumanizerPage::Impl::velocityPanel() {
 }
 
 void HumanizerPage::Impl::presetsPanel() {
-    auto* p = new ::Panel("faders", "Presets", "Built-in starting points. Pick one. Change any setting afterwards and it becomes your own copy.");
+    auto* p = new ::Panel("faders", "Presets", "Built-in starting points. Pick one and change what you like.");
     p->setObjectName("panel-presets");
     p->setAiry();
     p->setExpanded(!folded("presets"), false);

@@ -169,18 +169,37 @@ QVector<Topic> topics() {
                         "speed counts), <b>Response speed</b> (how fast the velocity follows), <b>Smoothing</b> (how many notes the "
                         "speed is measured over) and <b>Reset to defaults</b>. A chord's keys share one velocity, and it follows a "
                         "change of speed as quickly as Response speed says.</p>")},
+        {play, QStringLiteral("Smart Humanization"),
+         QStringLiteral("<p>Makes the loaded sheet sound as if a person played it. Press <b>Start Humanization</b> on its page, or <b>Start</b> in "
+                        "Session › Playing › Humanization. Playing stops, shhh works for a moment, and the sheet is replaced by the humanized one. "
+                        "Its notes stay the same, only how they're played changes.</p><ul>"
+                        "<li><b>Pedal</b>: an AI pianist presses and lifts the pedal. To hear it, turn on Sustain in Session › Sound and leave it on Pedal.</li>"
+                        "<li><b>Velocity</b>: the same AI decides how loud each note is. Velocity is only heard on a MIDI output, because key presses are always equally loud.</li>"
+                        "<li><b>MIDI Randomization</b>: <b>Drift</b> lets the music slowly run ahead and fall behind, <b>Starts</b> plays each note a little early or late, "
+                        "<b>Durations</b> makes notes a little shorter or longer.</li></ul>"
+                        "<p>Each part has its own switch, and a part that is off leaves the sheet as it is. <b>Basic</b>, <b>Advanced</b> and <b>Expert</b> only "
+                        "decide how many settings you see. The picture shows the notes, the velocity and the pedal of the original, of the humanized sheet, or both on top "
+                        "of each other. Click a note to read what changed.</p>"
+                        "<p>The original is kept inside the sheet. <b>Back to the original</b> brings it back exactly, and starting again always begins from it, so nothing "
+                        "is humanized twice. The same settings give the same result. The round arrow beside MIDI Randomization gives you other random values.</p>"
+                        "<p><b>Humanize every sheet</b>, off by default, humanizes each sheet as soon as you load it. Press Start in the Autoplayer meanwhile and it begins "
+                        "when the sheet is ready. A piece a person really played stays as it is. A sheet you set back to its original stays that way until you press Start Humanization. "
+                        "After you change a setting, press Start Humanization to use it for the sheet that is loaded.</p>"
+                        "<p>A <b>config</b> keeps all settings of the page under a name. <b>Save</b> makes one, the list loads it again, and its ⋯ menu renames, deletes, exports and "
+                        "imports configs. You also find them in the Session box and in the compact window.</p>")},
         {session, QStringLiteral("Simulate Sustain"),
          QStringLiteral("<p>Session › Sound › <b>Sustain</b> makes notes ring on after their keys come up, like a held piano pedal. "
-                        "Choose how in the list beside the switch:</p><p><b>Pedal</b> (the default) holds your game's pedal key, Space unless you choose "
-                        "another, while the music needs it. It lifts for a moment at each chord so chords don't blur, and after the "
-                        "<b>cutoff</b> of silence. <b>Always</b> holds the pedal key from the first note to the end. "
-                        "<b>Toggle</b> is for games where one press of the pedal key turns sustain on and the next one turns it off: shhh presses it "
-                        "once at the first note, and once more when playing pauses, stops or ends. Have sustain off in the game when you start.</p><p>"
+                        "Choose how in the list beside the switch:</p><p><b>Pedal</b> (the default) follows the pedal in the sheet, on your game's pedal key, Space "
+                        "unless you choose another. Sheets from MIDI files, MuseScore, MusicXML and recordings have one if the file did, and Smart Humanization "
+                        "can add one. For a sheet without a pedal, shhh holds the key while the music rings and lifts it for a moment at each chord so chords "
+                        "don't blur. After the <b>cutoff</b> of silence the pedal comes up. <b>Always</b> holds the pedal key from the first note to the end. "
+                        "<b>Toggle</b> is for games where one press of the pedal key turns sustain on and the next one turns it off. It follows the same pedal "
+                        "as Pedal does, and shhh presses the key once each time the pedal goes down or comes up. Have sustain off in the game when you start.</p><p>"
                         "<b>Inverted</b>, beside the "
                         "pedal key, holds the key while the pedal is up instead, for games that sustain unless it's down.</p><p>The key "
                         "is really held down in your game, and pressed again when you come back to the game after switching windows. "
                         "Pausing, stopping, the sheet ending or another sheet loading lets it go. With a MIDI output connected, notes "
-                        "ring on there instead and no key is pressed. In Natural Mode you play the notes, so only Always and Toggle apply.</p>")},
+                        "ring on there instead and no key is pressed. In Natural Mode you play the notes, so only Always applies.</p>")},
         {session, QStringLiteral("88 Keys"),
          QStringLiteral("<p>A game has 61 keys, a piano 88. With <b>88 Keys</b> (Session › Playing) on, the MIDI output plays a sheet imported from a MIDI "
                         "file at its own pitch: the notes that were moved by octaves to fit the 61 keys sound where they were "
@@ -273,14 +292,15 @@ QVector<Topic> topics() {
                         "they're back as they were. Nothing is imported again, and nothing of the sheet is lost.</p>")},
         {sheets, QStringLiteral("Saving, versions and recovery"),
          QStringLiteral("<p>Every saved change keeps a version of the sheet to go back to. Unsaved edits left by a run that didn't "
-                        "close normally are offered back the next time. <b>Settings › Backups</b> saves and restores everything.</p>")},
+                        "close normally are offered back the next time. <b>Settings › Backups</b> saves your sheets, settings and profiles in one file and restores them, also on another PC. Recordings and transcriptions "
+                        "aren't in it.</p>")},
 
         {transcribe, QStringLiteral("The five tools"),
          QStringLiteral("<ul><li><b>MIDI Importer</b>: MIDI files into sheets</li><li><b>LibreScore</b>: MuseScore and MusicXML "
                         "scores into sheets</li><li><b>PDF Transcriber</b>: printed music, digital "
                         "or scanned</li><li><b>Audio Reader</b>: recordings and the sound of videos</li><li><b>Synthesia Video "
-                        "Reader</b>: videos of a keyboard lighting up</li></ul><p>Everything happens on this PC. Nothing is sent "
-                        "anywhere.</p>")},
+                        "Reader</b>: videos of a keyboard lighting up</li></ul><p>Everything is read on this PC. None of your files "
+                        "are sent anywhere.</p>")},
         {transcribe, QStringLiteral("LibreScore"),
          QStringLiteral("<p>Paste a MuseScore score link and select <b>Import</b>. The LibreScore CLI and its runtime ship with shhh. "
                         "shhh asks before it opens a browser to read the score. Without your permission nothing is read. "
@@ -298,6 +318,15 @@ QVector<Topic> topics() {
                         "are drawn over the waveform to check against the recording: play both together, correct what's off, then "
                         "<b>Load</b>.</p><p>No file? <b>Listen to this PC</b>, on the same page, writes down the piano music your PC "
                         "is playing. It is the Listening floater, started from here.</p>")},
+        {transcribe, QStringLiteral("YouTube links"),
+         QStringLiteral("<p>Paste the link of a YouTube video into the <b>Audio Reader</b> to read its sound, or into the <b>Synthesia Video "
+                        "Reader</b> to read the keys it shows. shhh downloads what it needs and goes on as with a file. No browser opens. "
+                        "Use it for videos you are allowed to download: your own, ones with an open license, or ones whose owner agreed.</p>"
+                        "<p>The sound stays with the reading until you delete that. A video takes more room, so it goes when you close the "
+                        "reading, and <b>Get the video again</b> brings it back.</p>"
+                        "<p>shhh doesn't sign in to YouTube. Private videos, videos for members and videos that ask for your age can't be "
+                        "read. If YouTube refuses a download, try again a little later. <b>Show details</b> has the messages of the download. "
+                        "A newer yt-dlp, the part that gets the videos, may help too: <b>Settings › Application › Updates</b> looks for one.</p>")},
         {transcribe, QStringLiteral("PDF Transcriber"),
          QStringLiteral("<p>Reads printed piano music from a PDF, digital or scanned, with Audiveris (open-source music recognition, "
                         "run on this PC). The page is shown beside what was read, unsure notes marked. Correct them, then "
@@ -305,7 +334,7 @@ QVector<Topic> topics() {
         {transcribe, QStringLiteral("Synthesia Video Reader"),
          QStringLiteral("<p>Reads a video of a keyboard lighting up. Its keyboard is found by itself (or set by hand), every key is "
                         "followed from lit to dark, and its sound can be listened to as well. Check the notes beside the video, then "
-                        "<b>Load</b>.</p>")},
+                        "<b>Load</b>.</p><p>Drop a video on the page, or paste a YouTube link.</p>")},
         {transcribe, QStringLiteral("Checking and loading"),
          QStringLiteral("<p>What was read is shown beside the source (the page, the recording, the video) with the notes it's "
                         "unsure of marked. Correct, add or delete notes, then <b>Load</b> makes it a shhh sheet, through the same "
@@ -357,8 +386,8 @@ QVector<Topic> topics() {
          QStringLiteral("<p>The <b>compact</b> button in the top bar, Compact window in the Control Panel or the tray, or Ctrl+Shift+M "
                         "swaps shhh's window for a small one of its own with five tabs. <b>Play</b> has Import MIDI, the Viewer and Session floaters, "
                         "a sheet picker, the sheet and its notes, the playback controls, the mode and speed, then sustain, No Doubles, 88 Keys, "
-                        "transpose, octave, Smart Transpose, the MIDI tracks, velocity and MIDI devices. <b>Library</b> is the whole "
-                        "Sheet Library. <b>Config</b> is Note Configuration for the mode you play in. <b>Transcribe</b> reads a recording and writes the sheet in front of you as it listens. <b>Load</b> plays it. <b>Settings</b> has the hotkeys, "
+                        "transpose, octave, Smart Transpose, Smart Humanization, the MIDI tracks, velocity and MIDI devices. <b>Library</b> is the whole "
+                        "Sheet Library. <b>Config</b> is Note Configuration for the mode you play in. <b>Transcribe</b> reads a recording or a YouTube link and writes the sheet in front of you as it listens. <b>Load</b> plays it. <b>Settings</b> has the hotkeys, "
                         "System-wide, the target window and Auto Resume.</p>"
                         "<p>It's the same shhh: a change in one window shows in the other, and switching tabs never stops anything. "
                         "It stays on top of other windows (the pin turns that off) but always under your floaters. It never takes the keyboard "
@@ -381,7 +410,8 @@ QVector<Topic> topics() {
          QStringLiteral("<p>Each mode has its own profiles: delays and patterns (<b>40;60;80</b>, <b>30-50</b>), chord spread, run "
                         "spacing, variation and its intensity, rules, a timing curve, sections with profiles of their own, and "
                         "humanization (now and then a missed note, a hesitation). Basic, Advanced and Expert show more or fewer of "
-                        "them. What's hidden keeps working.</p>")},
+                        "them. What's hidden keeps working.</p><p>What you change in a built-in profile stays there until you choose <b>Reset to its defaults</b> in the ⋯ menu. "
+                        "<b>Save as new profile</b>, beside that menu, keeps your settings as a profile of their own.</p>")},
         {advanced, QStringLiteral("MIDI input and output"),
          QStringLiteral("<p>One set of MIDI devices for all of shhh (Session › MIDI, Settings › Session). The output hears every note "
                         "shhh plays (held as long as its key, struck again with a restrike, with its velocity, sustained), and every "
@@ -423,8 +453,8 @@ QVector<Topic> topics() {
                         "<b>Restart and install</b> puts it in place and opens shhh again. You can also leave it for the next time shhh "
                         "starts. Your sheets, settings and themes aren't part of the update and stay as they are.</p><p>If the new version "
                         "doesn't open, the one you had is put back by itself.</p><p><b>Settings › Application › Updates</b> has a check at any time, "
-                        "turns the asking off, or lets shhh <b>install updates by itself</b>. <b>Skip this version</b> stops the offer until the "
-                        "next release.</p>")},
+                        "and two switches. With <b>Install updates by itself</b>, shhh gets a new version in the background and puts it in place the next time it starts. "
+                        "<b>Check for updates</b> turns the asking off. <b>Skip this version</b> stops the offer until the next release.</p>")},
     };
 }
 
@@ -447,6 +477,30 @@ QVector<Topic> search(const QString& query) {
 
 QVector<Release> changelog() {
     return {
+        {QStringLiteral("0.9.2"), QStringLiteral("Smart Humanization makes a sheet sound as if a person played it, both readers take YouTube links, and the pedal in your files is played"),
+         {QStringLiteral("Smart Humanization, a new page under Play, makes a sheet sound as if a person played it. An AI pianist presses the pedal and decides how loud each note is, and small random changes loosen the timing. Each part has its own switch. Everything happens on your PC, and nothing has to be installed"),
+          QStringLiteral("The page shows the notes, the velocity and the pedal of the original, of the humanized sheet, or both on top of each other. Click a note to read what changed"),
+          QStringLiteral("Basic shows the few settings that matter most, Advanced and Expert show the rest. Switching between them never changes a setting"),
+          QStringLiteral("The original stays inside the sheet. Back to the original brings it back exactly, and starting again always begins from it"),
+          QStringLiteral("Humanize every sheet, a switch beside Start Humanization, in the Session box and in the compact window, does it by itself as soon as you load a sheet. Pieces a person really played stay as they are, and so does a sheet you set back to its original"),
+          QStringLiteral("Humanization, in the Session box under Playing, shows what the loaded sheet has and starts it from there"),
+          QStringLiteral("The Audio Reader and the Synthesia Video Reader take YouTube links. Paste one, and shhh downloads the sound of the video, or the video itself, and reads it like a file. No browser opens, and nothing has to be installed"),
+          QStringLiteral("Humanization configs keep all settings of Smart Humanization under a name. Save as many as you like, load one from the list, or share one as a file"),
+          QStringLiteral("The compact window has Smart Humanization under Play, with the basic settings and your saved configs, and it takes YouTube links under Transcribe")},
+         {QStringLiteral("Sustain follows the pedal in the sheet. The pedal in MIDI, MuseScore and MusicXML files and in recordings is kept when you import them, and Pedal mode plays it on your pedal key or on the MIDI output. A sheet without a pedal still gets one from shhh. Import older sheets again to get their pedal"),
+          QStringLiteral("Toggle, the sustain mode for games where one press of the pedal key turns sustain on and the next press turns it off, now follows the music just like Pedal. shhh presses the key once each time the pedal goes down or comes up"),
+          QStringLiteral("Note Configuration only makes a new profile when you press Save as new profile, beside the ⋯ menu. What you change in a built-in profile stays there until you reset it"),
+          QStringLiteral("Export as MIDI writes the pedal and the velocity of every key"),
+          QStringLiteral("Install updates by itself is on from the start in a new shhh. You can turn it off in Settings › Application › Updates")},
+         {QStringLiteral("The Session floater is easier to read. The dark bars and most of the lines are gone, the name of the sheet is in its title bar, and a wide one puts its settings into two columns"),
+          QStringLiteral("Fewer boxes. The profile in Note Configuration has none, and neither does the progress of a download or a reading in the Audio Reader, the Synthesia Video Reader and the PDF Transcriber"),
+          QStringLiteral("Note Configuration only says which playback its settings are for when you play in another mode")},
+         {QStringLiteral("Backups include your Note Configuration profiles, presets, layouts, the bookmarks and note settings of each sheet, and the favorites in the Sheet Library. Before, they were missing after restoring. Make a new backup to have them in it"),
+          QStringLiteral("Restoring a backup on another PC could look for the sheets in a folder that only the old PC had"),
+          QStringLiteral("Export as MIDI wrote one velocity for all keys of a chord")},
+         {QStringLiteral("The AI pianist runs inside shhh itself and needs about a second for most sheets. Its files are in the humanization folder inside app"),
+          QStringLiteral("YouTube links use yt-dlp and FFmpeg, which come with shhh in the youtube folder inside app. When YouTube changes something, shhh can get a newer yt-dlp, from the settings or right where a download failed"),
+          QStringLiteral("shhh credits Machine Pianist by ArthurlotLi and MIDI Humanizer by vincerubinetti, whose work this is built on, in About")}},
         {QStringLiteral("0.8.3"), QStringLiteral("Three looks for the Piano Visualizer, a Listening floater that hears more, and a calmer Autoplayer page"),
          {QStringLiteral("The Piano Visualizer comes in three styles. Matching Colors lights up every key in the color of its note, Night has dark keys, glowing notes and a few sparks, and Letters on Notes writes the key to press on every note, so you can read ahead"),
           QStringLiteral("Look, at the top right of the Piano Visualizer, has everything about a style in one box: the notes, the letters, the lights and the keys. Each style keeps its own settings, and Reset to Defaults only resets the one you're on"),
