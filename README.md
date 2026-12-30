@@ -8,8 +8,8 @@
 # SHHH
 
 **A feature-rich universal piano autoplayer for Roblox and other piano games on Windows 10/11, written in C++.**<br>
-Includes an AI trained on real pianists gives your sheets their pedal, their loud and soft notes and a living sense of time.<br>
-Includes a powerful playback engine that plays in Roblox and other piano games<br>
+Includes an AI trained on real pianists gives your sheets their pedal, their loud and soft notes and a living sense of time.
+Includes a powerful playback engine that plays in Roblox and other piano games
 and writes new sheets from MIDI files, scores, recordings and videos.
 
 [![Version 0.9.2](https://img.shields.io/badge/version-0.9.2-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
