@@ -32,11 +32,11 @@ and writes new sheets from MIDI files, scores, recordings and videos.
   <br><sub>Left, the Autoplayer. Right, shhh's floaters on top of a piano game.</sub>
 </p>
 
-## Playback that sounds like a pianist
+## AI Smart Humanization playback
 
-A virtual piano sheet only says which notes to play. It doesn't say how loud each one is, when the pedal goes down or where a pianist takes a little time. Play only what is written, and you hear a machine.
+Smart Humanization analyzes MIDI data to generate realistic velocity and sustain pedal timing, simulates a real player by adding timing variations, note articulation, chord rolling, tempo sway, hand drift. 
 
-**Smart Humanization adds what the sheet leaves out.** An AI pianist reads the whole piece, forwards and backwards, and decides how a person would play it. This is the most expressive and most human playback shhh has ever had, and it's what sets it apart from an autoplayer that only presses keys in time.
+An AI trained on real performances presses the pedal and gives every note its own velocity for MIDI output.
 
 <img src="docs/screenshots/smart-humanization.webp" alt="The Smart Humanization page with Chopin's Waltz in A minor: the humanized notes over the original ones, with velocity and pedal below, and the settings on the right" width="100%">
 
