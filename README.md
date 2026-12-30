@@ -7,8 +7,8 @@
 
 # SHHH
 
-**The virtual piano autoplayer for Windows that plays like a pianist.**<br>
-An AI trained on real pianists gives your sheets their pedal, their loud and soft notes and a living sense of time.<br>
+**A feature-rich universal piano autoplayer for Roblox and other piano games on Windows 10/11, written in C++.**<br>
+Includes an AI trained on real pianists gives your sheets their pedal, their loud and soft notes and a living sense of time.<br>
 shhh plays in Roblox and other piano games, follows you when you play yourself,<br>
 and writes new sheets from MIDI files, scores, recordings and videos.
 
