@@ -345,7 +345,6 @@ Recording Recorder::stop() {
     m_open.clear();
     m_ownDown.clear();
     KeyListener::instance().keepInstalled(QStringLiteral("recorder"), false);
-    if (!Autoplayer::instance().needsKeyListener()) KeyListener::instance().uninstall();
     setState(State::Idle);
     return out;
 }

@@ -33,7 +33,7 @@ The game is in front and shhh is behind it, in the tray, in a compact window or 
 - Windows 10 and 11, 64-bit. No Mac, Linux or phone version.
 - Sends ordinary keyboard input. No injection and no reading of a game's memory.
 - Three modes: Automatic, Manual, Natural.
-- Current version 0.9.3, published as a zip on GitHub Releases. 0.8.0 to 0.9.2 updated themselves. Since 0.9.3 people download new versions by hand, until shhh is signed.
+- Current version 0.8.3, published as a zip on GitHub Releases. Since 0.8.0, shhh updates itself.
 - License GPL-3.0. Included programs keep their own licenses.
 - Real names and terms: Autoplayer, Visual Viewer, Note Configuration, Sheet Library, Session box, floaters, playback profile, Note Assist.
 - shhh is not associated with Roblox or any other game.

@@ -20,7 +20,7 @@ Two things are optional:
 ## Download and start
 
 1. Get the latest `shhh-…-windows-x64.zip` from the [releases on GitHub](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest).
-2. Unpack it into a folder of your own, for example in Documents.
+2. Unpack it into a folder of your own, for example in Documents. Avoid `Program Files`, because Windows protects that folder and shhh could not update itself there.
 3. Open the folder and start `shhh.exe`. The `app` folder beside it has the files shhh needs, so keep the two together.
 
 Unpack the zip completely before you start shhh. Started from inside the zip, it can't find the files it needs.
@@ -32,7 +32,7 @@ The program is not signed with a paid certificate, so Windows may say that it pr
 You can check that the download is the original one. GitHub shows a SHA-256 checksum beside every file of a release. Compare it with the one of your file:
 
 ```powershell
-Get-FileHash .\shhh-0.9.3-windows-x64.zip
+Get-FileHash .\shhh-0.9.25-windows-x64.zip
 ```
 
 ## The first start
@@ -43,7 +43,7 @@ After that, the About window opens. **How to Use** in it is a guide you can sear
 
 ## Updating
 
-shhh tells you when there is a new version. Download the new zip, unpack it and use the new folder. Your sheets and settings are kept, because they are stored somewhere else. [Updates](updates.md) goes through it step by step.
+From version 0.8.0 on, shhh updates itself. [Updates](updates.md) explains how. If you use 0.7.2 or an older version, download the new zip once by hand, unpack it and use the new folder. Your sheets and settings are kept, because they are stored somewhere else.
 
 ## Where your data is
 

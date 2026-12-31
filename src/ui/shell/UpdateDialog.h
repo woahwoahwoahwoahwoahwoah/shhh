@@ -2,7 +2,6 @@
 #include "ui/components/Controls.h"
 
 #include <QDialog>
-#include <functional>
 
 class QTextBrowser;
 namespace TranscribeUi { class ProgressLine; }
@@ -14,7 +13,6 @@ public:
     static void showFor(QWidget* parent);
     static QString summary();
     static QString action();
-    static std::function<void(const QString& url)> visit;
 private:
     void refresh();
     QLabel* m_title;

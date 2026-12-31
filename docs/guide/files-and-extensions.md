@@ -22,7 +22,7 @@ Everything you make is in `%LOCALAPPDATA%\shhh`. The Control Panel opens this fo
 | `backups\`, `recovery\` | Backups, and unsaved text after a crash |
 | `extensions\` | Extensions |
 | `listening.json` | How the last 20 takes of the Listening floater went, for finding out why notes are missing. No sound and no notes are in it |
-| `updates\` | GitHub's last answer about new versions |
+| `updates\` | A download that is still going on |
 
 You can keep your sheets in another folder. Choose it in Settings › Application › Sheets folder. shhh offers to move them there, checks the copies and only then removes the old ones.
 

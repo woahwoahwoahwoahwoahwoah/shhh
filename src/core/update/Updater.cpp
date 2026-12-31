@@ -17,8 +17,6 @@ constexpr qint64 kSpeedOver = 10000, kSpeedAfter = 2500;
 QString whole(qint64 bytes) { return QString::number(std::max<qint64>(0, bytes / 1000000)); }
 }
 
-const Installer* Updater::installer = nullptr;
-
 Updater& Updater::instance() {
     static Updater u;
     return u;
@@ -27,7 +25,7 @@ Updater& Updater::instance() {
 Updater::Updater() : folder(QCoreApplication::applicationDirPath()) {
     if (qApp) connect(qApp, &QCoreApplication::aboutToQuit, this, &Updater::stop);
     connect(&m_hourly, &QTimer::timeout, this, [this] { if (Preferences::instance().checkUpdates()) look(Updates::Ask::WhenDue); });
-    if (const Plan plan = Plan::read(folder); installer && plan.stage == Plan::Stage::Ready && Updates::compareVersions(plan.to, QStringLiteral(SHHH_VERSION)) > 0) {
+    if (const Plan plan = Plan::read(folder); plan.stage == Plan::Stage::Ready && Updates::compareVersions(plan.to, QStringLiteral(SHHH_VERSION)) > 0) {
         m_release.version = plan.to;
         m_release.tag = QLatin1Char('v') + plan.to;
         m_release.name = QStringLiteral("shhh ") + plan.to;
@@ -55,14 +53,14 @@ void Updater::set(State s) {
 
 bool Updater::able(QString* why) {
     QString reason;
-    const bool ok = installer && installer->able(folder, &reason);
+    const bool ok = canUpdate(folder, &reason);
     if (why) *why = reason;
     return ok;
 }
 
 void Updater::watch() {
     m_hourly.start(kHour);
-    if (Preferences::instance().checkUpdates()) look(Updates::Ask::AtLaunch);
+    if (Preferences::instance().checkUpdates()) look(Updates::Ask::WhenDue);
 }
 
 void Updater::look(Updates::Ask how) {
@@ -94,7 +92,7 @@ void Updater::take(const Updates::Result& r) {
                 m_state = State::Available;
             }
             if (!told) emit found();
-            const bool byItself = installer && !again && prefs.installUpdates() && m_release.asset.valid() && Paths::settings().value("updates/failed").toString() != m_release.version;
+            const bool byItself = !again && prefs.installUpdates() && m_release.asset.valid() && Paths::settings().value("updates/failed").toString() != m_release.version;
             if (beginNext || (byItself && able())) begin();
         }
     } else if (r.kind == Updates::Result::Current && m_state == State::Available) {
@@ -149,7 +147,7 @@ void Updater::moved(State during, qint64 done, qint64 all) {
 }
 
 void Updater::begin() {
-    if (!installer || busy() || m_state == State::Ready) return;
+    if (busy() || m_state == State::Ready) return;
     QString why;
     if (!m_release.asset.valid()) why = QStringLiteral("This release has no download shhh can check, so it can't install it by itself");
     else able(&why);
@@ -182,7 +180,7 @@ void Updater::begin() {
         bool ok = download(release.asset, zip, cancel, tell(State::Downloading), &error);
         if (ok) {
             Plan plan;
-            ok = installer->unpack(zip, release.version, install, cancel, tell(State::Unpacking), &plan, &error);
+            ok = unpack(zip, release.version, install, cancel, tell(State::Unpacking), &plan, &error);
             if (ok || !cancel.cancelled()) forgetDownload(zip);
         }
         QMetaObject::invokeMethod(this, [this, ok, error] { finished(ok, error); }, Qt::QueuedConnection);

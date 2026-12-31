@@ -123,7 +123,11 @@ static void section(const char* name) { std::printf("[%s]\n", name); }
 
 static bool hookIdle() {
     const KeyListener& kl = KeyListener::instance();
-    return !kl.installed() || kl.keptOnlyFor(QStringLiteral("start"));
+    return !kl.installed() || kl.insteadOfHotkeys();
+}
+static bool hearsKey(quint32 vk) {
+    const KeyListener& kl = KeyListener::instance();
+    return kl.installed() || kl.hotkeys().contains(vk);
 }
 
 static void wait(int ms) {
@@ -2288,7 +2292,7 @@ static void testPlayback() {
 
     CHECK(prefs.targetMode() == Preferences::TargetMode::SystemWide && prefs.targetExe().isEmpty());
     CHECK(ap.start(&err));
-    CHECK(ap.active() && KeyListener::instance().installed());
+    CHECK(ap.active() && hearsKey(VK_OEM_PLUS) && hookIdle());
     tap(VK_OEM_PLUS, 20);
     CHECK_EQ(ap.position(), 1);
     CHECK_EQ(target.toPlainText(), QString("a"));
@@ -2335,7 +2339,7 @@ static void testPlayback() {
     CHECK(hookIdle());
 
     {
-        CHECK(prefs.keys(A::Start) == QList<quint32>{0x70} && KeyListener::instance().installed() && KeyListener::instance().keeps("start"));
+        CHECK(prefs.keys(A::Start) == QList<quint32>{0x70} && KeyListener::instance().hotkeys() == QList<quint32>{0x70} && hookIdle());
         QStringList notices;
         auto conn = QObject::connect(&ap, &Autoplayer::notice, [&](const QString& n) { notices << n; });
         target.clear();
@@ -2371,11 +2375,11 @@ static void testPlayback() {
         CHECK(ap.active());
         ap.stop();
         CHECK(prefs.removeKey(A::Start, 0).isEmpty() && prefs.keys(A::Start).isEmpty());
-        CHECK(!KeyListener::instance().keeps("start"));
+        CHECK(KeyListener::instance().hotkeys().isEmpty());
         tap(VK_F2);
         CHECK(!ap.inSession());
         CHECK(prefs.addKey(A::Start, 0x70).isEmpty());
-        CHECK(KeyListener::instance().keeps("start"));
+        CHECK(KeyListener::instance().hotkeys() == QList<quint32>{0x70});
         ap.unload();
         notices.clear();
         wait(300);
@@ -2416,7 +2420,7 @@ static void testPlayback() {
         sendVk(VK_OEM_PLUS, false);
         wait(250);
         CHECK(ap.state() == Autoplayer::State::Finished);
-        CHECK(KeySender::instance().keysDown() == 1 && KeyListener::instance().installed() && ap.notesHeld() == 1);
+        CHECK(KeySender::instance().keysDown() == 1 && ap.notesHeld() == 1);
         sendVk(VK_OEM_PLUS, true);
         wait(80);
         CHECK(KeySender::instance().keysDown() == 0 && hookIdle() && ap.notesHeld() == 0);
@@ -2500,10 +2504,10 @@ static void testPlayback() {
     CHECK(ap.start(&err));
     tap(VK_OEM_PLUS);
     ap.pause();
-    CHECK(ap.paused() && KeyListener::instance().installed() && ap.position() == 1);
+    CHECK(ap.paused() && hearsKey(prefs.keys(A::Pause).value(0)) && ap.position() == 1);
     tap(VK_OEM_PLUS);
     CHECK_EQ(target.toPlainText(), QString("a="));
-    CHECK(ap.resume(&err) && ap.active() && KeyListener::instance().installed());
+    CHECK(ap.resume(&err) && ap.active() && hearsKey(VK_OEM_PLUS));
     tap(VK_OEM_PLUS);
     CHECK_EQ(target.toPlainText(), QString("a=sd"));
     CHECK(ap.seek(4));
@@ -2608,7 +2612,7 @@ static void testPlayback() {
     CHECK(ap.position() == 1 && target.toPlainText().isEmpty());
     prefs.setPreviousPlays(true);
     tap(VK_OEM_5);
-    CHECK(ap.paused() && KeyListener::instance().installed());
+    CHECK(ap.paused() && hearsKey(prefs.keys(A::Pause).value(0)));
     tap(VK_OEM_PLUS);
     CHECK_EQ(target.toPlainText(), QString("="));
     tap(VK_OEM_5);
@@ -7119,6 +7123,21 @@ int main(int argc, char* argv[]) {
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("playback")) {
+        while (Preferences::instance().keys(Preferences::Action::Trigger).size() > 1) Preferences::instance().removeKey(Preferences::Action::Trigger, 1);
+        testPlayback();
+        testNatural();
+        testKeysHeard();
+        Autoplayer::instance().stop();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("startkey")) {
+        testStartKey();
+        testKeysHeard();
+        std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("samples")) {
         if (qEnvironmentVariable("SHHH_SAMPLES_ONLY") != QLatin1String("pdf")) testSamplesAudio(tmp.path());
         if (qEnvironmentVariable("SHHH_SAMPLES_ONLY") != QLatin1String("audio")) testSamplesPdf(tmp.path());
@@ -7174,7 +7193,6 @@ int main(int argc, char* argv[]) {
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("updater")) {
         testUpdateFiles();
         testUpdateWindow();
-        testUpdatePage();
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -7382,9 +7400,9 @@ int main(int argc, char* argv[]) {
     testUpdate(tmp.path());
     testUpdateFiles();
     testUpdateWindow();
-    testUpdatePage();
     testReaders(tmp.path());
     testMidiFeatures();
+    testKeysHeard();
     testHumanize();
     testRelease(tmp.path());
     testV070(tmp.path());

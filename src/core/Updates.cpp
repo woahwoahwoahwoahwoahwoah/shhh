@@ -162,11 +162,8 @@ void check(QObject* context, const std::function<void(const Result&)>& done, Ask
             return;
         }
     }
-    auto* thread = QThread::create([there, done, current, how] {
-        Result result = ask(current);
-        if (how == Ask::AtLaunch && result.kind == Result::Failed) {
-            if (const Answer kept = keptAnswer(); fresh(kept)) result = interpret(200, kept.body, current);
-        }
+    auto* thread = QThread::create([there, done, current] {
+        const Result result = ask(current);
         QMetaObject::invokeMethod(qApp, [there, done, result] { if (there) done(result); }, Qt::QueuedConnection);
     });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);

@@ -506,17 +506,15 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
         });
         group->add(new SettingRow("Check for updates",
                                   "Asks GitHub for a newer release when shhh starts, and again every few hours while it runs. shhh tells you when there is one.", check));
-        Toggle* install = nullptr;
-        if (Updater::installs()) {
-            install = new Toggle(prefs.installUpdates());
-            install->setObjectName("installUpdates");
-            connect(install, &QAbstractButton::toggled, this, [](bool on) {
-                Preferences::instance().setInstallUpdates(on);
-                if (on && Updater::instance().state() == Updater::State::Available) Updater::instance().begin();
-            });
-            group->add(new SettingRow("Install updates by itself",
-                                      "On: a newer release is downloaded and checked in the background, and installed the next time shhh starts. Off: shhh asks you first.", install));
-        }
+        auto* install = new Toggle(prefs.installUpdates());
+        install->setObjectName("installUpdates");
+        connect(install, &QAbstractButton::toggled, this, [](bool on) {
+            Preferences::instance().setInstallUpdates(on);
+            if (on && Updater::instance().state() == Updater::State::Available) Updater::instance().begin();
+        });
+        auto* installRow = new SettingRow("Install updates by itself",
+                                          "On: a newer release is downloaded and checked in the background, and installed the next time shhh starts. Off: shhh asks you first.", install);
+        group->add(installRow);
         const auto sync = [status, go, check, install] {
             const auto& p = Preferences::instance();
             const Updater& now = Updater::instance();
@@ -525,7 +523,6 @@ SettingsPage::SettingsPage() : Page("settings", "Settings", "Everything shhh doe
             go->setIconName(now.state() == Updater::State::None ? "refresh" : "download");
             go->setEnabled(!now.looking());
             check->setCheckedSilently(p.checkUpdates());
-            if (!install) return;
             install->setCheckedSilently(p.installUpdates());
             install->setEnabled(p.checkUpdates());
         };

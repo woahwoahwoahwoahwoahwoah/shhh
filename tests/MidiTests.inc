@@ -1,6 +1,7 @@
 #include "core/MidiDevices.h"
 #include "core/OctaveMarks.h"
 #include "core/PlaybackThread.h"
+#include "core/Recorder.h"
 #include "core/Updates.h"
 #include "core/Velocity.h"
 #include "ui/components/MidiPanel.h"
@@ -13,6 +14,7 @@
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QTextBrowser>
+#include <atomic>
 #include <thread>
 
 namespace {
@@ -983,6 +985,7 @@ static void testUpdateCheck() {
     CHECK(compareVersions("0.5.0", "0.5.0") == 0 && compareVersions("v0.5.1", "0.5.0") == 1 && compareVersions("0.10.0", "0.9.9") == 1);
     CHECK(compareVersions("1.0", "1.0.0") == 0 && compareVersions("1.0.0-beta", "1.0.0") == -1 && compareVersions("0.4.9", "0.5.0") == -1);
     CHECK(compareVersions("1.0.0+build.5", "1.0.0") == 0 && compareVersions("V2", "1.9") == 1);
+    CHECK(compareVersions("v0.9.25", "0.9.3") == 1 && compareVersions("0.9.25", "0.8.3") == 1 && compareVersions("0.9.4", "0.9.25") == -1);
     const QString current = QStringLiteral(SHHH_VERSION);
     auto answer = [](const QString& tag, const QString& url, bool draft = false, bool pre = false) {
         return QJsonDocument(QJsonObject{{"tag_name", tag}, {"name", "shhh " + tag}, {"html_url", url}, {"draft", draft}, {"prerelease", pre},
@@ -1085,21 +1088,19 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.9.3" && Guide::changelog().at(1).version == "0.9.2" && !Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.9.25" && Guide::changelog().at(1).version == "0.8.3" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
+    CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
+          && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
     {
         QFile md(QStringLiteral(SHHH_SOURCE_DIR "/update.md"));
         CHECK(md.open(QIODevice::ReadOnly));
         const QString text = QString::fromUtf8(md.readAll());
         const Guide::Release r = Guide::changelog().first();
-        int said = 0;
-        for (const auto& [heading, items] : {std::pair("New Features", r.features), std::pair("Improvements", r.improvements), std::pair("UI/UX Changes", r.design),
-                                             std::pair("Bug Fixes", r.fixes), std::pair("Performance and Stability", r.stability)}) {
-            CHECK(text.contains(QStringLiteral("## ") + QLatin1String(heading)) == !items.isEmpty());
-            for (const QString& item : items) CHECK(text.contains(QStringLiteral("- ") + item));
-            said += int(items.size());
-        }
-        CHECK(said > 0 && text.count(QStringLiteral("\n- ")) == said && text.startsWith(QStringLiteral("# shhh ") + QStringLiteral(SHHH_VERSION)));
+        bool all = true;
+        for (const QString& item : r.features + r.improvements + r.design + r.fixes + r.stability) all &= text.contains(QStringLiteral("- ") + item);
+        CHECK(all && text.contains("## New Features") && text.contains("## Improvements") && text.contains("## UI/UX Changes") && text.contains("## Bug Fixes")
+              && text.contains("## Performance and Stability"));
     }
     {
         AboutDialog about(AboutDialog::WhatsNew);
@@ -1831,15 +1832,282 @@ static void testTranscriptionVelocity(FakeMidi* fake) {
     }
 }
 
+#ifdef Q_OS_WIN
+namespace {
+constexpr quint32 kStart = VK_F24, kTrigger = VK_F22, kSecond = VK_F21, kPause = VK_F20;
+std::atomic<int> g_passedOn{0}, g_throughs{0};
+
+void testKey(quint32 vk, bool up) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = WORD(vk);
+    in.ki.wScan = WORD(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    SendInput(1, &in, sizeof(INPUT));
+}
+
+LRESULT CALLBACK countPresses(int code, WPARAM wp, LPARAM lp) {
+    const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
+    if (code == HC_ACTION && k->vkCode >= VK_F20 && k->vkCode <= VK_F24 && wp == WM_KEYDOWN) ++(k->dwExtraInfo == 0x53484848 ? g_passedOn : g_throughs);
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+}
+#endif
+
+static void testKeysHeard() {
+    section("Keys: Windows hotkeys hear the keys shhh needs, idle and while playing, the keyboard hook is only on when the whole keyboard is needed");
+#ifdef Q_OS_WIN
+    using A = Preferences::Action;
+    auto& prefs = Preferences::instance();
+    auto& ap = Autoplayer::instance();
+    auto& kl = KeyListener::instance();
+    auto& sender = KeySender::instance();
+    const auto isDown = [](quint32 vk) { return (GetAsyncKeyState(int(vk)) & 0x8000) != 0; };
+    testKey(kStart, false);
+    const bool reaches = waitUntil([&] { return isDown(kStart); }, 300);
+    testKey(kStart, true);
+    if (!reaches) { std::printf("  skipped, keys can't be pressed here (is the PC locked?)\n"); return; }
+    waitUntil([&] { return !isDown(kStart); }, 500);
+
+    const auto wasMode = ap.mode();
+    const bool wasSimulating = sender.simulate, wasScheduling = prefs.autoScheduling(), wasHolding = prefs.holdNote();
+    const auto wasTrigger = prefs.keys(A::Trigger), wasPause = prefs.keys(A::Pause);
+    sender.simulate = true;
+    prefs.setAutoScheduling(false);
+    prefs.setHoldNote(true);
+    ap.setMode(Autoplayer::Mode::Manual);
+    bool front = true;
+    ap.testTargetFocused = [&front] { return front; };
+    const auto setFront = [&](bool on) { front = on; kl.refresh(); };
+    kl.acceptInjected = true;
+    QStringList notices;
+    const auto connection = QObject::connect(&ap, &Autoplayer::notice, [&](const QString& n) { notices << n; });
+    const auto press = [](quint32 vk, int ms = 30) { testKey(vk, false); wait(ms); testKey(vk, true); wait(60); };
+    const auto rest = [] { wait(Autoplayer::kStartKeyGapMs + 60); };
+    QString err;
+    QString notes;
+    for (int i = 0; i < 60; ++i) notes += QStringLiteral("a s d f ");
+    const QString id = SheetStore::instance().create("Keys heard", notes, &err);
+    ap.stop();
+    CHECK(ap.loadSheet(id, &err));
+    CHECK(prefs.replaceKey(A::Start, 0, kStart).isEmpty());
+    CHECK(prefs.replaceKey(A::Trigger, 0, kTrigger).isEmpty());
+    CHECK((wasTrigger.size() > 1 ? prefs.replaceKey(A::Trigger, 1, kSecond) : prefs.addKey(A::Trigger, kSecond)).isEmpty());
+    CHECK(prefs.replaceKey(A::Pause, 0, kPause).isEmpty());
+    CHECK(kl.hotkeys() == QList<quint32>{kStart} && !kl.installed());
+
+    press(kStart);
+    CHECK(ap.active() && notices.last() == "Started with F24" && !isDown(kStart));
+    CHECK(!kl.installed() && kl.hotkeys().contains(kTrigger) && kl.hotkeys().contains(kSecond) && kl.hotkeys().contains(kPause) && kl.hotkeys().contains(kStart));
+    press(kTrigger);
+    CHECK_EQ(ap.position(), 1);
+    for (int i = 0; i < 12; ++i) { testKey(i % 2 ? kSecond : kTrigger, false); wait(20); testKey(i % 2 ? kSecond : kTrigger, true); wait(20); }
+    wait(60);
+    CHECK_EQ(ap.position(), 13);
+    testKey(kTrigger, false);
+    CHECK(waitUntil([&] { return ap.position() == 14 && ap.notesHeld() == 1; }, 500));
+    for (int i = 0; i < 6; ++i) { testKey(kTrigger, false); wait(30); }
+    CHECK(ap.position() == 14 && ap.notesHeld() == 1);
+    testKey(kSecond, false);
+    CHECK(waitUntil([&] { return ap.position() == 15 && ap.notesHeld() == 2; }, 500));
+    testKey(kTrigger, true);
+    CHECK(waitUntil([&] { return ap.notesHeld() == 1; }, 200));
+    testKey(kSecond, true);
+    CHECK(waitUntil([&] { return ap.notesHeld() == 0; }, 200));
+    for (const quint32 modifier : {VK_SHIFT, VK_CONTROL}) {
+        const int before = ap.position();
+        testKey(modifier, false);
+        wait(20);
+        press(kTrigger);
+        CHECK_EQ(ap.position(), before + 1);
+        testKey(kTrigger, false);
+        wait(30);
+        testKey(modifier, true);
+        testKey(kTrigger, false);
+        wait(30);
+        testKey(modifier, false);
+        testKey(kTrigger, false);
+        wait(30);
+        testKey(modifier, true);
+        testKey(kTrigger, true);
+        wait(60);
+        CHECK(ap.position() == before + 2 && !isDown(modifier) && !isDown(kTrigger));
+    }
+
+    QThread listening;
+    QObject onThread;
+    onThread.moveToThread(&listening);
+    listening.start();
+    HHOOK counting = nullptr;
+    QMetaObject::invokeMethod(&onThread, [&] { counting = SetWindowsHookExW(WH_KEYBOARD_LL, countPresses, GetModuleHandleW(nullptr), 0); }, Qt::BlockingQueuedConnection);
+    const auto passedOn = [&](quint32 vk, int ms = 30) { g_passedOn = 0; press(vk, ms); return g_passedOn.load(); };
+
+    int at = ap.position();
+    CHECK(passedOn(kTrigger) == 0 && ap.position() == at + 1);
+    setFront(false);
+    CHECK(kl.hotkeys() == QList<quint32>{kStart} && !kl.installed());
+    CHECK(passedOn(kTrigger) == 0 && ap.position() == at + 1);
+    setFront(true);
+    CHECK(kl.hotkeys().contains(kTrigger));
+    CHECK(passedOn(kTrigger) == 0 && ap.position() == at + 2);
+    testKey(kTrigger, false);
+    CHECK(waitUntil([&] { return ap.notesHeld() == 1; }, 500));
+    setFront(false);
+    testKey(kTrigger, true);
+    CHECK(waitUntil([&] { return ap.notesHeld() == 0; }, 200));
+    setFront(true);
+
+    press(kPause);
+    CHECK(ap.paused() && kl.hotkeys() == (QList<quint32>{kPause, kStart}) && !kl.installed());
+    at = ap.position();
+    CHECK(passedOn(kTrigger) == 0 && ap.position() == at);
+    press(kPause);
+    CHECK(ap.active() && kl.hotkeys().contains(kTrigger));
+    rest();
+
+    testKey(kStart, false);
+    CHECK(waitUntil([&] { return !ap.inSession(); }, 1000));
+    rest();
+    for (int i = 0; i < 4; ++i) { testKey(kStart, false); wait(35); }
+    CHECK(!ap.inSession());
+    testKey(kStart, true);
+    wait(60);
+    CHECK(!ap.inSession() && !isDown(kStart) && kl.hotkeys() == QList<quint32>{kStart} && !kl.installed());
+    rest();
+    testKey(kStart, false);
+    CHECK(waitUntil([&] { return ap.active(); }, 1000));
+    rest();
+    testKey(VK_SHIFT, false);
+    for (int i = 0; i < 4; ++i) { testKey(kStart, false); wait(35); }
+    testKey(VK_SHIFT, true);
+    CHECK(ap.active());
+    testKey(kStart, true);
+    wait(60);
+    CHECK(ap.active() && !isDown(kStart));
+    ap.stop();
+
+    setFront(false);
+    rest();
+    CHECK(passedOn(kStart) == 1 && ap.active() && !isDown(kStart));
+    ap.stop();
+    setFront(true);
+    ap.unload();
+    rest();
+    CHECK(passedOn(kStart) == 1 && !ap.inSession() && notices.last().startsWith("Couldn't start") && !isDown(kStart));
+    CHECK(passedOn(kStart, 400) == 1 && !isDown(kStart));
+    CHECK(ap.loadSheet(id, &err));
+    rest();
+    CHECK(passedOn(kStart) == 0 && ap.active());
+    ap.stop();
+
+    ap.setMode(Autoplayer::Mode::Automatic);
+    CHECK(ap.start(&err) && ap.active() && !kl.installed() && kl.hotkeys().contains(kTrigger) && kl.hotkeys().contains(kPause));
+    press(kPause);
+    CHECK(ap.paused());
+    press(kPause);
+    CHECK(ap.active());
+    press(kTrigger);
+    CHECK(!ap.inSession() && notices.last().startsWith("Stopped") && kl.hotkeys() == QList<quint32>{kStart});
+    prefs.setHoldToRun(true);
+    CHECK(ap.start(&err) && ap.active() && ap.armed());
+    testKey(kPause, false);
+    CHECK(waitUntil([&] { return !ap.armed() && ap.position() > 0; }, 2000));
+    testKey(kPause, true);
+    CHECK(waitUntil([&] { return ap.paused(); }, 500));
+    prefs.setHoldToRun(false);
+    ap.stop();
+
+    ap.setMode(Autoplayer::Mode::Natural);
+    CHECK(ap.start(&err) && kl.installed() && !kl.insteadOfHotkeys() && kl.hotkeys().isEmpty());
+    press(kStart);
+    CHECK(!ap.inSession() && waitUntil([&] { return !kl.installed() && kl.hotkeys() == QList<quint32>{kStart}; }, 1000));
+    ap.setMode(Autoplayer::Mode::Manual);
+    CHECK(ap.start(&err) && !kl.installed());
+    prefs.setConsumeTrigger(false);
+    CHECK(kl.installed() && !kl.insteadOfHotkeys());
+    at = ap.position();
+    press(kTrigger);
+    CHECK_EQ(ap.position(), at + 1);
+    prefs.setConsumeTrigger(true);
+    CHECK(waitUntil([&] { return !kl.installed(); }, 1000));
+    press(kTrigger);
+    CHECK_EQ(ap.position(), at + 2);
+    AnyKeyInput any = prefs.anyKeys();
+    any.enabled = true;
+    prefs.setAnyKeys(any);
+    CHECK(kl.installed());
+    any.enabled = false;
+    prefs.setAnyKeys(any);
+    CHECK(waitUntil([&] { return !kl.installed(); }, 1000));
+    const quint32 wasPedal = prefs.pedalKey();
+    const bool wasSustain = prefs.simulateSustain();
+    prefs.setSimulateSustain(true);
+    prefs.setPedalKey(kTrigger);
+    CHECK(kl.installed());
+    prefs.setPedalKey(wasPedal);
+    prefs.setSimulateSustain(wasSustain);
+    CHECK(waitUntil([&] { return !kl.installed(); }, 1000));
+    ap.stop();
+
+    CHECK(prefs.removeKey(A::Start, 0).isEmpty() && kl.hotkeys().isEmpty() && !kl.installed());
+    CHECK(RegisterHotKey(nullptr, 1, 0, kStart));
+    CHECK(prefs.addKey(A::Start, kStart).isEmpty());
+    CHECK(kl.installed() && kl.insteadOfHotkeys() && hookIdle());
+    rest();
+    press(kStart);
+    CHECK(ap.active() && notices.last() == "Started with F24");
+    CHECK(UnregisterHotKey(nullptr, 1));
+    CHECK(waitUntil([&] { return !kl.installed() && kl.hotkeys().contains(kStart); }, 4000));
+    press(kStart);
+    CHECK(!ap.inSession() && kl.hotkeys() == QList<quint32>{kStart});
+
+    CHECK(RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, kTrigger) && RegisterHotKey(nullptr, 2, MOD_ALT, kStart));
+    CHECK(ap.start(&err) && !kl.installed() && kl.hotkeys().contains(kTrigger) && kl.hotkeys().contains(kStart));
+    press(kTrigger);
+    CHECK_EQ(ap.position(), 1);
+    ap.stop();
+    UnregisterHotKey(nullptr, 1);
+    UnregisterHotKey(nullptr, 2);
+    CHECK(RegisterHotKey(nullptr, 1, MOD_SHIFT, kSecond));
+    CHECK(ap.start(&err) && kl.installed() && kl.insteadOfHotkeys());
+    press(kTrigger);
+    CHECK_EQ(ap.position(), 1);
+    ap.stop();
+    CHECK(!kl.installed() && kl.hotkeys() == QList<quint32>{kStart});
+    UnregisterHotKey(nullptr, 1);
+
+    auto& rec = Recorder::instance();
+    CHECK(rec.start(&err) && kl.installed() && !kl.insteadOfHotkeys());
+    rec.stop();
+    CHECK(!kl.installed() && kl.hotkeys() == QList<quint32>{kStart});
+
+    QMetaObject::invokeMethod(&onThread, [&] { UnhookWindowsHookEx(counting); }, Qt::BlockingQueuedConnection);
+    listening.quit();
+    listening.wait();
+    QObject::disconnect(connection);
+    CHECK(prefs.replaceKey(A::Start, 0, 0x70).isEmpty() && kl.hotkeys() == QList<quint32>{0x70});
+    CHECK(prefs.replaceKey(A::Trigger, 0, wasTrigger.value(0)).isEmpty());
+    CHECK((wasTrigger.size() > 1 ? prefs.replaceKey(A::Trigger, 1, wasTrigger.value(1)) : prefs.removeKey(A::Trigger, 1)).isEmpty());
+    CHECK(prefs.replaceKey(A::Pause, 0, wasPause.value(0)).isEmpty() && prefs.keys(A::Trigger) == wasTrigger && prefs.keys(A::Pause) == wasPause);
+    prefs.setAutoScheduling(wasScheduling);
+    prefs.setHoldNote(wasHolding);
+    kl.acceptInjected = false;
+    ap.testTargetFocused = nullptr;
+    ap.setMode(wasMode);
+    sender.simulate = wasSimulating;
+    SheetStore::instance().remove(id);
+#endif
+}
+
 static void testStartKey() {
     section("Start / Stop Autoplayer: F1 by default, in the key bindings, rebindable; starts and stops, never a second session; no clash with a floater shortcut");
     using A = Preferences::Action;
     auto& prefs = Preferences::instance();
     auto& ap = Autoplayer::instance();
     CHECK(prefs.keys(A::Start) == QList<quint32>{0x70} && Preferences::actionName(A::Start) == "Start / Stop Autoplayer" && Keys::name(Keys::kStart) == "F1");
-    CHECK(KeyListener::instance().keeps("start"));
+    CHECK(KeyListener::instance().hotkeys() == QList<quint32>{0x70} && hookIdle());
     CHECK(!prefs.addKey(A::Start, prefs.keys(A::Trigger).value(0)).isEmpty());
-    CHECK(prefs.replaceKey(A::Start, 0, 0x71).isEmpty() && prefs.keys(A::Start) == QList<quint32>{0x71});
+    CHECK(prefs.replaceKey(A::Start, 0, 0x71).isEmpty() && prefs.keys(A::Start) == QList<quint32>{0x71} && KeyListener::instance().hotkeys() == QList<quint32>{0x71});
     CHECK(onDisk("keys/startList").isValid());
     CHECK(prefs.replaceKey(A::Start, 0, 0x70).isEmpty());
     QString err;

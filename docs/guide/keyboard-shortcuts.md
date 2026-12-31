@@ -20,6 +20,17 @@ With **Previous note plays it** off, `]` only moves back and plays nothing.
 
 A key that plays a piano note can't be used, because the game would get it as a note. The same goes for modifier keys alone and for `Esc`.
 
+### What shhh hears
+
+shhh only listens for the keys in this table. Everything else you type stays between you and the program you type in. In four cases it needs the whole keyboard:
+
+- in Natural playback, because you play the notes yourself
+- with **Play with any keys**
+- while it records
+- with **Keep hotkeys from the game** turned off
+
+The same happens when another program already uses one of your keys, so that the key keeps working in shhh.
+
 ## Anywhere in shhh
 
 | Shortcut | What it does |

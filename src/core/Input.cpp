@@ -202,8 +202,21 @@ qint64 KeyListener::nowMs() { return PlaybackThread::nowUs() / 1000; }
 
 #ifdef Q_OS_WIN
 namespace {
+constexpr int kHotkeyIds = 0x5000, kCombinations = 8;
+constexpr quint8 kAlone = 1, kAll = 0xFF, kNeeded = kAlone | 1 << MOD_SHIFT | 1 << MOD_CONTROL;
+constexpr qint64 kHeldUs = 4000, kFrontUs = 200000, kAgainMs = 2000;
 HHOOK g_hook = nullptr;
+HWINEVENTHOOK g_frontWatch = nullptr;
+HWND g_front = nullptr;
+bool g_kept = false, g_leaving = false;
+quint32 g_refused = 0;
+qint64 g_refusedAt = 0;
 QHash<quint32, bool> g_held;
+QHash<quint32, quint8> g_hotkeys;
+QSet<quint32> g_swallowed, g_heldBefore;
+
+bool isDown(quint32 vk) { return (GetAsyncKeyState(int(vk)) & 0x8000) != 0; }
+bool sendKey(quint32 vk, bool up);
 
 quint32 heldModifiers() {
     auto down = [](std::initializer_list<quint32> vks) {
@@ -238,11 +251,164 @@ struct HookAccess {
                     const bool consumed = l.consume && l.consume(vk, mods, down, repeat);
                     if (l.act) l.act(vk, down, repeat);
                     l.report({vk, mods, down, repeat, consumed, at});
-                    if (consumed) return 1;
+                    if (up && g_leaving) PlaybackThread::instance().post([] { refresh(); });
+                    const bool swallowed = consumed && !(up && g_heldBefore.remove(vk));
+                    if (down && swallowed) g_swallowed.insert(vk);
+                    if (up) g_swallowed.remove(vk);
+                    if (swallowed) return 1;
                 }
             }
         }
         return CallNextHookEx(g_hook, code, wp, lp);
+    }
+
+    static void CALLBACK frontMoved(HWINEVENTHOOK, DWORD, HWND, LONG object, LONG, DWORD, DWORD) {
+        if (object == OBJID_WINDOW) refresh();
+    }
+
+    static void refresh() {
+        KeyListener& l = KeyListener::instance();
+        const KeyListener::Wanted w = l.wanted ? l.wanted() : KeyListener::Wanted{};
+        const bool all = w.everything || g_kept;
+        g_front = GetForegroundWindow();
+        g_leaving = false;
+        if (!all && g_hook && anyHeld()) {
+            g_leaving = true;
+            watch();
+            return;
+        }
+        const bool refused = !all && !takeHotkeys(w);
+        if ((all || refused) && !g_hook) hook();
+        else if (!all && !refused && g_hook) unhook();
+        if (g_hook) dropHotkeys();
+        l.m_instead = g_hook && !all;
+        l.m_installed = g_hook != nullptr;
+        const bool follow = w.withModifiers && !all;
+        if (follow && !g_frontWatch)
+            g_frontWatch = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, frontMoved, 0, 0, WINEVENT_OUTOFCONTEXT);
+        else if (!follow && g_frontWatch) {
+            UnhookWinEvent(g_frontWatch);
+            g_frontWatch = nullptr;
+        }
+        watch();
+    }
+
+    static void hook() {
+        const QList<quint32> pressed = g_held.keys(true);
+        g_held.clear();
+        for (const quint32 vk : {VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN})
+            if (isDown(vk)) g_held[vk] = true;
+        for (const quint32 vk : pressed) {
+            if (!isDown(vk)) { released(vk); continue; }
+            g_held[vk] = true;
+            g_heldBefore.insert(vk);
+        }
+        g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, proc, GetModuleHandleW(nullptr), 0);
+    }
+
+    static void unhook() {
+        UnhookWindowsHookEx(g_hook);
+        g_hook = nullptr;
+        g_held.clear();
+        g_swallowed.clear();
+        g_heldBefore.clear();
+    }
+
+    static bool anyHeld() {
+        for (auto it = g_held.cbegin(); it != g_held.cend(); ++it)
+            if (it.value() && (g_swallowed.contains(it.key()) || isDown(it.key()))) return true;
+        return false;
+    }
+
+    static bool takeHotkeys(const KeyListener::Wanted& w) {
+        if (g_hook && w.keys.contains(g_refused) && KeyListener::nowMs() - g_refusedAt < kAgainMs) return false;
+        g_refused = 0;
+        const quint8 combinations = w.withModifiers ? kAll : kAlone;
+        const QList<quint32> before = g_hotkeys.keys();
+        for (const quint32 vk : before) dropHotkey(vk, w.keys.contains(vk) ? combinations : 0);
+        for (const quint32 vk : w.keys) {
+            if (g_held.value(vk) && !g_hook) continue;
+            if (vk != VK_F12 && takeHotkey(vk, combinations)) continue;
+            g_refused = vk;
+            g_refusedAt = KeyListener::nowMs();
+            return false;
+        }
+        return true;
+    }
+
+    static int hotkeyId(quint32 vk, int mods) { return kHotkeyIds + int(vk) * kCombinations + mods; }
+
+    static bool takeHotkey(quint32 vk, quint8 combinations) {
+        quint8& taken = g_hotkeys[vk];
+        for (int mods = 0; mods < kCombinations; ++mods) {
+            const quint8 one = quint8(1 << mods);
+            if ((combinations & one) && !(taken & one) && RegisterHotKey(nullptr, hotkeyId(vk, mods), UINT(mods) | MOD_NOREPEAT, vk)) taken |= one;
+        }
+        return !(combinations & kNeeded & ~taken);
+    }
+
+    static void dropHotkey(quint32 vk, quint8 keep = 0) {
+        const auto it = g_hotkeys.find(vk);
+        if (it == g_hotkeys.end()) return;
+        for (int mods = 0; mods < kCombinations; ++mods) {
+            const quint8 one = quint8(1 << mods);
+            if (!(it.value() & one) || (keep & one)) continue;
+            UnregisterHotKey(nullptr, hotkeyId(vk, mods));
+            it.value() &= quint8(~one);
+        }
+        if (!it.value()) g_hotkeys.erase(it);
+    }
+
+    static void dropHotkeys() {
+        const QList<quint32> all = g_hotkeys.keys();
+        for (const quint32 vk : all) dropHotkey(vk);
+    }
+
+    static void hotkey(quint32 vk, quint32 mods, quint32 ago) {
+        if (g_hook || !g_hotkeys.contains(vk) || g_held.value(vk)) return;
+        KeyListener& l = KeyListener::instance();
+        const quint32 held = (mods & MOD_SHIFT ? 1 : 0) | (mods & MOD_CONTROL ? 2 : 0) | (mods & MOD_ALT ? 4 : 0);
+        g_held[vk] = true;
+        const bool consumed = l.consume && l.consume(vk, held, true, false);
+        if (l.act) l.act(vk, true, false);
+        l.report({vk, held, true, false, consumed, KeyListener::nowMs() - (ago < 2000 ? qint64(ago) : 0)});
+        if (!consumed) passOn(vk);
+        watch();
+    }
+
+    static void passOn(quint32 vk) {
+        dropHotkey(vk);
+        const bool held = isDown(vk);
+        sendKey(vk, false);
+        if (!held) sendKey(vk, true);
+    }
+
+    static void released(quint32 vk) {
+        KeyListener& l = KeyListener::instance();
+        g_held[vk] = false;
+        const bool consumed = l.consume && l.consume(vk, 0, false, false);
+        if (l.act) l.act(vk, false, false);
+        l.report({vk, 0, false, false, consumed, KeyListener::nowMs()});
+    }
+
+    static void watch() {
+        auto& thread = PlaybackThread::instance();
+        thread.cancel(PlaybackThread::Keys);
+        const bool held = !g_hook && !g_held.keys(true).isEmpty(), instead = KeyListener::instance().m_instead;
+        if (!held && !g_leaving && !g_frontWatch && !instead) return;
+        thread.at(PlaybackThread::nowUs() + (held ? kHeldUs : g_leaving || g_frontWatch ? kFrontUs : kAgainMs * 1000), PlaybackThread::Keys, [] {
+            bool changed = g_leaving || KeyListener::instance().m_instead || (g_frontWatch && GetForegroundWindow() != g_front);
+            if (!g_hook) {
+                const QList<quint32> pressed = g_held.keys(true);
+                for (const quint32 vk : pressed) {
+                    if (isDown(vk)) continue;
+                    released(vk);
+                    changed = true;
+                }
+            }
+            if (changed) refresh();
+            else watch();
+        });
     }
 };
 #endif
@@ -277,45 +443,49 @@ void KeyListener::deliver() {
     }
 }
 
-bool KeyListener::install() {
+void KeyListener::refresh() {
+#ifdef Q_OS_WIN
+    PlaybackThread::instance().run([] {
+        auto& heard = PlaybackThread::instance().hotkey;
+        if (!heard) heard = HookAccess::hotkey;
+        HookAccess::refresh();
+    });
+#endif
+}
+
+void KeyListener::keepInstalled(const QString& reason, bool on) {
+    if (on) m_keep.insert(reason);
+    else m_keep.remove(reason);
+#ifdef Q_OS_WIN
+    PlaybackThread::instance().run([kept = !m_keep.isEmpty()] { g_kept = kept; });
+#endif
+    refresh();
+}
+
+bool KeyListener::canHook() {
 #ifdef Q_OS_WIN
     if (m_installed) return true;
-    PlaybackThread::instance().run([this] {
-    if (!g_hook) {
-        g_held.clear();
-        for (const int vk : {VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN})
-            if (GetAsyncKeyState(vk) & 0x8000) g_held[quint32(vk)] = true;
-    }
-    if (!g_hook) g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, HookAccess::proc, GetModuleHandleW(nullptr), 0);
-    m_installed = g_hook != nullptr;
+    HHOOK h = nullptr;
+    PlaybackThread::instance().run([&h] {
+        h = SetWindowsHookExW(WH_KEYBOARD_LL, HookAccess::proc, GetModuleHandleW(nullptr), 0);
+        if (h) UnhookWindowsHookEx(h);
     });
-    return m_installed;
+    return h != nullptr;
 #else
     return false;
 #endif
 }
 
-void KeyListener::keepInstalled(const QString& reason, bool on) {
-    if (on) {
-        m_keep.insert(reason);
-        install();
-    } else {
-        m_keep.remove(reason);
-    }
-}
-
-void KeyListener::uninstall() {
-    if (!m_keep.isEmpty()) return;
+QList<quint32> KeyListener::hotkeys() const {
+    QList<quint32> keys;
 #ifdef Q_OS_WIN
-    if (!m_installed) return;
-    PlaybackThread::instance().run([this] {
-        if (g_hook) UnhookWindowsHookEx(g_hook);
-        g_hook = nullptr;
-        m_installed = false;
-    });
+    PlaybackThread::instance().run([&keys] { keys = g_hotkeys.keys(); });
+    std::sort(keys.begin(), keys.end());
 #endif
+    return keys;
 }
 
+bool KeyListener::insteadOfHotkeys() const { return m_instead; }
 bool KeyListener::installed() const { return m_installed; }
 
 KeySender& KeySender::instance() {

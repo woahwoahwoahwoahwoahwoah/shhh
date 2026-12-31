@@ -35,19 +35,12 @@ QString today(const QDateTime& d) {
     return days == 0 ? QStringLiteral("today at %1").arg(time) : days == 1 ? QStringLiteral("yesterday at %1").arg(time) : dated(d);
 }
 
-void openPage() {
-    const QString url = Updater::instance().release().url;
-    UpdateDialog::visit(url.isEmpty() ? Updates::releasesPage() : url);
-}
-
 void tone(QLabel* l, const char* t) {
     l->setProperty("tone", t);
     l->style()->unpolish(l);
     l->style()->polish(l);
 }
 }
-
-std::function<void(const QString&)> UpdateDialog::visit = [](const QString& url) { QDesktopServices::openUrl(QUrl(url)); };
 
 QString UpdateDialog::summary() {
     const Updater& u = Updater::instance();
@@ -143,7 +136,10 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent) {
     m_view = new Button(QStringLiteral("On GitHub"), "arrow-up-right", Button::Ghost);
     m_view->setObjectName(QStringLiteral("updateView"));
     m_view->setToolTip(QStringLiteral("The release's page, in your browser"));
-    connect(m_view, &QAbstractButton::clicked, this, &openPage);
+    connect(m_view, &QAbstractButton::clicked, this, [] {
+        const QString url = Updater::instance().release().url;
+        QDesktopServices::openUrl(QUrl(url.isEmpty() ? Updates::releasesPage() : url));
+    });
     foot->addWidget(m_view);
     foot->addStretch();
     m_later = new Button({}, {}, Button::Secondary);
@@ -154,8 +150,7 @@ UpdateDialog::UpdateDialog(QWidget* parent) : QDialog(parent) {
     m_go->setObjectName(QStringLiteral("updateGo"));
     connect(m_go, &QAbstractButton::clicked, this, [this] {
         auto& u = Updater::instance();
-        if (!Updater::installs()) openPage();
-        else if (u.state() == State::Available) u.begin();
+        if (u.state() == State::Available) u.begin();
         else if (u.state() == State::Failed) u.retry();
         else if (u.state() == State::Ready) emit Bus::instance().requestRestart(true);
         else close();
@@ -170,7 +165,7 @@ void UpdateDialog::refresh() {
     auto& u = Updater::instance();
     const State s = u.state();
     const Updates::Release& r = u.release();
-    const bool busy = u.busy(), ready = s == State::Ready, failed = s == State::Failed, installs = Updater::installs();
+    const bool busy = u.busy(), ready = s == State::Ready, failed = s == State::Failed;
     if (s == State::None) { close(); return; }
     m_title->setText(ready ? QStringLiteral("shhh %1 is ready").arg(r.version) : busy ? QStringLiteral("Getting shhh %1").arg(r.version)
                      : failed ? QStringLiteral("The update didn't work") : QStringLiteral("shhh %1 is out").arg(r.version));
@@ -183,11 +178,10 @@ void UpdateDialog::refresh() {
         m_notes->setMarkdown(r.notes.isEmpty() ? QStringLiteral("What is new in shhh %1 is on its page on GitHub.").arg(r.version) : r.notes);
     }
     QString why;
-    const bool able = !installs || s != State::Available || (r.asset.valid() ? u.able(&why) : (why = QStringLiteral("This release has no download shhh can check"), false));
+    const bool able = s != State::Available || (r.asset.valid() ? u.able(&why) : (why = QStringLiteral("This release has no download shhh can check"), false));
     m_line->setVisible(busy);
     m_line->setValue(u.part());
-    const QString say = !installs ? QStringLiteral("The page has the new version as a zip. Unpack it into a new folder and use that one. Your sheets, settings and themes are kept, because they are stored in another place.")
-                      : busy ? u.progress() : failed ? u.problem() + QLatin1Char('.')
+    const QString say = busy ? u.progress() : failed ? u.problem() + QLatin1Char('.')
                       : ready ? QStringLiteral("It is downloaded and checked. shhh closes, installs it and opens again as you left it. Your sheets and settings stay where they are.")
                       : able ? QString() : why + QStringLiteral(". You can still get it from GitHub.");
     m_say->setText(say);
@@ -197,11 +191,8 @@ void UpdateDialog::refresh() {
     m_skip->setToolTip(busy ? QStringLiteral("What is downloaded so far is kept") : QStringLiteral("shhh %1 isn't offered again. A later release is").arg(r.version));
     m_skip->setVisible(!failed);
     m_later->setText(busy ? QStringLiteral("Keep going in the background") : ready ? QStringLiteral("Next time shhh starts") : failed ? QStringLiteral("Close") : QStringLiteral("Later"));
-    m_view->setVisible(installs);
     m_go->setVisible(!busy && able);
-    m_go->setIconName(installs ? QString() : QStringLiteral("arrow-up-right"));
-    m_go->setToolTip(installs ? QString() : QStringLiteral("The release's page on GitHub, in your browser"));
-    m_go->setText(!installs ? QStringLiteral("Open the download page") : ready ? QStringLiteral("Restart and install") : failed ? QStringLiteral("Try again") : QStringLiteral("Update now"));
+    m_go->setText(ready ? QStringLiteral("Restart and install") : failed ? QStringLiteral("Try again") : QStringLiteral("Update now"));
     m_go->setEnabled(!u.looking());
 }
 

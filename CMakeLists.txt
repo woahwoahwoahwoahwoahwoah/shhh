@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(shhh VERSION 0.9.3 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
+project(shhh VERSION 0.9.25 DESCRIPTION "Virtual piano autoplayer" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,10 +60,6 @@ endif()
 
 qt_add_executable(shhh WIN32 src/main.cpp)
 target_link_libraries(shhh PRIVATE shhh_lib)
-option(SHHH_SELF_UPDATE "Let shhh install new versions by itself. Off until shhh is signed" OFF)
-if(SHHH_SELF_UPDATE)
-    target_compile_definitions(shhh PRIVATE SHHH_SELF_UPDATE)
-endif()
 
 if(WIN32)
     enable_language(RC)

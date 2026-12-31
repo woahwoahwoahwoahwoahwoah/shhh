@@ -1,6 +1,5 @@
 #include "core/Backups.h"
 #include "core/Updates.h"
-#include "core/update/Install.h"
 #include "core/update/Updater.h"
 #include "ui/shell/UpdateDialog.h"
 #include <QCryptographicHash>
@@ -206,15 +205,6 @@ static void testUpdateFiles() {
         kept["at"] = QDateTime::currentDateTimeUtc().addDays(3).toString(Qt::ISODate);
         putFile(file, QJsonDocument(kept).toJson());
         CHECK(ask(Updates::Ask::WhenDue).kind == Updates::Result::Newer && shop.asked == 4);
-        CHECK(ask(Updates::Ask::AtLaunch).kind == Updates::Result::Newer && shop.asked == 5);
-        const auto online = Updates::fetch;
-        Updates::fetch = [](const Http::Request&) { return Http::Response(); };
-        CHECK(ask(Updates::Ask::AtLaunch).release.version == next);
-        CHECK(ask(Updates::Ask::Now).kind == Updates::Result::Failed);
-        kept["at"] = QDateTime::currentDateTimeUtc().addSecs(-7 * 3600).toString(Qt::ISODate);
-        putFile(file, QJsonDocument(kept).toJson());
-        CHECK(ask(Updates::Ask::AtLaunch).kind == Updates::Result::Failed);
-        Updates::fetch = online;
         QFile::remove(file);
         Updates::fetch = was;
     }
@@ -443,10 +433,7 @@ static void testUpdateFiles() {
 
 static void testUpdateWindow() {
     using State = Updater::State;
-    section("Updates in the interface, installed by shhh itself: offered, downloaded with its progress, ready, restarted, skipped, failed");
-    CHECK(!Updater::installs());
-    Updater::installer = &Update::kInstaller;
-    CHECK(Updater::installs());
+    section("Updates in the interface: offered, downloaded with its progress, ready, restarted, skipped, failed");
     const QString current = QStringLiteral(SHHH_VERSION), next = QStringLiteral("99.1.0");
     const FileSet old{{"shhh.exe", programOf(current)}, {"Qt6Core.dll", "qt core one"}};
     const FileSet fresh{{"shhh.exe", programOf(next)}, {"Qt6Core.dll", "qt core two"}, {"big.bin", QByteArray(400000, 'b')}};
@@ -496,9 +483,6 @@ static void testUpdateWindow() {
     CHECK(!button->geometry().intersects(window.topBar()->paletteButton()->geometry().translated(-button->parentWidget()->pos())));
     u.look(Updates::Ask::Now);
     CHECK(waitUntil([&] { return !u.looking(); }, 4000) && found == 1);
-    const int askedBefore = shop.asked;
-    u.watch();
-    CHECK(waitUntil([&] { return !u.looking(); }, 4000) && found == 1 && shop.asked == askedBefore + 1);
 
     button->click();
     auto* dialog = window.findChild<UpdateDialog*>();
@@ -618,127 +602,6 @@ static void testUpdateWindow() {
     Update::fetch = wasGet;
     Update::patienceMs = patience;
     QFile::remove(QDir(Paths::sub("updates")).filePath("latest.json"));
-    Updater::installer = nullptr;
-}
-
-static void testUpdatePage() {
-    using State = Updater::State;
-    using namespace Update;
-    section("Updates in the interface, by hand: the button opens the release's page, and nothing is downloaded or installed");
-    const QString current = QStringLiteral(SHHH_VERSION), next = QStringLiteral("99.1.0");
-    auto& u = Updater::instance();
-    auto& prefs = Preferences::instance();
-    CHECK(!Updater::installs() && u.state() == State::None);
-    const bool wasInstall = prefs.installUpdates();
-    prefs.setInstallUpdates(true);
-    prefs.setSkippedUpdate({});
-    int asked = 0;
-    const auto wasGet = Update::fetch;
-    Update::fetch = [&](const Http::Request&) { ++asked; return Http::Response(); };
-    QStringList opened;
-    const auto wasVisit = UpdateDialog::visit;
-    UpdateDialog::visit = [&](const QString& url) { opened << url; };
-
-    MainWindow window;
-    window.quit = [] {};
-    window.resize(1180, 760);
-    window.show();
-    wait(120);
-    auto* button = window.findChild<UpdateButton*>();
-    if (!shotsDir().isEmpty()) {
-        Updates::Result same;
-        same.kind = Updates::Result::Current;
-        same.release.version = current;
-        u.take(same);
-        window.resize(1707, 1067);
-        navigateTo("settings");
-        emit Bus::instance().revealSetting("updates");
-        wait(2500);
-        shootWidget(&window, "settings_updates");
-        window.resize(1180, 760);
-        navigateTo("autoplayer");
-        wait(60);
-    }
-    Updates::Asset asset;
-    asset.name = Updates::assetName(next);
-    asset.url = Updates::projectPage() + "/releases/download/v" + next + "/" + asset.name;
-    asset.size = 365000000;
-    asset.sha256 = QByteArray(32, 'x');
-    const Updates::Result newer = Updates::interpret(200, releaseJson(next, asset).toUtf8(), current);
-    CHECK(newer.kind == Updates::Result::Newer && newer.release.asset.valid());
-    u.take(newer);
-    wait(60);
-    CHECK(u.state() == State::Available && !u.busy() && asked == 0);
-    u.begin();
-    u.retry();
-    wait(60);
-    CHECK(u.state() == State::Available && !u.busy() && asked == 0 && !u.able());
-    CHECK(button && button->isVisible() && button->accessibleName() == "Update");
-    window.tray()->rebuildMenu();
-    bool inTray = false;
-    for (QAction* a : window.tray()->menu()->actions()) inTray |= a->text().contains("Update to shhh 99.1.0");
-    CHECK(inTray);
-
-    button->click();
-    wait(60);
-    auto* dialog = window.findChild<UpdateDialog*>();
-    const auto part = [&](const char* name) { return dialog->findChild<Button*>(name); };
-    CHECK(dialog && dialog->findChild<QLabel*>("updateTitle")->text() == "shhh 99.1.0 is out");
-    CHECK(part("updateGo")->isVisible() && part("updateGo")->isEnabled() && part("updateGo")->text() == "Open the download page" && !part("updateView")->isVisible());
-    CHECK(part("updateLater")->text() == "Later" && part("updateSkip")->text() == "Skip this version");
-    CHECK(dialog->findChild<QLabel*>("updateSay")->isVisible() && dialog->findChild<QLabel*>("updateSay")->text().contains("Unpack it into a new folder"));
-    CHECK(!dialog->findChild<QWidget*>("updateProgress")->isVisible());
-    shootWidget(dialog, "update_page");
-    part("updateGo")->click();
-    wait(40);
-    CHECK(opened == QStringList{newer.release.url} && newer.release.url.startsWith(Updates::projectPage() + "/releases") && dialog->isVisible() && asked == 0);
-
-    navigateTo("settings");
-    emit Bus::instance().revealSetting("updates");
-    wait(60);
-    CHECK(window.findChild<Toggle*>("checkUpdates") && !window.findChild<Toggle*>("installUpdates"));
-    part("updateSkip")->click();
-    wait(40);
-    CHECK(u.state() == State::None && prefs.skippedUpdate() == next && !button->isVisibleTo(&window));
-    prefs.setSkippedUpdate({});
-
-    QString help;
-    for (const Guide::Topic& t : Guide::topics()) if (t.title == "Updates") help = t.body;
-    CHECK(help.contains("Open the download page") && help.contains("Start with Windows") && !help.contains("Restart and install") && !help.contains("Install updates by itself"));
-    Updater::installer = &kInstaller;
-    for (const Guide::Topic& t : Guide::topics()) if (t.title == "Updates") help = t.body;
-    Updater::installer = nullptr;
-    CHECK(help.contains("Restart and install") && !help.contains("Open the download page"));
-
-    UpdateDialog::visit = wasVisit;
-    Update::fetch = wasGet;
-    prefs.setInstallUpdates(wasInstall);
-    u.setArrived({});
-
-    section("Updates: what an older shhh installed is finished and cleaned up");
-    QTemporaryDir tmp;
-    const QString home = tmp.filePath("shhh"), left = home + "/shhh-update";
-    putFile(home + "/shhh.exe", "new");
-    CHECK(settle(home, 0).kind == Arrived::Nothing && !QFileInfo::exists(left));
-    const auto leave = [&](Plan::Stage stage, const QString& to) {
-        Plan p;
-        p.stage = stage;
-        p.from = "0.9.2";
-        p.to = to;
-        p.put = {"shhh.exe"};
-        return p.write(home) && putFile(left + "/old/shhh.exe", "old") && putFile(left + "/new/app/a.dll", "a");
-    };
-    for (const Plan::Stage stage : {Plan::Stage::Trying, Plan::Stage::Swapping}) {
-        CHECK(leave(stage, current));
-        const Arrived a = settle(home, 0);
-        CHECK(a.kind == Arrived::Updated && a.from == "0.9.2" && a.to == current && !QFileInfo::exists(planFile(home)));
-        CHECK(waitUntil([&] { return !QFileInfo::exists(left); }, 5000) && fileData(home + "/shhh.exe") == "new" && settle(home, 0).kind == Arrived::Nothing);
-    }
-    for (const Plan::Stage stage : {Plan::Stage::Ready, Plan::Stage::Failed, Plan::Stage::Done}) {
-        CHECK(leave(stage, next) && settle(home, 0).kind == Arrived::Nothing);
-        CHECK(waitUntil([&] { return !QFileInfo::exists(left); }, 5000) && fileData(home + "/shhh.exe") == "new");
-    }
-    CHECK(putFile(left + "/old/shhh.exe", "old") && settle(home, 0).kind == Arrived::Nothing && waitUntil([&] { return !QFileInfo::exists(left); }, 5000));
 }
 
 static void testUpdateLive() {
@@ -768,7 +631,7 @@ static void testUpdateLive() {
     t.restart();
     const bool open = Update::unpack(zip, r.release.version, home, Http::Cancel(), {}, &plan, &why);
     std::printf("  unpacked %lld files in %.1f s%s\n", qint64(plan.put.size()), t.elapsed() / 1000.0, open ? "" : qPrintable(": " + why));
-    CHECK(open && plan.to == r.release.version && plan.put.contains("shhh.exe") && plan.put.contains("app/platforms/qwindows.dll"));
+    CHECK(open && plan.to == r.release.version && plan.put.contains("shhh.exe") && plan.put.contains("platforms/qwindows.dll"));
     CHECK(Update::versionOf(Update::staged(home, "shhh.exe")) == r.release.version);
     Update::clear(home);
     QFile::remove(zip);

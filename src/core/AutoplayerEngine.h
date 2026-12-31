@@ -256,6 +256,23 @@ struct Autoplayer::Engine {
         if (live.systemWide) return true;
         return !live.exe.isEmpty() && Windows::foregroundExe().compare(live.exe, Qt::CaseInsensitive) == 0;
     }
+    bool wholeKeyboard() const {
+        return live.session && (live.mode == Mode::Natural || live.anyKeys || !live.consumeTrigger || (live.sustain && live.bound[live.pedalVk & 255]));
+    }
+    KeyListener::Wanted heard() const {
+        KeyListener::Wanted w;
+        w.everything = wholeKeyboard();
+        w.withModifiers = live.session;
+        if (w.everything) return w;
+        Vks keys = live.start;
+        if (live.session) {
+            const bool own = Windows::foregroundIsSelf();
+            if (own || (live.active && live.mode == Mode::Manual && (live.midiFree || focused()))) keys |= live.bound;
+            else if (live.midiFree || focused()) keys |= live.active ? live.trigger | live.restart | live.previous | live.pause : live.pause;
+        }
+        for (quint32 vk = 1; vk < 256; ++vk) if (keys[vk]) w.keys << vk;
+        return w;
+    }
     bool reach(bool byKey) const {
         if (live.midiFree) return !byKey || !Windows::foregroundIsSelf() || ap->allowSelfTarget;
         return focused();

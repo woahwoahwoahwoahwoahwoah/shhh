@@ -31,13 +31,19 @@ class KeyListener : public QObject {
     Q_OBJECT
 public:
     static KeyListener& instance();
-    bool install();
-    void uninstall();
+
+    struct Wanted {
+        QList<quint32> keys;
+        bool withModifiers = false, everything = false;
+    };
+    std::function<Wanted()> wanted;
+    void refresh();
+    bool canHook();
     bool installed() const;
+    bool insteadOfHotkeys() const;
+    QList<quint32> hotkeys() const;
     void keepInstalled(const QString& reason, bool on);
-    bool kept() const { return !m_keep.isEmpty(); }
     bool keeps(const QString& reason) const { return m_keep.contains(reason); }
-    bool keptOnlyFor(const QString& reason) const { return m_keep.size() == 1 && m_keep.contains(reason); }
 
     std::function<bool(quint32 vk, quint32 mods, bool down, bool repeat)> consume;
     std::function<void(quint32 vk, bool down, bool repeat)> act;
@@ -58,7 +64,7 @@ private:
     QMutex m_mutex;
     QVector<Event> m_events;
     QSet<QString> m_keep;
-    std::atomic<bool> m_installed{false};
+    std::atomic<bool> m_installed{false}, m_instead{false};
 };
 
 class KeySender : public QObject {

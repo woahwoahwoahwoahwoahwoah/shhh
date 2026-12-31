@@ -32,6 +32,7 @@ Autoplayer& Autoplayer::instance() {
 Autoplayer::~Autoplayer() {
     KeyListener& kl = KeyListener::instance();
     PlaybackThread::instance().run([this, &kl] {
+        kl.wanted = nullptr;
         kl.consume = nullptr;
         kl.act = nullptr;
         MidiDevices::instance().onNote = nullptr;
@@ -217,6 +218,7 @@ void Autoplayer::publish() {
         m_engine->live = l;
         if (letGo) m_engine->midiAllUp();
         m_engine->pedalLive();
+        KeyListener::instance().refresh();
     });
 }
 
@@ -302,6 +304,7 @@ Autoplayer::Autoplayer() : m_engine(std::make_unique<Engine>(this)) {
             return kept;
         };
         kl.act = [this](quint32 vk, bool down, bool repeat) { m_engine->act(vk, down, repeat); };
+        kl.wanted = [this] { return m_engine->heard(); };
         MidiDevices& midi = MidiDevices::instance();
         midi.onNote = [this](int note, int velocity, bool down, qint64 at) { m_engine->midiNote(note, velocity, down, at); };
         midi.onInputLost = [this] { m_engine->midiAllUp(); };
@@ -448,8 +451,7 @@ Autoplayer::Autoplayer() : m_engine(std::make_unique<Engine>(this)) {
     connect(&MidiDevices::instance(), &MidiDevices::changed, this, [this] { publish(); });
     connect(this, &Autoplayer::sheetChanged, this, [this] { publish(); });
     connect(this, &Autoplayer::scheduleChanged, this, [this] { publish(); });
-    connect(&Preferences::instance(), &Preferences::changed, this, [this] { updateStartHook(); });
-    updateStartHook();
+    publish();
     connect(&HumanizerStore::instance(), &HumanizerStore::changed, this, &Autoplayer::rebuildPlan);
     connect(&DelayStore::instance(), &DelayStore::changed, this, &Autoplayer::rebuildPlan);
     connect(&SheetStateStore::instance(), &SheetStateStore::changed, this, [this](const QString& id) {
@@ -500,10 +502,15 @@ bool Autoplayer::midiFree() const {
     return Preferences::instance().keepMidiPlaying() && midi && midi->keysOff();
 }
 
-void Autoplayer::updateStartHook() {
-    const bool on = !Preferences::instance().keys(Action::Start).isEmpty();
-    KeyListener::instance().keepInstalled(QStringLiteral("start"), on);
-    if (!on && !needsKeyListener()) KeyListener::instance().uninstall();
+bool Autoplayer::needsWholeKeyboard() const {
+    const Preferences& p = Preferences::instance();
+    return listensToKeys() || !p.consumeTrigger();
+}
+
+bool Autoplayer::canListen(QString* error) const {
+    if (!needsWholeKeyboard() || KeyListener::instance().canHook()) return true;
+    if (error) *error = QStringLiteral("Couldn't listen for the keyboard");
+    return false;
 }
 
 void Autoplayer::startFromKey(quint32 vk) {
@@ -553,7 +560,6 @@ void Autoplayer::setState(State s) {
     if (s == State::Active) m_activeClock.start();
     PlaybackThread::instance().setPlaying(s == State::Active);
     publish();
-    if ((s == State::Stopped || s == State::Finished) && notesHeld() == 0) KeyListener::instance().uninstall();
     emit stateChanged(s);
 }
 
@@ -936,10 +942,7 @@ bool Autoplayer::begin(QString* error, bool countdown, int leadMs) {
         if (countdown) emit notice(QStringLiteral("Starts as soon as the sheet is humanized"));
         return true;
     }
-    if (!KeyListener::instance().install()) {
-        if (error) *error = QStringLiteral("Couldn't listen for the keyboard");
-        return false;
-    }
+    if (!canListen(error)) return false;
     Edit edit(this);
     ++m_session;
     m_tailUs = 0;
@@ -1211,10 +1214,7 @@ void Autoplayer::pause() {
 
 bool Autoplayer::resume(QString* error) {
     if (m_state != State::Paused) return m_state == State::Active;
-    if (!KeyListener::instance().install()) {
-        if (error) *error = QStringLiteral("Couldn't listen for the keyboard");
-        return false;
-    }
+    if (!canListen(error)) return false;
     Edit edit(this);
     m_held.clear();
     setState(State::Active);
@@ -1531,7 +1531,6 @@ void Autoplayer::releaseNote(quint32 vk) {
         m_engine->letGo(vk);
     });
     KeySender::instance().flush();
-    if (notesHeld() == 0 && (m_state == State::Finished || m_state == State::Stopped)) KeyListener::instance().uninstall();
 }
 
 void Autoplayer::stopRepeat() {

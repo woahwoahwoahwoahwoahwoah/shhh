@@ -49,6 +49,12 @@ struct PlaybackThread::Private {
         }
         for (auto& w : work) w();
     }
+#ifdef Q_OS_WIN
+    static void take(const MSG& msg) {
+        const auto& heard = PlaybackThread::instance().hotkey;
+        if (heard) heard(HIWORD(msg.lParam), LOWORD(msg.lParam), GetTickCount() - msg.time);
+    }
+#endif
     void doDue() {
         while (!due.empty() && due.begin()->first.first <= nowUs()) {
             auto job = std::move(due.begin()->second);
@@ -114,6 +120,7 @@ void PlaybackThread::Private::loop() {
         MsgWaitForMultipleObjectsEx(2, handles, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_HOTKEY && !msg.hwnd) { take(msg); continue; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

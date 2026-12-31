@@ -128,7 +128,7 @@ const groups = [
     ['Command palette', 'Ctrl+K finds every page, sheet, setting and action.'],
     ['Presets', 'Save a combination of mode, speed, pitch and profiles, and apply it with one click.'],
     ['Opens as you left it', 'The windows, the page and the sheet come back, and shhh offers to go on where you stopped.'],
-    ['Tells you about updates', 'When a new version is out, shhh shows what is new and opens the page where you get it.'],
+    ['Updates itself', 'New versions are downloaded, checked and installed when you agree. If one doesn\'t start, the old one comes back.'],
     ['Backups', 'One file with everything you made, weekly or daily.'],
     ['Extensions', 'Themes, commands and sheets in a folder. They can\'t run code.'],
     ['Keyboard and screen readers', 'Everything can be reached with Tab, and Narrator reads every control.'],

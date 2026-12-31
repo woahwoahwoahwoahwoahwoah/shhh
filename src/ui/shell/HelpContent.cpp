@@ -1,5 +1,4 @@
 #include "HelpContent.h"
-#include "core/update/Updater.h"
 
 #include <QRegularExpression>
 
@@ -447,25 +446,15 @@ QVector<Topic> topics() {
                         "at the top right, is a second way around shhh: what's playing, recording, the floaters, and <b>Go to</b> with "
                         "every page in a row that scrolls sideways.</p>")},
         {advanced, QStringLiteral("Updates"),
-         Updater::installs() ? QStringLiteral("<p>shhh asks GitHub for a newer release when it starts, and again every few hours while it runs. When there is "
-                                               "one, an <b>Update</b> button shows at the top of the window. It opens the release's notes, and <b>Update now</b> "
-                                               "downloads it. You can go on using shhh meanwhile, and a download that is cut off goes on where it stopped.</p>"
-                                               "<p>The download comes from shhh's own page on GitHub and is checked against the checksum GitHub gives for it. "
-                                               "<b>Restart and install</b> puts it in place and opens shhh again. You can also leave it for the next time shhh "
-                                               "starts. Your sheets, settings and themes aren't part of the update and stay as they are.</p><p>If the new version "
-                                               "doesn't open, the one you had is put back by itself.</p><p><b>Settings › Application › Updates</b> has a check at any time, "
-                                               "and two switches. With <b>Install updates by itself</b>, shhh gets a new version in the background and puts it in place the next time it starts. "
-                                               "<b>Check for updates</b> turns the asking off. <b>Skip this version</b> stops the offer until the next release.</p>")
-                             : QStringLiteral("<p>shhh asks GitHub for a newer release when it starts, and again every few hours while it runs. When there is "
-                                               "one, an <b>Update</b> button shows at the top of the window. It opens the release's notes, and <b>Open the download page</b> "
-                                               "shows the release in your browser.</p>"
-                                               "<p>Download the zip and unpack it into a new folder. Close shhh and start shhh.exe there. Your sheets, settings and themes are stored in "
-                                               "another place, so you have them right away. When everything works, delete the old folder. If shhh starts with Windows, "
-                                               "turn <b>Start with Windows</b> off and on once, so that the new one starts.</p>"
-                                               "<p>shhh doesn't install new versions by itself at the moment. Antivirus programs distrust programs that replace themselves, "
-                                               "and shhh isn't signed yet.</p>"
-                                               "<p><b>Settings › Application › Updates</b> has a check at any time, and <b>Check for updates</b> turns the asking off. "
-                                               "<b>Skip this version</b> stops the offer until the next release.</p>")},
+         QStringLiteral("<p>shhh asks GitHub for a newer release when it starts, and again every few hours while it runs. When there is "
+                        "one, an <b>Update</b> button shows at the top of the window. It opens the release's notes, and <b>Update now</b> "
+                        "downloads it. You can go on using shhh meanwhile, and a download that is cut off goes on where it stopped.</p>"
+                        "<p>The download comes from shhh's own page on GitHub and is checked against the checksum GitHub gives for it. "
+                        "<b>Restart and install</b> puts it in place and opens shhh again. You can also leave it for the next time shhh "
+                        "starts. Your sheets, settings and themes aren't part of the update and stay as they are.</p><p>If the new version "
+                        "doesn't open, the one you had is put back by itself.</p><p><b>Settings › Application › Updates</b> has a check at any time, "
+                        "and two switches. With <b>Install updates by itself</b>, shhh gets a new version in the background and puts it in place the next time it starts. "
+                        "<b>Check for updates</b> turns the asking off. <b>Skip this version</b> stops the offer until the next release.</p>")},
     };
 }
 
@@ -488,14 +477,7 @@ QVector<Topic> search(const QString& query) {
 
 QVector<Release> changelog() {
     return {
-        {QStringLiteral("0.9.3"), QStringLiteral("New versions are downloaded by hand again, so antivirus programs have less reason to distrust shhh"),
-         {},
-         {QStringLiteral("Update opens the page of the new version in your browser, and you download the zip there. Since 0.8.0 shhh replaced itself, and antivirus programs distrust that in a program that isn't signed yet"),
-          QStringLiteral("shhh asks GitHub for a new version every time it starts. Before, up to six hours could pass until it asked again")},
-         {QStringLiteral("Install updates by itself is gone from Settings › Application › Updates, because shhh doesn't install new versions anymore")},
-         {},
-         {QStringLiteral("shhh starts yt-dlp, FFmpeg and the music recognizer of the PDF Transcriber in a simpler way")}},
-        {QStringLiteral("0.9.2"), QStringLiteral("Smart Humanization makes a sheet sound as if a person played it, both readers take YouTube links, and the pedal in your files is played"),
+        {QStringLiteral("0.9.25"), QStringLiteral("Smart Humanization makes a sheet sound as if a person played it, both readers take YouTube links, and the pedal in your files is played"),
          {QStringLiteral("Smart Humanization, a new page under Play, makes a sheet sound as if a person played it. An AI pianist presses the pedal and decides how loud each note is, and small random changes loosen the timing. Each part has its own switch. Everything happens on your PC, and nothing has to be installed"),
           QStringLiteral("The page shows the notes, the velocity and the pedal of the original, of the humanized sheet, or both on top of each other. Click a note to read what changed"),
           QStringLiteral("Basic shows the few settings that matter most, Advanced and Expert show the rest. Switching between them never changes a setting"),
@@ -516,7 +498,8 @@ QVector<Release> changelog() {
          {QStringLiteral("Backups include your Note Configuration profiles, presets, layouts, the bookmarks and note settings of each sheet, and the favorites in the Sheet Library. Before, they were missing after restoring. Make a new backup to have them in it"),
           QStringLiteral("Restoring a backup on another PC could look for the sheets in a folder that only the old PC had"),
           QStringLiteral("Export as MIDI wrote one velocity for all keys of a chord")},
-         {QStringLiteral("The AI pianist runs inside shhh itself and needs about a second for most sheets. Its files are in the humanization folder inside app"),
+         {QStringLiteral("shhh only listens for the keys you set for it, while it waits and while it plays. Before, it watched the whole keyboard all the time. It still does that in Natural playback, with Play with any keys, while it records and with Keep hotkeys from the game turned off, because it needs every key there"),
+          QStringLiteral("The AI pianist runs inside shhh itself and needs about a second for most sheets. Its files are in the humanization folder inside app"),
           QStringLiteral("YouTube links use yt-dlp and FFmpeg, which come with shhh in the youtube folder inside app. When YouTube changes something, shhh can get a newer yt-dlp, from the settings or right where a download failed"),
           QStringLiteral("shhh credits Machine Pianist by ArthurlotLi and MIDI Humanizer by vincerubinetti, whose work this is built on, in About")}},
         {QStringLiteral("0.8.3"), QStringLiteral("Three looks for the Piano Visualizer, a Listening floater that hears more, and a calmer Autoplayer page"),

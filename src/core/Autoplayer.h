@@ -24,7 +24,6 @@ public:
     static Autoplayer& instance();
 
     State state() const { return m_state; }
-    bool needsKeyListener() const { return !(m_state == State::Stopped || m_state == State::Finished) || notesHeld() > 0; }
     bool active() const { return m_state == State::Active; }
     bool paused() const { return m_state == State::Paused; }
     bool inSession() const { return m_state == State::Active || m_state == State::Paused; }
@@ -201,7 +200,8 @@ private:
     void makeTakes();
     void tie(quint32 vk, quint64 generation);
     void publish();
-    void updateStartHook();
+    bool needsWholeKeyboard() const;
+    bool canListen(QString* error) const;
     void drain();
     void played(const Played& note);
     void signalNote(int index, int extraDelayMs, int lengthMs);

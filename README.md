@@ -12,7 +12,7 @@ Includes an AI trained on real pianists gives your sheets their pedal, their lou
 Includes a powerful playback engine that plays in Roblox and other piano games
 and writes new sheets from MIDI files, scores, recordings and videos.
 
-[![Version 0.9.3](https://img.shields.io/badge/version-0.9.3-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
+[![Version 0.9.25](https://img.shields.io/badge/version-0.9.25-111111)](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-111111)](#system-requirements)
 [![C++20 and Qt 6](https://img.shields.io/badge/C%2B%2B20-Qt%206-111111)](#building-from-source)
 [![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
@@ -60,7 +60,7 @@ More in the [documentation](docs/guide/smart-humanization.md), and in [how it wo
 | **Start** | [Human playback](#playback-that-sounds-like-a-pianist) · [What shhh is](#what-shhh-is) · [Features](#features) · [Installation](#installation) · [How to start](#how-to-start) |
 | **Use it** | [Playing](#playing) · [Page by page](#the-application-page-by-page) · [Compact window and floaters](#compact-window-floaters-and-sessions) · [Themes](#themes-and-appearance) · [Notation](#notation) · [Shortcuts](#keyboard-shortcuts) · [Settings and files](#settings-and-files) · [Updates](#updates-and-releases) |
 | **Get help** | [Troubleshooting](#troubleshooting) · [Questions and answers](#questions-and-answers) · [Known limitations](#known-limitations) |
-| **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Humanizing](#humanizing-a-sheet) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Updating](#how-shhh-gets-updated) |
+| **How it works** | [Overview](#the-big-picture) · [Reading a sheet](#reading-a-sheet) · [Timing](#the-timing-plan) · [Playback thread](#the-playback-thread) · [Pressing keys](#pressing-keys) · [Following a player](#following-a-player) · [MIDI](#midi-input-and-output) · [Humanizing](#humanizing-a-sheet) · [Audio to notes](#from-audio-to-notes) · [Notes to a sheet](#from-notes-to-midi-to-a-sheet) · [Listening live](#listening-live) · [Scores and videos](#printed-music-scores-and-videos) · [Self-updating](#how-shhh-updates-itself) |
 | **Build it** | [Building from source](#building-from-source) · [Tests](#tests) · [Project structure](#project-structure) · [Contributing](#contributing) · [License and credits](#license-and-credits) |
 
 ## What shhh is
@@ -210,14 +210,14 @@ The website lists [all of them](https://woahwoahwoahwoahwoahwoah.github.io/shhh/
 
 ### Setting it up
 
-1. Download `shhh-0.9.3-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
-2. Unpack it into a folder of your own, for example in Documents.
+1. Download `shhh-0.9.25-windows-x64.zip` from the [latest release](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases/latest) or [on SourceForge](https://sourceforge.net/projects/shhh/files/latest/download).
+2. Unpack it. In `Program Files`, Windows would keep shhh from updating itself.
 3. Start `shhh.exe`.
 
 The program isn't signed with a paid certificate, so Windows may show a warning. If you downloaded it from the link above, choose **More info** and **Run anyway**. Make sure you have the original file:
 
 ```powershell
-Get-FileHash .\shhh-0.9.3-windows-x64.zip
+Get-FileHash .\shhh-0.9.25-windows-x64.zip
 ```
 
 When it first starts, it reads the public sheet boards of the community. That takes a few minutes and happens once.
@@ -631,13 +631,11 @@ It has limits. A guitar, a harp or a music box behaves much like a piano, a quie
 
 **Synthesia Video Reader** (`src/core/video`, `ShhhVideoEngine`). shhh finds the keyboard in the picture, tells from the pattern of black keys which notes they are, and follows each key from lit to dark. If the video has sound, that is read too. Both are shifted until they agree. The key and the hand come from the picture, the exact moment and the force from the sound.
 
-### How shhh gets updated
+### How shhh updates itself
 
 `src/core/update`
 
-shhh asks GitHub for the latest release. If it is newer, **Update** shows what is new and opens the release in your browser. shhh doesn't install it by itself, because antivirus programs distrust a program that replaces itself, as long as it isn't signed. Versions 0.8.0 to 0.9.2 did. If one of them installs a newer shhh, the new one finishes the job and removes what is left over (`Arrival.cpp`).
-
-The code for installing is still in the project (`Install.cpp`) and tested, but it isn't part of `shhh.exe`. `-DSHHH_SELF_UPDATE=ON` builds it in. A running program can't be overwritten on Windows, but its files can be renamed, and that is how it replaces shhh without a separate installer. Every step is written down before it is taken, so an update that is cut off by a power failure is undone at the next start.
+A running program can't be overwritten on Windows, but its files can be renamed. That is how shhh replaces itself without a separate installer. Every step is written down before it is taken, so an update that is cut off by a power failure is undone at the next start. Only files that changed are touched, and only files that belong to a release. Your data is stored elsewhere and isn't part of it.
 
 ## Notation
 
@@ -698,12 +696,12 @@ Sheets can live in another folder of your choice. **Extensions** in `extensions\
 
 ## Updates and releases
 
-shhh asks GitHub for a newer release when it starts and every few hours while it runs. You find a check at any time, and the switch to turn this off, in **Settings › Application › Updates**. New versions are downloaded [by hand](docs/guide/updates.md). Why that is so is described [above](#how-shhh-gets-updated).
+shhh asks GitHub for a newer release when it starts and every few hours while it runs. You find the settings and a check at any time in **Settings › Application › Updates**, including the switch for installing updates by itself, which is on in a new shhh. How it is kept safe is described [above](#how-shhh-updates-itself).
 
 - Releases: [github.com/woahwoahwoahwoahwoahwoah/shhh/releases](https://github.com/woahwoahwoahwoahwoahwoah/shhh/releases)
 - What changed in this version: [update.md](update.md)
 
-Each release is one file named `shhh-<version>-windows-x64.zip`. Inside is one folder with `shhh.exe` and the folder `app`, which has the libraries and engines. `app\release.json` is a list of all files with their size and SHA-256. shhh 0.8.0 to 0.9.2 rely on this name and this list when they update themselves.
+Each release is one file named `shhh-<version>-windows-x64.zip`. Inside is one folder with `shhh.exe` and the folder `app`, which has the libraries and engines. `app\release.json` is a list of all files with their size and SHA-256. The updater relies on this name and this list.
 
 ## Building from source
 
@@ -736,8 +734,8 @@ cmake --build build
 
 | Result | Where |
 | --- | --- |
-| The release zip | `build\dist\shhh-0.9.3-windows-x64.zip` |
-| The same files unpacked | `build\dist\shhh-0.9.3\` |
+| The release zip | `build\dist\shhh-0.9.25-windows-x64.zip` |
+| The same files unpacked | `build\dist\shhh-0.9.25\` |
 | A copy to work with | `build\shhh.exe` |
 | The test program | `build\shhh_tests.exe` |
 
@@ -804,7 +802,7 @@ $env:SHHH_TEST_ONLY = 'core'; .\build\shhh_tests.exe
 | `src/core/video` | Finding a keyboard in a video and following its keys |
 | `src/core/library` | Community boards, score collections, watching for downloads |
 | `src/core/youtube` | YouTube links: which form of a video is taken, running yt-dlp and FFmpeg, what is kept, a newer yt-dlp |
-| `src/core/update` | Looking for updates, and the part that installs them, which is switched off |
+| `src/core/update` | Downloading, checking, installing and taking back updates |
 | `src/ui` | Windows and pages, themes, icons, floaters, the compact window |
 | `ShhhAudioEngine`, `ShhhVideoEngine` | The two engines, with their models |
 | `third_party` | Audiveris, LibreScore, yt-dlp, FFmpeg, ONNX Runtime, Basic Pitch and the networks of Machine Pianist |
@@ -904,7 +902,7 @@ MIDI files and scores are read exactly. Recordings, videos and printed pages are
 <summary><b>Do I lose anything when I update?</b></summary>
 <br>
 
-No. Sheets, settings and themes are stored outside the program's folder.
+No. Sheets, settings and themes are stored outside the program's folder, and a backup is made before each update.
 
 </details>
 
