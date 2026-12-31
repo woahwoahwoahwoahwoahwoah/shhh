@@ -76,6 +76,6 @@ Yes, with the [Recorder](floaters.md#recorder). It keeps your own notes as well 
 
 No. Sheets, settings and themes are stored outside the program's folder.
 
-### Why does version 0.7.2 not update itself?
+### Why doesn't shhh install updates by itself?
 
-The updater came with 0.8.0. Download the latest version once by hand, and later ones install themselves. See [Updates](updates.md).
+Versions 0.8.0 to 0.9.2 did. Antivirus programs distrust a program that replaces itself, and shhh isn't signed yet. Since 0.9.3 shhh tells you about a new version and opens the page where you get it. See [Updates](updates.md).

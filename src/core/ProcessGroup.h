@@ -10,7 +10,6 @@ public:
     ProcessGroup& operator=(const ProcessGroup&) = delete;
 
     void prepare(QProcess* process, bool gently = false);
-    void adopt(QProcess* process);
     void end();
     void close();
 

@@ -7,6 +7,7 @@ const lists = notes.html.split(/(?=<h2 )/).filter(part => part.trim())
 const lead = lists[0].startsWith('<h2') ? null : /<p>(.*?)<\/p>/s.exec(lists.shift())
 
 const earlier = [
+  ['0.9.2', 'December 29, 2026', 'Smart Humanization, YouTube links in both readers and complete backups. Withdrawn, all of it is in 0.9.3', false],
   ['0.8.3', 'December 28, 2026', 'Three looks for the Piano Visualizer, and a Listening floater that hears more'],
   ['0.8.0', 'December 27, 2026', 'Updates that install themselves, a Listening floater and MuseScore scores'],
   ['0.7.2', 'December 23, 2026', 'A switch for velocity, and floaters that open smoothly'],
@@ -36,17 +37,17 @@ export const page = {
 </dl></div>
 
 <section class="page grid piece-of"><h2>Installation</h2><div class="prose"><ol class="steps">
-<li><h3>Unpack</h3><p>Put the folder somewhere of your own, such as Documents. Avoid Program Files, where Windows would keep shhh from updating itself.</p></li>
+<li><h3>Unpack</h3><p>Put the folder somewhere of your own, such as Documents.</p></li>
 <li><h3>Start</h3><p>Open <code>shhh.exe</code>. If Windows says it protected your PC, choose More info and Run anyway. The program isn't signed with a paid certificate.</p></li>
 <li><h3>First start</h3><p>The first start reads the community's sheet boards, which takes a few minutes. After that, shhh opens at once and works offline.</p></li>
 <li><h3>Play</h3><p>Search the Sheet Library, press Play, then Start, and click into your game.</p></li></ol>
-<p>shhh updates itself when you agree. If you come from 0.7.2 or earlier, download this version once by hand. Your sheets and settings are kept, because they live outside the program's folder.</p>
+<p>shhh tells you when there is a new version, and you download it here. Unpack it into a new folder and use that one. Your sheets and settings are kept, because they live outside the program's folder.</p>
 <p><a class="arrow" href="~/docs/installation/">Requirements and details ${icon('next')}</a></p></div></section>
 
 <section class="page grid piece-of notes" id="notes"><h2>What's new in ${site.version}</h2><div class="prose">
 ${lead ? `<p class="lead">${lead[1]}</p>` : ''}
 ${lists.map(list => list.replace(/<a class="here"[^>]*>(.*?)<\/a>/, '$1').replaceAll('h2', 'h3')).join('')}</div></section>
 
-<section class="page grid piece-of"><h2>Earlier versions</h2><div class="prose"><ul class="older">${earlier.map(([v, day, text]) => `<li><a href="${site.releases}/tag/v${v}">${v}</a><span>${escape(text)}</span><time>${day}</time></li>`).join('')}</ul>
+<section class="page grid piece-of"><h2>Earlier versions</h2><div class="prose"><ul class="older">${earlier.map(([v, day, text, there = true]) => `<li>${there ? `<a href="${site.releases}/tag/v${v}">${v}</a>` : `<b>${v}</b>`}<span>${escape(text)}</span><time>${day}</time></li>`).join('')}</ul>
 <p><a class="arrow" href="${site.releases}">All releases on GitHub ${icon('next')}</a></p></div></section>`
 }

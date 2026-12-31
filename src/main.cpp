@@ -28,6 +28,9 @@
 #include "ui/shell/AboutDialog.h"
 #include "ui/shell/UpdateDialog.h"
 #include "core/update/Updater.h"
+#ifdef SHHH_SELF_UPDATE
+#include "core/update/Install.h"
+#endif
 #include "core/youtube/Renewal.h"
 #include "core/youtube/Shelf.h"
 #include "core/library/SheetLibrary.h"
@@ -167,7 +170,8 @@ int main(int argc, char* argv[]) {
 #endif
     };
     const QString home = QCoreApplication::applicationDirPath();
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && defined(SHHH_SELF_UPDATE)
+    Updater::installer = &Update::kInstaller;
     if (!screenshots && Update::Plan::read(home).stage != Update::Plan::Stage::None) {
         enum { Before, Placing, Starting, Back };
         std::atomic<int> phase{Before};
@@ -238,7 +242,8 @@ int main(int argc, char* argv[]) {
                 if (updater.state() != Updater::State::Available) return;
                 Paths::settings().setValue("updates/offered", version);
                 if (inFront()) UpdateDialog::showFor(&window);
-                else notifyInfo(QStringLiteral("shhh %1 is out. The Update button in shhh's window installs it.").arg(version), "download");
+                else notifyInfo((Updater::installs() ? QStringLiteral("shhh %1 is out. The Update button in shhh's window installs it.")
+                                                     : QStringLiteral("shhh %1 is out. The Update button in shhh's window shows what is new and where to get it.")).arg(version), "download");
             });
         });
         QObject::connect(&updater, &Updater::ready, &window, [&window, &updater] {
@@ -249,7 +254,11 @@ int main(int argc, char* argv[]) {
             notifyError(updater.arrived().kind == Update::Arrived::Failed ? updater.problem() : QStringLiteral("The update didn't work: %1").arg(updater.problem()));
         });
         QTimer::singleShot(0, &window, [&updater, home, supervisor = numberAfter("--updated-by")] {
+#ifdef SHHH_SELF_UPDATE
             const Update::Arrived here = Update::arrive(home, supervisor);
+#else
+            const Update::Arrived here = Update::settle(home, supervisor);
+#endif
             if (here.kind != Update::Arrived::Nothing) updater.setArrived(here);
             if (here.kind == Update::Arrived::Updated) toast(QStringLiteral("shhh was updated to %1").arg(here.to), "download");
         });

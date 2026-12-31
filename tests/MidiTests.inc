@@ -1085,19 +1085,21 @@ static void testAboutAndOnboarding() {
     CHECK(Guide::search("Bridge MIDI to QWERTY Natural").size() >= 1 && Guide::search("88 Keys Details").size() >= 1
           && Guide::search("F1 stops").size() >= 1 && Guide::search("Glass theme restart").size() >= 1);
     CHECK(Guide::search("zzqqxx").isEmpty() && Guide::search("sustain cutoff").size() >= 1);
-    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.9.2" && Guide::changelog().at(1).version == "0.8.3" && !Guide::search("Space pedal").isEmpty());
+    CHECK(Guide::changelog().size() >= 2 && Guide::changelog().first().version == "0.9.3" && Guide::changelog().at(1).version == "0.9.2" && !Guide::search("Space pedal").isEmpty());
     CHECK(!Guide::changelog().isEmpty() && Guide::changelog().first().version == SHHH_VERSION);
-    CHECK(!Guide::changelog().first().features.isEmpty() && !Guide::changelog().first().improvements.isEmpty() && !Guide::changelog().first().fixes.isEmpty()
-          && !Guide::changelog().first().design.isEmpty() && !Guide::changelog().first().stability.isEmpty());
     {
         QFile md(QStringLiteral(SHHH_SOURCE_DIR "/update.md"));
         CHECK(md.open(QIODevice::ReadOnly));
         const QString text = QString::fromUtf8(md.readAll());
         const Guide::Release r = Guide::changelog().first();
-        bool all = true;
-        for (const QString& item : r.features + r.improvements + r.design + r.fixes + r.stability) all &= text.contains(QStringLiteral("- ") + item);
-        CHECK(all && text.contains("## New Features") && text.contains("## Improvements") && text.contains("## UI/UX Changes") && text.contains("## Bug Fixes")
-              && text.contains("## Performance and Stability"));
+        int said = 0;
+        for (const auto& [heading, items] : {std::pair("New Features", r.features), std::pair("Improvements", r.improvements), std::pair("UI/UX Changes", r.design),
+                                             std::pair("Bug Fixes", r.fixes), std::pair("Performance and Stability", r.stability)}) {
+            CHECK(text.contains(QStringLiteral("## ") + QLatin1String(heading)) == !items.isEmpty());
+            for (const QString& item : items) CHECK(text.contains(QStringLiteral("- ") + item));
+            said += int(items.size());
+        }
+        CHECK(said > 0 && text.count(QStringLiteral("\n- ")) == said && text.startsWith(QStringLiteral("# shhh ") + QStringLiteral(SHHH_VERSION)));
     }
     {
         AboutDialog about(AboutDialog::WhatsNew);

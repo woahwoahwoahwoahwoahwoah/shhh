@@ -49,7 +49,6 @@ Ended run(const Program& p, const std::atomic_bool& stop) {
     process.setStandardInputFile(QProcess::nullDevice());
     group.prepare(&process, true);
     process.start(p.path, p.arguments);
-    group.adopt(&process);
     if (!process.waitForStarted(20000)) {
         e.kind = Ended::NotStarted;
         e.problem = process.errorString();

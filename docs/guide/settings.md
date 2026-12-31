@@ -15,7 +15,6 @@ Settings apply at once and are saved by themselves. The list on the left has ele
 | Desktop notifications | On | Messages in the corner of the screen while shhh isn't in front |
 | Show in screen capture and streams | On | Whether recordings and streams see these messages |
 | Check for updates | On | Asks GitHub for a newer version |
-| Install updates by itself | On | Downloads updates in the background and installs them at the next start |
 | YouTube links | | Shows which yt-dlp shhh uses for [YouTube links](transcription.md#youtube-links), and gets a newer one |
 
 **Backups**, **Extensions** and the way to your data folder are here too.

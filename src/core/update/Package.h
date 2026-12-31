@@ -10,6 +10,7 @@ namespace Update {
 constexpr const char* kProgram = "shhh.exe";
 constexpr const char* kList = "app/release.json";
 constexpr const char* kFolder = "shhh-update";
+inline constexpr const char* kStages[] = {"", "ready", "swapping", "trying", "done", "failed"};
 
 struct Entry {
     QString path;
@@ -35,10 +36,14 @@ struct Plan {
     bool write(const QString& install) const;
 };
 
+struct Installer {
+    bool (*able)(const QString& install, QString* why);
+    bool (*unpack)(const QString& zip, const QString& version, const QString& install, const Http::Cancel& cancel, const Step& step, Plan* plan, QString* error);
+};
+
+QString folderOf(const QString& install);
+QString planFile(const QString& install);
 bool safePath(const QString& path);
-QString staged(const QString& install, const QString& path = {});
-QString kept(const QString& install, const QString& path = {});
 QString versionOf(const QString& program);
-bool unpack(const QString& zip, const QString& version, const QString& install, const Http::Cancel& cancel, const Step& step, Plan* plan, QString* error);
 
 }

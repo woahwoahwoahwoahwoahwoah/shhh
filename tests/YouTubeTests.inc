@@ -1,3 +1,4 @@
+#include "core/ProcessGroup.h"
 #include "core/audio/Playback.h"
 #include "core/youtube/Fetch.h"
 #include "core/youtube/Renewal.h"
@@ -362,6 +363,22 @@ static void testYouTubeProgram(const QString& tmp) {
     p.arguments = {"--ignore-config", "--version"};
     e = run(p, stop);
     CHECK(e.ok() && QString::fromUtf8(e.output).trimmed() == real.version);
+
+    const QString held = p.folder + "/left.txt";
+    for (const bool closed : {false, true}) {
+        QProcess helper;
+        ProcessGroup group;
+        helper.setWorkingDirectory(p.folder);
+        group.prepare(&helper, true);
+        helper.start("cmd.exe", {"/d", "/c", "start", "/b", "ping.exe", "-n", "30", "127.0.0.1", ">left.txt"});
+        CHECK(helper.waitForFinished(5000) && helper.exitCode() == 0);
+        CHECK(QFile::exists(held) && !QFile::remove(held));
+        if (closed) group.close();
+        else group.end();
+        clock.restart();
+        while (!QFile::remove(held) && clock.elapsed() < 3000) QThread::msleep(20);
+        CHECK(!QFile::exists(held));
+    }
 }
 
 static void testYouTubeFetch(const QString& tmp) {

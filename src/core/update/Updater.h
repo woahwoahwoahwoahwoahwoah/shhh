@@ -1,5 +1,5 @@
 #pragma once
-#include "Install.h"
+#include "Arrival.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -14,6 +14,8 @@ class Updater : public QObject {
     Q_OBJECT
 public:
     static Updater& instance();
+    static const Update::Installer* installer;
+    static bool installs() { return installer != nullptr; }
     ~Updater() override;
 
     enum class State { None, Available, Downloading, Unpacking, Ready, Failed };

@@ -40,7 +40,7 @@ struct Result {
 int compareVersions(const QString& a, const QString& b);
 Result interpret(int status, const QByteArray& body, const QString& current);
 
-enum class Ask { Now, WhenDue };
+enum class Ask { Now, AtLaunch, WhenDue };
 constexpr int kFreshHours = 6;
 void check(QObject* context, const std::function<void(const Result&)>& done, Ask how = Ask::Now);
 QDateTime lastAnswer();

@@ -7174,6 +7174,7 @@ int main(int argc, char* argv[]) {
     if (qEnvironmentVariable("SHHH_TEST_ONLY") == QLatin1String("updater")) {
         testUpdateFiles();
         testUpdateWindow();
+        testUpdatePage();
         std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -7381,6 +7382,7 @@ int main(int argc, char* argv[]) {
     testUpdate(tmp.path());
     testUpdateFiles();
     testUpdateWindow();
+    testUpdatePage();
     testReaders(tmp.path());
     testMidiFeatures();
     testHumanize();

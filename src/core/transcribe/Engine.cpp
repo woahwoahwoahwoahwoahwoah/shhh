@@ -126,7 +126,6 @@ bool Engine::start(const QString& input, const QString& outputFolder, const Engi
     });
     m_clock.start();
     m_process->start(exe, args);
-    m_group.adopt(m_process);
     return true;
 }
 

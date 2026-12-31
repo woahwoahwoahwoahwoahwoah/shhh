@@ -36,7 +36,7 @@ const parts = [
   ['Everyday use', [
     ['It takes the keyboard away', 'You change a setting in the middle of a song, and the next key goes to the wrong window.', 'The compact window and the floaters don\'t take the keyboard when you click them. Only a text field does, and it gives it back.', 'src/ui/components/FocusKeeper.cpp'],
     ['It keeps the PC busy', 'An animated window that draws all the time takes power from the game in front of it.', 'shhh draws when something moves. The keys of a piano at rest are kept as pictures, hidden windows draw nothing, and an animated background stands still behind your game.', 'src/ui/viewer/PianoKeyboard.cpp'],
-    ['An update breaks it', 'A download is cut off or a file is locked, and the program no longer starts.', 'An update has to match the checksum from GitHub. The old files are kept until the new version has opened, and are put back if it doesn\'t.', 'src/core/update/Install.cpp']
+    ['An update breaks it', 'The new version doesn\'t start, or your files are gone.', 'A new version goes into a folder of its own, so you still have the old one until you delete it. Sheets, settings and themes are stored in another place and are there in both.', 'src/core/Paths.h']
   ]]
 ]
 
